@@ -1,1 +1,13 @@
 .meeting-workspace{padding:16px}.meeting-banner{background:linear-gradient(120deg,#192257,#12633f);border-radius:16px;color:white;padding:20px;margin-bottom:14px}.meeting-banner h2{color:white;margin:8px 0}.meeting-banner p{margin:4px 0;color:#e0f5e8}.meeting-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:16px 0}.meeting-tabs button{margin:0!important;background:#edf4ef!important;color:#192257!important;padding:10px 4px!important;border:1px solid #d9e6de;border-radius:9px;min-height:44px}.meeting-tabs button[aria-pressed=true]{background:#00864a!important;color:white!important;border-color:#00864a}.meeting-stage>div,.meeting-stage>section{padding:12px 0;border-top:1px solid #dbe6e0}.meeting-stage h3{margin:15px 0 8px;font-size:17px}.meeting-stage label{display:block;margin:10px 0}.meeting-stage li{margin:8px 0;line-height:1.5}.meeting-stage pre{background:#f0f5f1;border-radius:10px;padding:12px;overflow-wrap:anywhere}.meeting-original .entry{border:0}.meeting-stage .feature-feedback{font-size:14px}@media(max-width:540px){.meeting-workspace{padding:12px}.meeting-stage button{max-width:100%}}
+.meeting-next{background:#eff7f2;border:1px solid #c5e2d0;border-radius:14px;padding:14px;margin:12px 0;color:#18392a}
+.meeting-next h3{margin:0 0 6px;font-size:16px;color:#173a29}.meeting-next p{line-height:1.45;margin:6px 0}
+.meeting-next progress{display:block;width:100%;height:10px;margin:10px 0;accent-color:#00864a}
+.meeting-next button{width:100%;min-height:44px;margin:5px 0 0!important}
+.meeting-attendance{display:grid;gap:8px}.meeting-count{font-weight:700;color:#12633f}
+.meeting-person,.meeting-decision{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid #dbe6e0;border-radius:12px;padding:12px;background:#fff}
+.meeting-decision{flex-wrap:wrap;align-items:flex-start;margin:8px 0}.meeting-person p,.meeting-decision p{margin:4px 0}
+.meeting-person-actions{display:flex;flex-wrap:wrap;gap:6px;flex-shrink:0}
+.meeting-person-actions button{min-height:42px;margin:0!important;font-size:13px;padding:8px 12px!important;background:#edf4ef!important;color:#18392a!important;border:1px solid #c9d9ce;border-radius:8px}
+.meeting-person-actions button[aria-pressed=true]{background:#12633f!important;color:#fff!important;border-color:#12633f}
+.meeting-person-actions button:focus-visible,.meeting-next button:focus-visible{outline:3px solid #264cbd;outline-offset:2px}
+@media(max-width:540px){.meeting-person{align-items:flex-start;flex-direction:column}.meeting-person-actions{width:100%}.meeting-person-actions button{flex:1;min-height:44px}.meeting-decision{display:block}.meeting-next{padding:12px}}
