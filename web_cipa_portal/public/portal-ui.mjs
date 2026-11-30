@@ -62,6 +62,7 @@ if(/^\/demo(?:\/|$)/.test(location.pathname)){
     const {mountMeetingWorkspace}=await import('/meeting-workspace.mjs');mountMeetingWorkspace();
     const {mountMeetingCalendar}=await import('/meeting-calendar.mjs');mountMeetingCalendar();
     const {mountInstallApp}=await import('/install-app.mjs');mountInstallApp();
+    const {mountMemberRights}=await import('/member-rights.mjs');mountMemberRights();
     route(false);
   })().catch(()=>{
     const note=document.createElement('p');note.textContent='Algumas ferramentas experimentais estão indisponíveis. Consulte as funções anteriores.';note.className='hint';
