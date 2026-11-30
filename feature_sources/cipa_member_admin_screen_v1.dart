@@ -152,6 +152,69 @@ class _CipaMemberAdminScreenState extends State<CipaMemberAdminScreen> {
     });
   }
 
+  Future<void> _manageMeetingRooms() async {
+    await _perform(() async {
+      final data=await _call('cipa_member_admin_meet_list');
+      if(data['companyId']!=widget.companyId||
+        data['mandateId']!=widget.mandateId)
+        throw StateError('Resposta fora da empresa ou mandato selecionado.');
+      final rows=(data['meetings'] is List?data['meetings'] as List:const [])
+        .whereType<Map>().map((m)=>Map<String,dynamic>.from(m))
+        .where((m)=>(m['id']??'').toString().isNotEmpty).toList();
+      if(!mounted)return;
+      if(rows.isEmpty){
+        setState(()=>notice='Nenhuma reunião agendada neste mandato.');
+        return;
+      }
+      final selected=await showDialog<Map<String,dynamic>>(
+        context:context,builder:(ctx)=>SimpleDialog(
+          title:const Text('Selecione a reunião'),
+          children:[for(final row in rows)
+            SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,row),
+              child:Padding(padding:const EdgeInsets.symmetric(vertical:8),
+                child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+                  children:[
+                    Text((row['title']??'Reunião').toString()),
+                    Text((row['date']??'').toString()+' • '+(row['onlineAvailable']==true?'Sala publicada':'Sem sala'),
+                      style:Theme.of(ctx).textTheme.bodySmall),
+                  ]))),
+          ]));
+      if(selected==null||!mounted)return;
+      final id=(selected['id']??'').toString();
+      String link='';
+      bool withdraw=false;
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>
+        AlertDialog(title:const Text('Sala online da reunião'),
+          content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text((selected['title']??'Reunião').toString()),
+              const SizedBox(height:12),
+              const Text('Crie a sala no Google Meet e cole o link. Só os convocados poderão consultá-lo pelo portal. A presença não será registrada pelo clique.'),
+              const SizedBox(height:12),
+              TextField(keyboardType:TextInputType.url,
+                onChanged:(value)=>link=value,
+                decoration:const InputDecoration(labelText:'Link Google Meet',
+                  hintText:'https://meet.google.com/abc-defg-hij')),
+            ])),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),
+            if(selected['onlineAvailable']==true)
+              TextButton(onPressed:(){withdraw=true;Navigator.pop(ctx,true);},
+                child:const Text('Retirar link')),
+            FilledButton(onPressed:()=>Navigator.pop(ctx,true),
+              child:const Text('Publicar link')),
+          ]));
+      if(confirmed!=true||!mounted)return;
+      if(!withdraw&&!RegExp(r'^https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}/?$').hasMatch(link.trim()))
+        throw StateError('Cole um link válido do Google Meet.');
+      await _call(withdraw?'cipa_member_admin_meet_withdraw':'cipa_member_admin_meet_publish',
+        {'meetingId':id,if(!withdraw)'meetUrl':link.trim()});
+      if(mounted)setState(()=>notice=withdraw?
+        'Link retirado do portal. A sala externa pode continuar existindo.':
+        'Link publicado para os integrantes convocados.');
+    });
+  }
+
   Future<void> _updateTstGrant(String operation) async {
     final id=tstUserId.text.trim();
     if(id.length<3)return;
@@ -577,6 +640,16 @@ class _CipaMemberAdminScreenState extends State<CipaMemberAdminScreen> {
                       _cancelInspection((item['id']??'').toString()),
                     child:const Text('Cancelar')),
                 ),
+            ]))),
+          Card(child:Padding(padding:const EdgeInsets.all(14),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Text('Reuniões online',style:Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height:6),
+              const Text('Selecione uma reunião agendada para liberar ou retirar a sala do Google Meet.'),
+              const SizedBox(height:10),
+              FilledButton.icon(onPressed:busy?null:_manageMeetingRooms,
+                icon:const Icon(Icons.video_call_outlined),
+                label:const Text('Gerenciar salas online')),
             ]))),
           CipaMinutesReviewPanel(
             onLoad:_minutesStaffList,onReview:_minutesStaffReview),
