@@ -9,7 +9,7 @@ export function mountMeetingCalendar(){
  const input=(type)=>{const el=n('input');el.type=type;return el;};
  let published=exampleCalendar.map(r=>({...r})),draft=[],attachment=null;
  const card=n('section',null,'cipa-calendar');card.id='cipaCalendar';
- const note=n('p','Calendário de exemplo. Somente o Auditar SST deverá publicar o calendário oficial de cada comissão.','hint');
+ const note=n('p','Calendário de exemplo. O calendário importado altera somente esta lista e os avisos; a sala e a ata de exemplo permanecem separadas. A publicação oficial deverá ser feita pelo Auditar SST.','hint');
  const next=n('div',null,'cipa-calendar-next'),list=n('div',null,'cipa-calendar-list');
  const heading=n('h3','Calendário da CIPA');
  const details=n('details');details.append(n('summary','Ver todas as reuniões'),list);
@@ -27,7 +27,7 @@ export function mountMeetingCalendar(){
   if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(f.type)||f.size>10*1024*1024){status.textContent='Selecione foto ou PDF de até 10 MB.';return;}
   attachment={url:URL.createObjectURL(f),name:f.name};
   preview.append(n('p','Arquivo selecionado: '+f.name));
-  if(f.type.startsWith('image/')){const img=n('img');img.src=attachment.url;img.alt='Calendário físico selecionado';preview.append(img);}
+  if(f.type.startsWith('image/')){const img=n('img');img.alt='Calendário físico selecionado';const chosen=attachment;const reader=new FileReader();reader.onload=()=>{if(attachment===chosen&&typeof reader.result==='string')img.src=reader.result;};reader.readAsDataURL(f);preview.append(img);}
   else {const a=n('a','Consultar PDF original');a.href=attachment.url;a.target='_blank';a.rel='noopener noreferrer';preview.append(a);}
   status.textContent='Confira o documento e digite as datas abaixo. Não há reconhecimento automático nesta demonstração.';
  };
