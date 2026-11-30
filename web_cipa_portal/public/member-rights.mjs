@@ -47,11 +47,14 @@ export function mountMemberRights(){
  const guide=document.getElementById('roleGuide');if(guide)guide.after(section);else home.append(section);
  home.append(help);
  function render(){
-  const rights=rightsFor(role.value);if(!rights)return;
+  const rights=rightsFor(role.value,{verified:true,start:'2026-12-01',end:'2027-11-30',candidacy:'2026-10-01'});if(!rights)return;
+  const fmt=d=>d.split('-').reverse().join('/');
   content.replaceChildren(n('h3',rights.representation),n('strong',rights.stability),
     n('p',rights.elected?'Em regra, da inscrição da candidatura até um ano após o fim do mandato.':'A designação por si só não gera a garantia dos representantes eleitos; outras proteções legais ou coletivas podem existir.'),
-    n('p','Mandato: consulte as datas dos documentos cadastrados pelo TST.'),
-    n('p',rights.elected?'Período individual de estabilidade: indisponível nesta demonstração.':'Nenhum período de estabilidade específica calculado pela designação.'),
+    n('p','Datas fictícias, somente para visualizar o sistema.','hint'),
+    n('p','Mandato de exemplo: '+fmt(rights.mandate.start)+' a '+fmt(rights.mandate.end)),
+    n('p',rights.protection?'Garantia de emprego de exemplo: '+fmt(rights.protection.start)+' a '+fmt(rights.protection.end):'Sem período de garantia específica calculado pela designação.'),
+    n('p','No acesso real, as datas virão da documentação conferida no Auditar SST. Não será calculado período sem os dados necessários.','hint'),
     n('p','Direitos: capacitação, condições e tempo para as atividades de prevenção.'+(rights.representative?'':' Acesso às atas da comissão.')),
     n('p','Base: NR-5, itens 5.3, 5.4, 5.6 e 5.7; ADCT, art. 10, II, a; TST, Tema 284.','hint'));
   topics.replaceChildren();
