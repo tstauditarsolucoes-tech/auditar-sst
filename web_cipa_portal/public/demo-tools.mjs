@@ -105,7 +105,7 @@ export function mountDemoTools(){
   learning.after(minute);
   const extras=el('section',null,'card demo-extras');extras.append(el('div','MAIS RECURSOS','eyebrow'),el('h2','Experimente as novas ferramentas'));
   const grid=el('div',null,'extra-grid');
-  for(const [id,title,sub] of [['photoTools','Registro com foto','Câmera ou galeria'],['photoMural','Mural e Antes/Depois','Veja a evolução do exemplo'],['calendarTools','Lembrete de reunião','Exportar para calendário'],['knowledge','Aprender sobre CIPA','Orientações por tema'],['minuteTools','Minuta da reunião','Crie um rascunho']]){
+  for(const [id,title,sub] of [['photoTools','Registro com foto','Câmera ou galeria'],['photoMural','Mural e Antes/Depois','Veja a evolução do exemplo'],['meetings','Reuniões','Pauta, participação e acompanhamento'],['knowledge','Aprender sobre CIPA','Orientações por tema']]){
     const a=el('a',null,'extra-link');a.href='#'+id;a.append(el('strong',title),el('small',sub),el('span','›','extra-arrow'));grid.append(a);
   }extras.append(grid);home.append(extras);
   new MutationObserver(()=>{if(portal.hidden){session++;records=[];draft=null;restore.disabled=true;clearForm();search.value='';filter.value='all';renderMural();result.textContent='';muralStatus.textContent='';discussion.value='';actions.value='';theme.selectedIndex=0;renderTips();invalidate();minuteStatus.textContent='';}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
