@@ -1,6 +1,7 @@
 import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting,demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress,meetingChecklist,updateDecision,removeDecision,requestMinuteCorrection,currentCorrections} from './meeting-workspace-logic.mjs';
 import {createDemoMinutePdf} from './meeting-pdf.mjs';
 import {demoMemberName} from './daily-welcome.mjs';
+import {meetingKey,participationOptions} from './meeting-calendar-logic.mjs';
 export function mountMeetingWorkspace(){
  if(!/^\/demo(?:\/|$)/.test(location.pathname)||document.getElementById('meetingWorkspace'))return;
  const $=id=>document.getElementById(id),portal=$('portal'),meetings=$('meetings'),role=$('learningRole'),secretary=$('learningSecretary'),mode=$('learningMode');
@@ -11,11 +12,13 @@ export function mountMeetingWorkspace(){
  const button=(text,fn)=>{const b=n('button',text);b.type='button';b.onclick=fn;return b;};
  const list=(el,rows,empty)=>{el.replaceChildren();if(!rows.length){el.append(n('p',empty,'hint'));return;}const ul=n('ul');ul.style.paddingLeft='21px';for(const row of rows)ul.append(n('li',row));el.append(ul);};
  let state=initialMeeting(),active='before',draft='',editing=-1;
+ const sessions=new Map();let calendarRows=[];
  const workspace=n('section',null,'card meeting-workspace');workspace.id='meetingWorkspace';
  const banner=n('div',null,'meeting-banner');
  const bannerContent=n('div',null,'meeting-banner-content'),bannerStatus=n('span','Em preparação','meeting-status-pill');
- bannerContent.append(n('p','REUNIÃO DE EXEMPLO','eyebrow'),n('h2','Reunião ordinária'),n('p','10 de dezembro · 09h00 · Brasília'));
- const bannerMeta=n('div',null,'meeting-banner-meta');bannerMeta.append(n('span','● Online · simulação'),bannerStatus);bannerContent.append(bannerMeta);
+ const bannerTitle=n('h2'),bannerDate=n('p'),bannerMode=n('span');
+ bannerContent.append(n('p','REUNIÃO DE EXEMPLO','eyebrow'),bannerTitle,bannerDate);
+ const bannerMeta=n('div',null,'meeting-banner-meta');bannerMeta.append(bannerMode,bannerStatus);bannerContent.append(bannerMeta);
  banner.append(bannerContent);
  const explanation=n('p','Uma única tela para preparar, participar e acompanhar. Use somente dados fictícios. Nenhum registro é enviado.','hint');
  const controls=n('div',null,'meeting-tabs');controls.setAttribute('role','group');controls.setAttribute('aria-label','Etapas da reunião');
@@ -33,8 +36,12 @@ export function mountMeetingWorkspace(){
  before.append(n('h3','Pauta da reunião'),agenda,suggestBox,organizer);
  const originalCard=meetings.closest('.card');
  // Reuse the actual existing demo controls, with their original IDs and listeners.
- if(originalCard){const inner=n('div');inner.className='meeting-original';const h=originalCard.querySelector('h2');if(h)h.remove();while(originalCard.firstChild)inner.append(originalCard.firstChild);before.prepend(inner);originalCard.replaceWith(workspace);}else return;
+ if(originalCard){const inner=n('div');inner.className='meeting-original';inner.hidden=true;const h=originalCard.querySelector('h2');if(h)h.remove();while(originalCard.firstChild)inner.append(originalCard.firstChild);before.prepend(inner);originalCard.replaceWith(workspace);}else return;
  const calendar=$('calendarTools');if(calendar){calendar.classList.remove('card');before.append(calendar);}
+ const selected=n('select');selected.setAttribute('aria-label','Reunião selecionada');
+ const selectionBox=n('div');selectionBox.append(field('Escolha uma reunião do calendário',selected));before.prepend(selectionBox);
+ const accessBox=n('div',null,'meeting-join');
+ const joinTitle=n('h3','Como participar'),joinText=n('p'),joinNote=n('p',null,'hint');accessBox.append(joinTitle,joinText,joinNote);during.prepend(accessBox);
  const preparation=$('meetingPreparation');if(preparation){preparation.classList.remove('card');before.append(preparation);}
  const instructions=n('ol',null,'meeting-guide');
  for(const text of ['Confira os participantes, sem presumir presença pelo acesso ao Meet.','Revise as pendências anteriores.','Discuta os assuntos da pauta.','Combine encaminhamentos, responsáveis e prazos.','Confira os registros ao final.'])instructions.append(n('li',text));
@@ -54,7 +61,7 @@ export function mountMeetingWorkspace(){
  const exportPdf=body=>{
   const bytes=createDemoMinutePdf(body);
   const u=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-  const a=n('a');a.href=u;a.download='minuta-cipa-demonstracao-revisao-'+state.revision+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);
+  const a=n('a');a.href=u;a.download='minuta-cipa-'+state.meeting.date+'-'+state.meeting.time.replace(':','')+'-revisao-'+state.revision+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);
  };
  const pdfDraft=button('Baixar PDF da minuta (teste)',handle(()=>{
   if(!draft||!meetingAccess(role.value,secretary.checked).record||state.released||pendingDecision())throw Error('Gere a minuta atual para exportar.');
@@ -67,7 +74,7 @@ export function mountMeetingWorkspace(){
  const afterSummary=n('details',null,'meeting-after-summary');afterSummary.append(n('summary','Encaminhamentos da reunião'),afterDecisions);after.append(secretaryForm);
 
  // Meeting review stays in the original workspace; all participants are fictitious.
- const attendanceBox=n('div');attendanceBox.append(n('h3','Conferir participantes'),n('p','Marque presença ou ausência após conferir a reunião. Abrir o Meet não registra presença.','hint'));
+ const attendanceBox=n('div');attendanceBox.append(n('h3','Conferir participantes'),n('p','Confira cada participante uma vez, indicando se esteve no local, online ou ausente. Abrir o Meet não registra presença.','hint'));
  const attendanceSummary=n('p',null,'meeting-count');const attendanceRows=n('div',null,'meeting-attendance');attendanceBox.append(attendanceSummary,attendanceRows);during.prepend(attendanceBox);
  const reviewBox=n('div');reviewBox.append(n('h3','Resumo da reunião'));
  // Move the existing discussion field to the live meeting stage.
@@ -115,10 +122,11 @@ export function mountMeetingWorkspace(){
  function renderReview(access){
   const edit=!state.released;bannerStatus.textContent=edit?(active==='before'?'Em preparação':'Minuta em elaboração'):(minuteProgress(state).complete?'Conferência concluída':'Aguardando confirmações');attendanceRows.replaceChildren();const c=meetingChecklist(state,discussion.value,draft);attendanceSummary.textContent=c.checked+' de '+c.total+' conferidos · '+c.present+' presentes';
   for(const person of demoRoster){
-   const row=n('div',null,'meeting-person');const a=state.attendance.find(x=>x.id===person.id);const info=n('div');info.append(n('strong',demoMemberName(person.id)),n('small',person.label+' · exemplo'),n('p',a?.result==='present'?'Presente (teste)':a?.result==='absent'?'Ausente (teste)':'A conferir','hint'));row.append(info);const actions=n('div',null,'meeting-person-actions');
+   const row=n('div',null,'meeting-person');const a=state.attendance.find(x=>x.id===person.id);const info=n('div');info.append(n('strong',demoMemberName(person.id)),n('small',person.label+' · exemplo'),n('p',a?.result==='present'?(a.channel==='remote'?'Presente online (teste)':'Presente no local (teste)'):a?.result==='absent'?'Ausente (teste)':'A conferir','hint'));row.append(info);const actions=n('div',null,'meeting-person-actions');
    if(edit&&(access.organize||access.record)){
-    for(const [value,label] of [['present','Presente'],['absent','Ausente']]){
-     const b=button(label,handle(()=>{state=reviewAttendance(state,person.id,value,role.value,secretary.checked);draft='';render();}));b.setAttribute('aria-pressed',String(a?.result===value));actions.append(b);
+    for(const option of [...participationOptions(state.meeting.mode),{value:'absent',label:'Ausente'}]){
+     const present=option.value!=='absent';
+     const b=button(option.label,handle(()=>{state=reviewAttendance(state,person.id,present?'present':'absent',role.value,secretary.checked,present?option.value:null);draft='';render();}));b.setAttribute('aria-pressed',String(present?a?.result==='present'&&a?.channel===option.value:a?.result==='absent'));actions.append(b);
     }
    }row.append(actions);attendanceRows.append(row);
   }
@@ -194,6 +202,10 @@ export function mountMeetingWorkspace(){
  workspace.append(banner,explanation,controls,checklist,status,...panels.values());
  function open(tab){active=panels.has(tab)?tab:'before';bannerStatus.textContent=state.released?(minuteProgress(state).complete?'Conferência concluída':'Aguardando confirmações'):(active==='before'?'Em preparação':'Minuta em elaboração');for(const [id,p] of panels){p.hidden=id!==active;tabButtons.get(id).setAttribute('aria-pressed',String(id===active));}}
  function render(){
+  bannerTitle.textContent=state.meeting.title;bannerDate.textContent=state.meeting.date.split('-').reverse().join('/')+' · '+state.meeting.time+' · Brasília';bannerMode.textContent=state.meeting.mode+' · simulação';
+  joinText.textContent=state.meeting.mode==='Presencial'?'Compareça ao local: '+(state.meeting.place||'a definir.'):state.meeting.mode==='Online'?'A participação será pelo Google Meet.':'Compareça ao local: '+(state.meeting.place||'a definir')+' ou participe pelo Google Meet.';
+  joinNote.textContent=state.meeting.mode==='Presencial'?'A coordenação confere a presença no local.':'Link real ainda não publicado nesta demonstração. A coordenação confere a presença; abrir a sala não registra presença.';
+  selected.value=state.key;
   const access=meetingAccess(role.value,secretary.checked);organizer.hidden=!access.organize||!!state.released;decisionForm.hidden=!!state.released||!(access.organize||access.record);secretaryForm.hidden=!access.record||!!state.released;suggestBox.hidden=!access.eligible;
   guided.hidden=mode.value!=='guided';
   list(agenda,state.agenda,'Nenhum assunto na pauta.');list(suggestions,state.suggestions,'Nenhuma sugestão registrada.');
@@ -207,8 +219,27 @@ export function mountMeetingWorkspace(){
  consent.addEventListener('change',()=>{signButton.disabled=!consent.checked;});
  for(const input of [action,owner,due])input.addEventListener('input',()=>{cancelEdit.hidden=!pendingDecision();pdfDraft.disabled=pendingDecision();releaseButton.disabled=!draft||!meetingChecklist(state,discussion.value,draft).attendanceReady||pendingDecision();renderChecklist(meetingAccess(role.value,secretary.checked));});
  for(const control of [role,secretary])control.addEventListener('change',()=>{documentDetails.open=false;correctionForm.open=false;consent.checked=false;correctionReason.value='';draft='';editing=-1;action.value='';owner.value='';due.value='';render();});
+ function switchMeeting(row){
+  const key=meetingKey(row);if(key===state.key){open('during');return;}
+  if(pendingDecision()){status.textContent='Salve ou descarte o encaminhamento em edição antes de trocar de reunião.';selected.value=state.key;return;}
+  sessions.set(state.key,{state,discussion:discussion.value,draft});
+  const saved=sessions.get(key);state=saved?.state||initialMeeting(row);discussion.value=saved?.discussion||'';draft=saved?.draft||'';
+  for(const x of [suggestion,agendaInput,action,owner,due,reason,correctionReason])x.value='';
+  editing=-1;consent.checked=false;documentDetails.open=false;correctionForm.open=false;tracking.open=false;administrative.open=false;
+  status.textContent='Reunião selecionada: '+state.meeting.date.split('-').reverse().join('/');open('during');render();
+ }
+ function syncCalendar(rows){
+  calendarRows=rows;selected.replaceChildren();
+  const combined=rows.some(r=>meetingKey(r)===state.key)?rows:[state.meeting,...rows];
+  for(const r of combined){const o=n('option',r.date.split('-').reverse().join('/')+' · '+r.time+' · '+r.mode);o.value=meetingKey(r);selected.append(o);}
+  selected.value=state.key;
+ }
+ selected.onchange=()=>{const row=calendarRows.find(r=>meetingKey(r)===selected.value);if(row)switchMeeting(row);};
+ document.addEventListener('cipa-calendar-rows',e=>{if(Array.isArray(e.detail?.rows))syncCalendar(e.detail.rows);});
+ document.addEventListener('cipa-open-meeting',e=>{const row=e.detail?.meeting;if(row&&calendarRows.some(r=>meetingKey(r)===meetingKey(row)))switchMeeting(row);});
+ syncCalendar([state.meeting]);
  mode.addEventListener('change',render);
  document.addEventListener('cipa-route',e=>{const target=e.detail;if(['meetings','meetingWorkspace','calendarTools','meetingPreparation','meetingBefore'].includes(target))open('before');else if(target==='meetingDuring')open('during');else if(target==='minuteTools')open('after');});
- new MutationObserver(()=>{if(portal.hidden){state=initialMeeting();documentDetails.open=false;tracking.open=false;administrative.open=false;correctionForm.open=false;consent.checked=false;correctionReason.value='';draft='';editing=-1;active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion,reason])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
+ new MutationObserver(()=>{if(portal.hidden){sessions.clear();state=initialMeeting();syncCalendar(calendarRows);documentDetails.open=false;tracking.open=false;administrative.open=false;correctionForm.open=false;consent.checked=false;correctionReason.value='';draft='';editing=-1;active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion,reason])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
  const style=n('link');style.rel='stylesheet';style.href='/meeting-workspace.css';document.head.append(style);render();
 }
