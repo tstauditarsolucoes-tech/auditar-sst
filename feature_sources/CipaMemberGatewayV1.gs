@@ -17,6 +17,7 @@ function cipaMemV1Route_(request) {
   var known=['cipa_member_begin','cipa_member_verify','cipa_member_dashboard',
     'cipa_member_event','cipa_member_logout','cipa_member_admin_grant',
     'cipa_member_meet_join','cipa_member_admin_meet_publish','cipa_member_admin_meet_withdraw',
+    'cipa_member_admin_meet_list',
     'cipa_member_admin_revoke','cipa_member_admin_list','cipa_member_admin_assign',
     'cipa_member_admin_inbox',
     'cipa_member_admin_publish_notice','cipa_member_admin_withdraw_notice',
@@ -71,6 +72,7 @@ function cipaMemV1Route_(request) {
     if(action==='cipa_member_dashboard')return cipaMemV1Dashboard_(request);
     if(action==='cipa_member_event')return cipaMemV1Event_(request);
     if(action==='cipa_member_meet_join')return cipaMemV1MeetJoin_(request);
+    if(action==='cipa_member_admin_meet_list')return cipaMemV1MeetAdminList_(request);
     if(action==='cipa_member_admin_meet_publish')return cipaMemV1MeetPublish_(request,false);
     if(action==='cipa_member_admin_meet_withdraw')return cipaMemV1MeetPublish_(request,true);
     if(action==='cipa_member_photo_upload')return cipaPhotoV1Upload_(request);
@@ -706,4 +708,18 @@ function cipaMemV1MeetJoin_(request) {
   var url=cipaMemV1MeetLinks_(a.companyId,a.mandateId)[id];
   if(!url)return {ok:false,code:'MEET_NOT_PUBLISHED',message:'A sala online ainda não está disponível.'};
   return {ok:true,meetUrl:url};
+}
+
+function cipaMemV1MeetAdminList_(request) {
+  if(!cipaMemV1Admin_(request.authToken))return {ok:false,code:'ACCESS_DENIED'};
+  var cid=String(request.companyId||''),mid=String(request.mandateId||'');
+  if(!cid||!mid)return {ok:false,code:'INVALID_INPUT'};
+  var rows=cipaMemV1Records_(cid);
+  if(!rows.some(function(r){return r.id===mid&&r.type==='CIPA_MANDATO'&&r.status==='Ativo';}))
+    return {ok:false,code:'ACCESS_DENIED'};
+  var links=cipaMemV1MeetLinks_(cid,mid);
+  return {ok:true,companyId:cid,mandateId:mid,meetings:rows.filter(function(r){
+    return r.type==='CIPA_REUNIAO'&&r.payload.mandateId===mid&&r.status==='Agendada';
+  }).map(function(r){return {id:r.id,title:String(r.title||'Reunião').slice(0,150),
+    date:r.date,onlineAvailable:!!links[r.id]};}).slice(0,100)};
 }
