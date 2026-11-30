@@ -68,6 +68,7 @@ export function dailySafety(date=new Date()){
  return tips[((day%tips.length)+tips.length)%tips.length];
 }
 const demoNames={president:'Marcos Almeida',vice:'Ana Ribeiro',titularOrg:'Paulo Ferreira',titularEmp:'Camila Santos',suplOrg:'Rafael Lima',suplEmp:'Juliana Costa',representative:'Beatriz Souza'};
+export function demoMemberName(role){return demoNames[role]||'Participante de exemplo';}
 export function mountDailyWelcome(){
  const portal=document.getElementById('portal'),name=document.getElementById('name');
  if(!portal||!name||document.getElementById('dailyWelcome'))return;
