@@ -31,7 +31,6 @@ export function helpFor(role){
  ['Recebo salário maior por participar?', 'A NR-5 não cria adicional salarial automático pelo cargo. Outros direitos podem decorrer de norma coletiva ou política da empresa.'],
  ['Posso fazer as atividades durante o expediente?', 'A organização deve oferecer condições e tempo suficiente para as atividades de prevenção previstas no plano de trabalho. Combine a execução com a liderança.'],
  ['Fui pressionado a desistir ou tenho dúvidas sobre meus direitos.', 'Procure orientação do sindicato, RH, TST ou profissional jurídico, conforme o caso. Não assine documentos sem compreender seus efeitos.'],
- ['Encontrei um risco. O que faço?', 'Registre a situação de um local seguro, comunique o responsável e procure o TST. Não se exponha para fotografar ou corrigir um risco.'],
  ...(r.representative?[]:[['Onde encontro minha ata de eleição e posse?', 'Solicite as cópias à organização. O Auditar SST deverá disponibilizar os documentos autorizados para sua consulta no Minha CIPA.']])
  ];
 }
@@ -42,10 +41,7 @@ export function mountMemberRights(){
  const n=(tag,text,cls)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x;};
  const section=n('section',null,'card');section.id='memberRights';
  const summary=n('details'),content=n('div');summary.append(n('summary','Meus direitos e meu mandato'),content);section.append(summary);
- const help=n('section',null,'card');help.id='memberRightsHelp';
- const topics=n('div');help.append(n('h2','Precisa de ajuda?'),n('p','Consulte as respostas para dúvidas do seu perfil.','hint'),topics);
  const guide=document.getElementById('roleGuide');if(guide)guide.after(section);else home.append(section);
- home.append(help);
  function render(){
   const rights=rightsFor(role.value,{verified:true,start:'2026-12-01',end:'2027-11-30',candidacy:'2026-10-01'});if(!rights)return;
   const fmt=d=>d.split('-').reverse().join('/');
@@ -57,10 +53,6 @@ export function mountMemberRights(){
     n('p','No acesso real, as datas virão da documentação conferida no Auditar SST. Não será calculado período sem os dados necessários.','hint'),
     n('p','Direitos: capacitação, condições e tempo para as atividades de prevenção.'+(rights.representative?'':' Acesso às atas da comissão.')),
     n('p','Base: NR-5, itens 5.3, 5.4, 5.6 e 5.7; ADCT, art. 10, II, a; TST, Tema 284.','hint'));
-  topics.replaceChildren();
-  for(const [q,a] of helpFor(role.value)){
-   const item=n('details');item.append(n('summary',q),n('p',a));topics.append(item);
-  }
  }
  role.addEventListener('change',render);render();
 }
