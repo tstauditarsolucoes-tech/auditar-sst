@@ -1,3 +1,4 @@
+import {mountMonthlyGuide} from './monthly-guide.mjs';
 import {journeyFor,journeyProgress,meetingTopics} from './guided-journey-logic.mjs';
 export function mountJourney(section,role,mode,sec,portal){
  const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
@@ -47,4 +48,5 @@ export function mountJourney(section,role,mode,sec,portal){
  for(const control of [role,mode,sec])control.addEventListener('change',()=>{selectedStage=null;render();topic.hidden=mode.value!=='guided';});
  new MutationObserver(()=>{if(portal.hidden){progressByProfile.clear();selectedStage=null;lastProfile='';select.selectedIndex=0;update();render();topic.hidden=mode.value!=='guided';}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
  render();
+ mountMonthlyGuide(topic,role,mode,sec,portal);
 }
