@@ -1,4 +1,5 @@
 import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting,demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress,meetingChecklist,updateDecision,removeDecision} from './meeting-workspace-logic.mjs';
+import {createDemoMinutePdf} from './meeting-pdf.mjs';
 export function mountMeetingWorkspace(){
  if(!/^\/demo(?:\/|$)/.test(location.pathname)||document.getElementById('meetingWorkspace'))return;
  const $=id=>document.getElementById(id),portal=$('portal'),meetings=$('meetings'),role=$('learningRole'),secretary=$('learningSecretary'),mode=$('learningMode');
@@ -45,9 +46,19 @@ export function mountMeetingWorkspace(){
  during.append(guided,n('h3','Participação'),n('p','Participe da discussão e acompanhe os assuntos. O acesso à sala e a ciência da convocação não comprovam presença.','hint'),decisionForm,n('h3','Encaminhamentos registrados'),decisions);
  const afterDecisions=n('div'),discussion=n('textarea');discussion.maxLength=1200;discussion.rows=4;discussion.placeholder='Ex.: a comissão discutiu a circulação no setor...';
  const pre=n('pre');pre.hidden=true;pre.style.whiteSpace='pre-wrap';
+ const exportPdf=body=>{
+  const bytes=createDemoMinutePdf(body);
+  const u=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+  const a=n('a');a.href=u;a.download='minuta-cipa-demonstracao-revisao-'+state.revision+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);
+ };
+ const pdfDraft=button('Baixar PDF da minuta (teste)',handle(()=>{
+  if(!draft||!meetingAccess(role.value,secretary.checked).record||state.released||pendingDecision())throw Error('Gere a minuta atual para exportar.');
+  exportPdf(draft);
+ }));
+ pdfDraft.hidden=true;
  const secretaryForm=n('div');const download=button('Baixar minuta de exemplo',()=>{if(!draft||!meetingAccess(role.value,secretary.checked).record)return;const u=URL.createObjectURL(new Blob([draft],{type:'text/plain;charset=utf-8'}));const a=n('a');a.href=u;a.download='minuta-reuniao-cipa-exemplo.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);});download.hidden=true;
- secretaryForm.append(n('h3','Minuta da ata'),field('Resumo das discussões (fictício)',discussion),button('Gerar minuta para conferência',handle(()=>{if(pendingDecision())throw Error('Salve ou descarte o encaminhamento em edição antes de gerar a minuta.');draft=draftMeeting(state,discussion.value,role.value,secretary.checked);render();status.textContent='Rascunho criado; não é ata oficial.';})),pre,download);
- discussion.oninput=()=>{draft='';pre.hidden=true;download.hidden=true;releaseButton.disabled=true;renderChecklist(meetingAccess(role.value,secretary.checked));};
+ secretaryForm.append(n('h3','Minuta da ata'),field('Resumo das discussões (fictício)',discussion),button('Gerar minuta para conferência',handle(()=>{if(pendingDecision())throw Error('Salve ou descarte o encaminhamento em edição antes de gerar a minuta.');draft=draftMeeting(state,discussion.value,role.value,secretary.checked);render();status.textContent='Rascunho criado; não é ata oficial.';})),pre,pdfDraft,download);
+ discussion.oninput=()=>{draft='';pre.hidden=true;download.hidden=true;pdfDraft.hidden=true;releaseButton.disabled=true;renderChecklist(meetingAccess(role.value,secretary.checked));};
  after.append(n('h3','Decisões e acompanhamento'),afterDecisions,n('h3','Ata da reunião'),n('p','Ata oficial e assinaturas: indisponíveis nesta demonstração. Consulte os documentos quando publicados pela administração.','hint'),secretaryForm);
 
  // Meeting review stays in the original workspace; all participants are fictitious.
@@ -71,7 +82,8 @@ export function mountMeetingWorkspace(){
   state=reopenMinute(state,reason.value,role.value,secretary.checked);reason.value='';draft='';render();status.textContent='Nova revisão aberta. As confirmações anteriores não valem para ela.';
  }));
  const reopenBox=n('div');reopenBox.append(field('Motivo da reabertura',reason),reopenButton);
- releasedBox.append(n('h3','Minuta liberada'),n('p','DEMONSTRAÇÃO — não coleta assinaturas válidas, não envia dados e não arquiva ata oficial.','hint'),releasedText,progressText,signatureRows,signButton,reopenBox,n('h3','Histórico de revisões'),historyRows);
+ const pdfReleased=button('Baixar PDF da revisão liberada (teste)',handle(()=>{if(!state.released||!meetingAccess(role.value,secretary.checked).eligible)throw Error('Minuta indisponível.');exportPdf(state.released.body);}));
+ releasedBox.append(n('h3','Minuta liberada'),n('p','DEMONSTRAÇÃO — não coleta assinaturas válidas, não envia dados e não arquiva ata oficial.','hint'),releasedText,pdfReleased,progressText,signatureRows,signButton,reopenBox,n('h3','Histórico de revisões'),historyRows);
  after.append(releaseButton,releasedBox);
  function renderReview(access){
   const edit=!state.released;attendanceRows.replaceChildren();const c=meetingChecklist(state,discussion.value,draft);attendanceSummary.textContent=c.checked+' de '+c.total+' conferidos · '+c.present+' presentes';
@@ -142,12 +154,12 @@ export function mountMeetingWorkspace(){
   guided.hidden=mode.value!=='guided';
   list(agenda,state.agenda,'Nenhum assunto na pauta.');list(suggestions,state.suggestions,'Nenhuma sugestão registrada.');
   const rows=state.decisions.map(d=>d.action+' · '+d.owner+' · '+d.due+' · '+d.status);renderDecisionRows(access);saveDecision.textContent=editing<0?'Adicionar encaminhamento':'Salvar correção';cancelEdit.hidden=!pendingDecision();list(afterDecisions,rows,'Nenhum encaminhamento registrado.');
-  pre.textContent=access.record?draft:'';pre.hidden=!draft||!access.record;download.hidden=pre.hidden;
+  pre.textContent=access.record?draft:'';pre.hidden=!draft||!access.record;download.hidden=pre.hidden;pdfDraft.hidden=pre.hidden||!!state.released;pdfDraft.disabled=pendingDecision();
   renderReview(access);
   renderChecklist(access);
   open(active);
  }
- for(const input of [action,owner,due])input.addEventListener('input',()=>{cancelEdit.hidden=!pendingDecision();releaseButton.disabled=!draft||!meetingChecklist(state,discussion.value,draft).attendanceReady||pendingDecision();renderChecklist(meetingAccess(role.value,secretary.checked));});
+ for(const input of [action,owner,due])input.addEventListener('input',()=>{cancelEdit.hidden=!pendingDecision();pdfDraft.disabled=pendingDecision();releaseButton.disabled=!draft||!meetingChecklist(state,discussion.value,draft).attendanceReady||pendingDecision();renderChecklist(meetingAccess(role.value,secretary.checked));});
  for(const control of [role,secretary])control.addEventListener('change',()=>{draft='';editing=-1;action.value='';owner.value='';due.value='';render();});
  mode.addEventListener('change',render);
  document.addEventListener('cipa-route',e=>{const target=e.detail;if(['meetings','meetingWorkspace','calendarTools','meetingPreparation','meetingBefore'].includes(target))open('before');else if(target==='meetingDuring')open('during');else if(target==='minuteTools')open('after');});
