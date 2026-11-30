@@ -1,4 +1,4 @@
-import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting} from './meeting-workspace-logic.mjs';
+import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting,demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress} from './meeting-workspace-logic.mjs';
 export function mountMeetingWorkspace(){
  if(!/^\/demo(?:\/|$)/.test(location.pathname)||document.getElementById('meetingWorkspace'))return;
  const $=id=>document.getElementById(id),portal=$('portal'),meetings=$('meetings'),role=$('learningRole'),secretary=$('learningSecretary'),mode=$('learningMode');
@@ -42,19 +42,64 @@ export function mountMeetingWorkspace(){
  secretaryForm.append(n('h3','Minuta da ata'),field('Resumo das discussões (fictício)',discussion),button('Gerar minuta para conferência',handle(()=>{draft=draftMeeting(state,discussion.value,role.value,secretary.checked);render();status.textContent='Rascunho criado; não é ata oficial.';})),pre,download);
  discussion.oninput=()=>{draft='';pre.hidden=true;download.hidden=true;};
  after.append(n('h3','Decisões e acompanhamento'),afterDecisions,n('h3','Ata da reunião'),n('p','Ata oficial e assinaturas: indisponíveis nesta demonstração. Consulte os documentos quando publicados pela administração.','hint'),secretaryForm);
+
+ // Meeting review stays in the original workspace; all participants are fictitious.
+ const attendanceBox=n('div');attendanceBox.append(n('h3','Conferir participantes'),n('p','Marque presença ou ausência após conferir a reunião. Abrir o Meet não registra presença.','hint'));
+ const attendanceRows=n('div');attendanceBox.append(attendanceRows);during.prepend(attendanceBox);
+ const reviewBox=n('div');reviewBox.append(n('h3','Resumo da reunião'));
+ // Move the existing discussion field to the live meeting stage.
+ const discussionField=discussion.parentElement;reviewBox.append(discussionField);during.append(reviewBox);
+ const releaseButton=button('Liberar minuta revisada (teste)',handle(()=>{
+  state=releaseMinute(state,discussion.value,role.value,secretary.checked);draft=state.released.body;open('after');render();status.textContent='Minuta bloqueada para revisão '+state.revision+'. Confirmações são apenas uma simulação.';
+ }));
+ const releasedBox=n('div'),releasedText=n('pre'),progressText=n('p'),signatureRows=n('div'),historyRows=n('div');
+ releasedText.style.whiteSpace='pre-wrap';
+ const signButton=button('Simular confirmação de leitura',handle(()=>{
+  state=acknowledgeMinute(state,role.value,state.released?.revision);render();status.textContent='Confirmação de teste registrada. Não é assinatura digital.';
+ }));
+ const reason=inp('text',200,'Motivo da correção');
+ const reopenButton=button('Reabrir minuta para corrigir',handle(()=>{
+  state=reopenMinute(state,reason.value,role.value,secretary.checked);reason.value='';draft='';render();status.textContent='Nova revisão aberta. As confirmações anteriores não valem para ela.';
+ }));
+ const reopenBox=n('div');reopenBox.append(field('Motivo da reabertura',reason),reopenButton);
+ releasedBox.append(n('h3','Minuta liberada'),n('p','DEMONSTRAÇÃO — não coleta assinaturas válidas, não envia dados e não arquiva ata oficial.','hint'),releasedText,progressText,signatureRows,signButton,reopenBox,n('h3','Histórico de revisões'),historyRows);
+ after.append(releaseButton,releasedBox);
+ function renderReview(access){
+  const edit=!state.released;attendanceRows.replaceChildren();
+  for(const person of demoRoster){
+   const row=n('div');const a=state.attendance.find(x=>x.id===person.id);row.append(n('p',person.label+' — '+(a?.result==='present'?'Presente (teste)':a?.result==='absent'?'Ausente (teste)':'A conferir')));
+   if(edit&&(access.organize||access.record)){
+    for(const [value,label] of [['present','Presente'],['absent','Ausente']]){
+     const b=button(label,handle(()=>{state=reviewAttendance(state,person.id,value,role.value,secretary.checked);render();}));b.setAttribute('aria-pressed',String(a?.result===value));row.append(b);
+    }
+   }attendanceRows.append(row);
+  }
+  reviewBox.hidden=!access.record;discussion.disabled=!edit;
+  releaseButton.hidden=!edit||!access.record;
+  releasedBox.hidden=edit;
+  if(!edit){
+   releasedText.textContent=state.released.body;
+   const p=minuteProgress(state);progressText.textContent=p.confirmed+' de '+p.total+' confirmações de teste'+(p.complete?' — concluídas na simulação':'');
+   list(signatureRows,demoRoster.filter(x=>state.released.signers.includes(x.id)).map(x=>x.label+' — '+(state.acknowledgements.includes(x.id)?'Confirmado (teste)':'Pendente')),'');
+   signButton.hidden=!state.released.signers.includes(role.value)||state.acknowledgements.includes(role.value);
+   reopenBox.hidden=!(access.record||access.organize);
+   list(historyRows,state.history.map(h=>'Revisão '+h.revision+' — '+h.event),'Sem histórico.');
+  }
+ }
  const tasksLink=n('a','Acompanhar as tarefas →');tasksLink.href='#tasks';after.append(tasksLink);
  workspace.append(banner,explanation,controls,status,...panels.values());
  function open(tab){active=panels.has(tab)?tab:'before';for(const [id,p] of panels){p.hidden=id!==active;tabButtons.get(id).setAttribute('aria-pressed',String(id===active));}}
  function render(){
-  const access=meetingAccess(role.value,secretary.checked);organizer.hidden=!access.organize;decisionForm.hidden=!(access.organize||access.record);secretaryForm.hidden=!access.record;suggestBox.hidden=!access.eligible;
+  const access=meetingAccess(role.value,secretary.checked);organizer.hidden=!access.organize||!!state.released;decisionForm.hidden=!!state.released||!(access.organize||access.record);secretaryForm.hidden=!access.record||!!state.released;suggestBox.hidden=!access.eligible;
   guided.hidden=mode.value!=='guided';
   list(agenda,state.agenda,'Nenhum assunto na pauta.');list(suggestions,state.suggestions,'Nenhuma sugestão registrada.');
   const rows=state.decisions.map(d=>d.action+' · '+d.owner+' · '+d.due+' · '+d.status);list(decisions,rows,'Nenhum encaminhamento registrado.');list(afterDecisions,rows,'Nenhum encaminhamento registrado.');
   pre.textContent=access.record?draft:'';pre.hidden=!draft||!access.record;download.hidden=pre.hidden;
+  renderReview(access);
   open(active);
  }
  for(const control of [role,secretary,mode])control.addEventListener('change',()=>{draft='';render();});
  document.addEventListener('cipa-route',e=>{const target=e.detail;if(['meetings','meetingWorkspace','calendarTools','meetingPreparation','meetingBefore'].includes(target))open('before');else if(target==='meetingDuring')open('during');else if(target==='minuteTools')open('after');});
- new MutationObserver(()=>{if(portal.hidden){state=initialMeeting();draft='';active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
+ new MutationObserver(()=>{if(portal.hidden){state=initialMeeting();draft='';active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion,reason])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
  const style=n('link');style.rel='stylesheet';style.href='/meeting-workspace.css';document.head.append(style);render();
 }
