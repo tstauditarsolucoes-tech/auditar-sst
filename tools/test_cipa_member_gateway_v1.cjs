@@ -268,6 +268,13 @@ assert(snapshot.meetings.some(x=>x.id==='meeting-A'));
 const meetAdmin={authToken:'valid-admin',companyId:'company-A',
   mandateId:'mandate-A',meetingId:'meeting-A'};
 const meetJoin={sessionToken:login.sessionToken,meetingId:'meeting-A'};
+assert.strictEqual(invoke('cipa_member_admin_meet_list',{...meetAdmin,authToken:'invalid'}).code,'ACCESS_DENIED');
+assert.strictEqual(invoke('cipa_member_admin_meet_list',{...meetAdmin,companyId:'company-B'}).code,'ACCESS_DENIED');
+const meetingList=invoke('cipa_member_admin_meet_list',meetAdmin);
+assert(meetingList.ok&&meetingList.companyId==='company-A'&&meetingList.mandateId==='mandate-A');
+assert(meetingList.meetings.some(x=>x.id==='meeting-A'&&x.onlineAvailable===false));
+assert(!JSON.stringify(meetingList).includes('meetUrl'));
+
 assert.strictEqual(invoke('cipa_member_meet_join',meetJoin).code,'MEET_NOT_PUBLISHED');
 assert.strictEqual(invoke('cipa_member_admin_meet_publish',
   {...meetAdmin,authToken:'invalid',meetUrl:'https://meet.google.com/abc-defg-hij'}).code,'ACCESS_DENIED');
