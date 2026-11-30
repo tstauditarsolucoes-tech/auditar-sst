@@ -1,7 +1,7 @@
 // Presentation and navigation only. Real login and member actions remain unchanged.
 const $=id=>document.getElementById(id);
 const portal=$('portal');
-const routes={home:'home',meetings:'agenda',tasks:'agenda',scheduled:'vistoria',guided:'vistoria',inspection:'relatos',history:'relatos',info:'documentos',photoTools:'relatos',photoMural:'relatos',calendarTools:'agenda',knowledge:'documentos',minuteTools:'documentos',roleGuide:'home',guidedJourney:'home',meetingPreparation:'home',monthlyGuide:'home',helpGuide:'home'};
+const routes={home:'home',meetings:'agenda',tasks:'agenda',scheduled:'vistoria',guided:'vistoria',inspection:'relatos',history:'relatos',info:'documentos',photoTools:'relatos',photoMural:'relatos',calendarTools:'agenda',knowledge:'documentos',minuteTools:'agenda',meetingWorkspace:'agenda',meetingDuring:'agenda',meetingBefore:'agenda',roleGuide:'home',guidedJourney:'home',meetingPreparation:'agenda',monthlyGuide:'home',helpGuide:'home'};
 const links=[...portal.querySelectorAll('.mainnav a')];
 const views=[...portal.querySelectorAll('[data-view]')];
 const count=(id,predicate=()=>true)=>Array.from($(id).querySelectorAll(':scope > .entry')).filter(predicate).length;
@@ -23,6 +23,7 @@ function route(scroll=false){
     const active=routes[a.dataset.route]===view;
     if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   });
+  document.dispatchEvent(new CustomEvent('cipa-route',{detail:target}));
   if(scroll){
     const node=$(target);
     if(target==='home'||!node)window.scrollTo({top:0,behavior:'instant'});
@@ -53,10 +54,13 @@ document.documentElement.classList.add('enhanced');
 sync();
 // Experimental modules are deliberately excluded from real login.
 if(/^\/demo(?:\/|$)/.test(location.pathname)){
-  import('/demo-tools.mjs').then(({mountDemoTools})=>{mountDemoTools();route(false);}).catch(()=>{
-    const note=document.createElement('p');note.textContent='Ferramentas experimentais indisponíveis. Os recursos anteriores permanecem acessíveis.';note.className='hint';
+  (async()=>{
+    const {mountDemoTools}=await import('/demo-tools.mjs');mountDemoTools();
+    const {mountRoleGuide}=await import('/role-guide.mjs');mountRoleGuide();
+    const {mountMeetingWorkspace}=await import('/meeting-workspace.mjs');mountMeetingWorkspace();
+    route(false);
+  })().catch(()=>{
+    const note=document.createElement('p');note.textContent='Algumas ferramentas experimentais estão indisponíveis. Consulte as funções anteriores.';note.className='hint';
     $('home').append(note);
   });
 }
-
-if(/^\/demo(?:\/|$)/.test(location.pathname))import('/role-guide.mjs').then(({mountRoleGuide})=>mountRoleGuide()).catch(()=>{});
