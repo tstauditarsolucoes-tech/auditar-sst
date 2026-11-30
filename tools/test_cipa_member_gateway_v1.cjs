@@ -280,9 +280,9 @@ assert(invoke('cipa_member_admin_meet_publish',
 const onlineSnapshot=invoke('cipa_member_dashboard',{sessionToken:login.sessionToken});
 assert.strictEqual(onlineSnapshot.meetings.find(r=>r.id==='meeting-A').onlineAvailable,true);
 assert(!JSON.stringify(onlineSnapshot).includes('https://meet.google.com/abc-defg-hij'));
-const beforeMeetEvents=sheet('CipaMemberEventsV1').getLastRow();
+const beforeMeetEvents=sheet('CipaPortalEventosV1').getLastRow();
 assert.strictEqual(invoke('cipa_member_meet_join',meetJoin).meetUrl,'https://meet.google.com/abc-defg-hij');
-assert.strictEqual(sheet('CipaMemberEventsV1').getLastRow(),beforeMeetEvents);
+assert.strictEqual(sheet('CipaPortalEventosV1').getLastRow(),beforeMeetEvents);
 assert(invoke('cipa_member_admin_meet_withdraw',meetAdmin).ok);
 assert.strictEqual(invoke('cipa_member_meet_join',meetJoin).code,'MEET_NOT_PUBLISHED');
 assert(invoke('cipa_member_admin_meet_publish',
