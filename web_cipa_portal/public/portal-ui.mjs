@@ -59,6 +59,7 @@ if(/^\/demo(?:\/|$)/.test(location.pathname)){
   (async()=>{
     const {mountDemoTools}=await import('/demo-tools.mjs');mountDemoTools();
     const {mountRoleGuide}=await import('/role-guide.mjs');mountRoleGuide();
+    const {mountMemberDay}=await import('/member-day.mjs');mountMemberDay();
     const {mountMeetingWorkspace}=await import('/meeting-workspace.mjs');mountMeetingWorkspace();
     const {mountMeetingCalendar}=await import('/meeting-calendar.mjs');mountMeetingCalendar();
     const {mountInstallApp}=await import('/install-app.mjs');mountInstallApp();
