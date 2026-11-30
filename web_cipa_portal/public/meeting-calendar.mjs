@@ -43,9 +43,9 @@ export function mountMeetingCalendar(){
  const publish=button('Publicar calendário de teste',()=>{try{published=reviewCalendar(draft);draft=[];drawDraft();clearAttachment();status.textContent='Calendário atualizado apenas nesta sessão de demonstração.';render();}catch(e){status.textContent=e.message;}});
  test.append(n('p','Simulação de uma função futura do Auditar SST. Use somente dados fictícios. Nada é enviado ou salvo no servidor.','hint'),field('Foto ou PDF do calendário (opcional)',upload),preview,form,add,draftList,publish,status);
  function download(r){const url=URL.createObjectURL(new Blob([calendarEvent(r)],{type:'text/calendar;charset=utf-8'}));const a=n('a');a.href=url;a.download='cipa-'+r.date+'.ics';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
- const homeNotice=n('section',null,'cipa-calendar-alert');homeNotice.hidden=true;homeNotice.append(n('strong','Próxima reunião'),n('p'));const link=n('a','Consultar calendário');link.href='#calendarTools';homeNotice.append(link);home.prepend(homeNotice);
+ const homeNotice=n('section',null,'cipa-calendar-alert');homeNotice.hidden=true;homeNotice.append(n('strong','Próxima reunião'),n('p'));const link=n('a','Consultar calendário');link.href='#calendarTools';homeNotice.append(link);// The unified personal dashboard displays the calendar notice.
  function render(){
-  const upcoming=upcomingMeetings(published),r=upcoming[0];next.replaceChildren();
+  const upcoming=upcomingMeetings(published),r=upcoming[0];document.dispatchEvent(new CustomEvent('cipa-calendar-summary',{detail:{meeting:portal.hidden?null:r||null}}));next.replaceChildren();
   if(r){const label=reminderLabel(r.days);next.append(n('strong',label||'Próxima reunião'),n('p',r.title+' · '+r.date.split('-').reverse().join('/')+' às '+r.time),n('small',r.mode+' · '+r.days+' dia(s)'),button('Adicionar lembretes ao calendário (.ics)',()=>download(r)));homeNotice.querySelector('strong').textContent=label||'Próxima reunião';homeNotice.querySelector('p').textContent=r.title+' · '+r.date.split('-').reverse().join('/')+' às '+r.time;homeNotice.hidden=portal.hidden;}
   else{next.append(n('p','Nenhuma reunião futura neste calendário de exemplo.'));homeNotice.hidden=true;}
   list.replaceChildren();
