@@ -25,29 +25,40 @@ export function guideFor(role,secretary=false){
   secretary:secretaryActive?['Registrar discussões e encaminhamentos da reunião.','Preparar a minuta para conferência e assinatura dos presentes.','Contribuir para disponibilizar a ata aos integrantes.']:[],
   secretaryBasis:'NR-5, 5.6.3 a 5.6.5'};
 }
+export const DEFAULT_MODE='guided';
+export const learningModes=Object.freeze([
+ Object.freeze({value:'guided',title:'CIPA Guiada',description:'Orientação passo a passo, conforme sua função. Recomendado para começar.'}),
+ Object.freeze({value:'autonomous',title:'CIPA Autônoma',description:'Acesso direto às atividades e orientações resumidas. Consulte o guia completo quando desejar.'})
+]);
 export function mountRoleGuide(){
  if(!/^\/demo(?:\/|$)/.test(location.pathname)||document.getElementById('roleGuide'))return;
  const home=document.getElementById('home'),portal=document.getElementById('portal');
  if(!home||!portal)return;
  const node=(tag,value)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;return n;};
  const section=node('section');section.id='roleGuide';section.className='card';
- const eyebrow=node('p','CIPA GUIADA · PERFIL SIMULADO');eyebrow.className='eyebrow';
+ const eyebrow=node('p','MINHA CIPA · PERFIL SIMULADO');eyebrow.className='eyebrow';
  section.append(eyebrow,node('h2','Minha função na CIPA'),node('p','Escolha um cargo para aprender suas atribuições. Esta escolha é educativa e não altera seu cargo nem suas permissões.'));
  const role=node('select');role.id='learningRole';for(const item of roleOptions){const o=node('option',item.title);o.value=item.key;role.append(o);}role.value='titularEmp';
  const label=node('label','Qual função deseja conhecer?');label.htmlFor=role.id;
  const sec=node('input');sec.type='checkbox';sec.id='learningSecretary';sec.style.cssText='display:inline-block;width:18px;height:18px;vertical-align:middle;margin-right:8px';
  const secLabel=node('label');secLabel.append(sec,document.createTextNode('Simular designação como secretário desta reunião'));
- const mode=node('select');mode.id='learningMode';for(const [value,title] of [['beginner','Iniciante — passo a passo'],['experienced','Experiente — acesso rápido']]){const o=node('option',title);o.value=value;mode.append(o);}
- const modeLabel=node('label','Como prefere aprender?');modeLabel.htmlFor=mode.id;
+ const mode=node('select');mode.id='learningMode';for(const {value,title} of learningModes){const o=node('option',title);o.value=value;mode.append(o);}mode.value=DEFAULT_MODE;
+ const modeLabel=node('label','Como deseja utilizar a CIPA?');modeLabel.htmlFor=mode.id;
+ const modeHelp=node('p');modeHelp.id='learningModeHelp';modeHelp.className='hint';mode.setAttribute('aria-describedby',modeHelp.id);
  const body=node('div');body.setAttribute('aria-live','polite');body.style.cssText='margin-top:18px;padding:16px;border:1px solid #dbe6e0;border-radius:14px;background:#f8fcf9';
  const list=(items)=>{const l=node('ul');l.style.cssText='padding-left:20px;line-height:1.65';for(const x of items){const li=node('li',x);li.style.marginBottom='7px';l.append(li);}return l;};
  function render(){
   if(role.value==='representative')sec.checked=false;
   sec.disabled=role.value==='representative';
   const g=guideFor(role.value,sec.checked);if(!g)return;
+  const activeMode=learningModes.find(m=>m.value===mode.value)||learningModes[0];
+  modeHelp.textContent=activeMode.description+' A escolha não altera o cargo ou as permissões.';
   body.replaceChildren(node('h3',g.title),node('p',g.representation));
-  if(mode.value==='beginner')body.append(node('h3','O que é minha responsabilidade?'),list(g.duties),node('p','Base: '+g.basis));
-  else body.append(node('p','Orientação resumida: '+g.duties[0]),node('p','Base: '+g.basis));
+  if(activeMode.value==='guided')body.append(node('h3','O que é minha responsabilidade?'),list(g.duties),node('p','Base: '+g.basis));
+  else {
+   const details=node('details');details.append(node('summary','Consultar todas as atribuições'),list(g.duties),node('p','Base: '+g.basis));
+   body.append(node('p','Orientação resumida: '+g.duties[0]),details);
+  }
   if(g.secretaryActive)body.append(node('h3','Secretário desta reunião'),list(g.secretary),node('p','Base: '+g.secretaryBasis));
   body.append(node('h3','O que posso fazer hoje?'));
   const actions=node('div');actions.style.cssText='display:grid;gap:8px';
@@ -56,8 +67,8 @@ export function mountRoleGuide(){
   body.append(actions,node('p','Estas sugestões de uso não criam obrigações individuais extras. A empresa deve garantir condições e tempo para as atividades.'));
  }
  role.onchange=render;sec.onchange=render;mode.onchange=render;
- section.append(label,role,secLabel,modeLabel,mode,body);
+ section.append(label,role,secLabel,modeLabel,mode,modeHelp,body);
  const hero=home.querySelector('.hero');if(hero)hero.after(section);else home.prepend(section);
  render();
- new MutationObserver(()=>{if(portal.hidden){role.value='titularEmp';mode.value='beginner';sec.checked=false;render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
+ new MutationObserver(()=>{if(portal.hidden){role.value='titularEmp';mode.value=DEFAULT_MODE;sec.checked=false;render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
 }
