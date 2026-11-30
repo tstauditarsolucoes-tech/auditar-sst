@@ -84,6 +84,21 @@ class CipaMemberApi {
     return bytes;
   }
 
+  Future<Uri> meetingRoom(String meetingId) async {
+    final token=_token;
+    if(token==null)throw StateError('Entre novamente para acessar a reunião.');
+    if(!RegExp(r'^[A-Za-z0-9_-]{3,150}$').hasMatch(meetingId))
+      throw StateError('Reunião não identificada.');
+    final reply=await _call('cipa_member_meet_join',{
+      'sessionToken':token,'meetingId':meetingId,
+    });
+    if(_token!=token)throw StateError('Sessão alterada. Entre novamente.');
+    final value=reply['meetUrl'];
+    if(value is! String||!RegExp(r'^https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}$').hasMatch(value))
+      throw StateError('Link da reunião inválido.');
+    return Uri.parse(value);
+  }
+
   Future<void> submitMinutes(String meetingId,String content) async {
     if(_token==null)throw StateError('Entre para enviar sua minuta.');
     if(!RegExp(r'^[A-Za-z0-9_-]{3,150}$').hasMatch(meetingId)||
@@ -240,6 +255,7 @@ class CipaMemberApi {
           _str(r['reviewId']):'',
         feedbackRead:type==CipaMemberItemType.observation&&
           r['feedbackRead']==true,
+        onlineAvailable:type==CipaMemberItemType.meeting&&r['onlineAvailable']==true,
         status:_str(r['status']),
         date:_date(r['date']),dueDate:_date(r['dueDate']),
       ));

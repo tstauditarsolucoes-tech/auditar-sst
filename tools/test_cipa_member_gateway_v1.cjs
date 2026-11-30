@@ -265,6 +265,36 @@ assert.strictEqual(snapshot.companyName,'Cerâmica de Exemplo');
 assert.strictEqual(snapshot.mandateTitle,'CIPA 2026');
 assert.strictEqual(snapshot.profile.cipaRole,'Vice-presidente');
 assert(snapshot.meetings.some(x=>x.id==='meeting-A'));
+const meetAdmin={authToken:'valid-admin',companyId:'company-A',
+  mandateId:'mandate-A',meetingId:'meeting-A'};
+const meetJoin={sessionToken:login.sessionToken,meetingId:'meeting-A'};
+assert.strictEqual(invoke('cipa_member_admin_meet_list',{...meetAdmin,authToken:'invalid'}).code,'ACCESS_DENIED');
+assert.strictEqual(invoke('cipa_member_admin_meet_list',{...meetAdmin,companyId:'company-B'}).code,'ACCESS_DENIED');
+const meetingList=invoke('cipa_member_admin_meet_list',meetAdmin);
+assert(meetingList.ok&&meetingList.companyId==='company-A'&&meetingList.mandateId==='mandate-A');
+assert(meetingList.meetings.some(x=>x.id==='meeting-A'&&x.onlineAvailable===false));
+assert(!JSON.stringify(meetingList).includes('meetUrl'));
+
+assert.strictEqual(invoke('cipa_member_meet_join',meetJoin).code,'MEET_NOT_PUBLISHED');
+assert.strictEqual(invoke('cipa_member_admin_meet_publish',
+  {...meetAdmin,authToken:'invalid',meetUrl:'https://meet.google.com/abc-defg-hij'}).code,'ACCESS_DENIED');
+assert.strictEqual(invoke('cipa_member_admin_meet_publish',
+  {...meetAdmin,meetUrl:'https://meet.google.com.evil.test/abc-defg-hij'}).code,'INVALID_INPUT');
+assert.strictEqual(invoke('cipa_member_admin_meet_publish',
+  {...meetAdmin,companyId:'company-B',meetUrl:'https://meet.google.com/abc-defg-hij'}).code,'ACCESS_DENIED');
+assert(invoke('cipa_member_admin_meet_publish',
+  {...meetAdmin,meetUrl:'https://meet.google.com/abc-defg-hij'}).ok);
+const onlineSnapshot=invoke('cipa_member_dashboard',{sessionToken:login.sessionToken});
+assert.strictEqual(onlineSnapshot.meetings.find(r=>r.id==='meeting-A').onlineAvailable,true);
+assert(!JSON.stringify(onlineSnapshot).includes('https://meet.google.com/abc-defg-hij'));
+const beforeMeetEvents=sheet('CipaPortalEventosV1').getLastRow();
+assert.strictEqual(invoke('cipa_member_meet_join',meetJoin).meetUrl,'https://meet.google.com/abc-defg-hij');
+assert.strictEqual(sheet('CipaPortalEventosV1').getLastRow(),beforeMeetEvents);
+assert(invoke('cipa_member_admin_meet_withdraw',meetAdmin).ok);
+assert.strictEqual(invoke('cipa_member_meet_join',meetJoin).code,'MEET_NOT_PUBLISHED');
+assert(invoke('cipa_member_admin_meet_publish',
+  {...meetAdmin,meetUrl:'https://meet.google.com/abc-defg-hij'}).ok);
+
 assert(snapshot.meetings.every(x=>x.companyId==='company-A'&&
  x.mandateId==='mandate-A'&&x.assignedMemberId==='member-A'));
 assert(snapshot.actions.every(x=>x.companyId==='company-A'&&
@@ -729,6 +759,10 @@ const otherLogin=invoke('cipa_member_verify',{
   email:'outro@example.test',code:otherCode[0],
 });
 assert(otherLogin.ok);
+assert.strictEqual(invoke('cipa_member_meet_join',{
+  sessionToken:otherLogin.sessionToken,meetingId:'meeting-A'
+}).code,'ACCESS_DENIED','Não convocado não recebe link');
+
 assert.strictEqual(invoke('cipa_mural_list',{
   sessionToken:otherLogin.sessionToken,
 }).posts.length,0,'Post pendente não aparece para colega');
@@ -985,6 +1019,8 @@ const revoke=invoke('cipa_member_admin_revoke',{
  authToken:'valid-admin',accountId:grant.id,
 });
 assert(revoke.ok);
+assert.strictEqual(invoke('cipa_member_meet_join',meetJoin).code,'SESSION_INVALID');
+
 assert.strictEqual(invoke('cipa_member_dashboard',{
  sessionToken:login.sessionToken,
 }).code,'SESSION_INVALID','Revogação deve bloquear acesso já conectado');

@@ -1,0 +1,86 @@
+name: Minha CIPA - homologacao de sala online e aplicativo individual
+on:
+  pull_request:
+    branches: ['feature/minha-cipa-meet-presenca-20261127']
+    paths:
+      - 'feature_sources/CipaMemberGatewayV1.gs'
+      - 'feature_sources/cipa_member_*.dart'
+      - 'tools/test_cipa_member_gateway_v1.cjs'
+      - 'tools/stage_cipa_member_android_v1.py'
+      - '.github/workflows/validate-minha-cipa-meeting-room-v1.yml'
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/test_cipa_member_gateway_v1.cjs
+      - run: node --test web_cipa_meet/*.test.mjs
+      - run: python3 tools/test_stage_cipa_member_android_v1.py
+  android:
+    runs-on: ubuntu-latest
+    needs: backend
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Montar cliente pessoal sem credenciais
+        run: |
+          set -euo pipefail
+          flutter create --platforms=android --project-name auditar_cipa_membro --org br.com.auditar /tmp/auditar_cipa_membro
+          python3 tools/stage_cipa_member_android_v1.py /tmp/auditar_cipa_membro
+      - name: Validar API, interface, offline e demais regressões
+        run: |
+          set -euo pipefail
+          cd /tmp/auditar_cipa_membro
+          flutter pub get
+          dart format lib test
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test
+      - name: Compilar Android de homologação sem conexão real
+        run: |
+          set -euo pipefail
+          cd /tmp/auditar_cipa_membro
+          flutter build apk --debug --dart-define=AUDITAR_MEMBER_ENDPOINT=
+          test -s build/app/outputs/flutter-apk/app-debug.apk
+          flutter build apk --debug --target=lib/demo_main.dart --dart-define=AUDITAR_MEMBER_ENDPOINT=
+          test -s build/app/outputs/flutter-apk/app-debug.apk
+  flutter-admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Construir fixture e validação da central administrativa
+        run: |
+          set -euo pipefail
+          flutter create --project-name cipa_admin_fixture /tmp/cipa_admin_fixture
+          python3 tools/stage_cipa_admin_ui_flutter_v1.py /tmp/cipa_admin_fixture
+          python3 tools/stage_cipa_review_fixture_v1.py /tmp/cipa_admin_fixture
+          mkdir -p /tmp/cipa_admin_fixture/lib/widgets
+          cp feature_sources/cipa_manager_metrics_panel_v1.dart /tmp/cipa_admin_fixture/lib/widgets/cipa_manager_metrics_panel.dart
+          cp feature_sources/cipa_manager_metrics_panel_test_v1.dart /tmp/cipa_admin_fixture/test/cipa_manager_metrics_panel_test.dart
+          cp feature_sources/cipa_member_admin_role_onboarding_test_v1.dart /tmp/cipa_admin_fixture/test/cipa_member_admin_role_onboarding_test.dart
+          cp feature_sources/cipa_mural_moderation_panel_test_v1.dart /tmp/cipa_admin_fixture/test/cipa_mural_moderation_panel_test.dart
+          cp feature_sources/cipa_tst_review_screen_v1.dart /tmp/cipa_admin_fixture/lib/screens/cipa_tst_review_screen.dart
+          cp feature_sources/cipa_tst_review_smoke_test_v1.dart /tmp/cipa_admin_fixture/test/cipa_tst_review_smoke_test.dart
+          cd /tmp/cipa_admin_fixture
+          dart format lib test
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib test
+          flutter test --reporter expanded test/cipa_admin_screen_smoke_test.dart test/cipa_admin_review_smoke_test.dart test/cipa_tst_review_smoke_test.dart test/cipa_manager_metrics_panel_test.dart test/cipa_member_admin_role_onboarding_test.dart test/cipa_mural_moderation_panel_test.dart

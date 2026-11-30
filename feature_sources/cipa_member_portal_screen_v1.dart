@@ -20,7 +20,7 @@ class CipaMemberPortalScreen extends StatefulWidget {
   const CipaMemberPortalScreen({
     super.key, required this.companyName, required this.mandateLabel,
     this.view, this.sessionVerified=false,
-    this.onRefresh, this.onLogout, this.onAcknowledgeMeeting,
+    this.onRefresh, this.onLogout, this.onAcknowledgeMeeting,this.onJoinMeeting,
     this.onReportProgress, this.onRequestSupport, this.onObserve,
     this.onObserveScheduled, this.onAcknowledgeFeedback,
     this.onObserveWithPhotos,this.onObserveScheduledWithPhotos,
@@ -57,7 +57,7 @@ class CipaMemberPortalScreen extends StatefulWidget {
   final Future<void> Function()? onEnableOffline,onSyncPending,onDraftSaved;
   final Future<List<CipaStoredDraft>> Function()? onLoadPending;
   final Future<void> Function()? onRefresh,onLogout;
-  final Future<void> Function(String id)? onAcknowledgeMeeting;
+  final Future<void> Function(String id)? onAcknowledgeMeeting,onJoinMeeting;
   final Future<void> Function(String id,String note)? onReportProgress,onRequestSupport;
   final Future<void> Function(String place,String note)? onObserve;
   final Future<void> Function(String scheduleId,String place,String note)?
@@ -722,17 +722,22 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
         KeyedSubtree(key:_meetingsSection,
           child:_section('Convocações e reuniões',Icons.event_outlined,view.meetings,
           empty:'Nenhuma convocação liberada para você.',
-          actions:(item)=>Align(alignment:Alignment.centerRight,
-            child:widget.onAcknowledgeMeeting!=null &&
-                 CipaMemberPortalRules.canAcknowledge(profile,item)
-              ?TextButton.icon(
-                onPressed:busy?null:()=>_submit(
-                  ()=>widget.onAcknowledgeMeeting!(item.id)),
+          actions:(item)=>Wrap(spacing:8,runSpacing:8,children:[
+            if(!widget.offlineMode&&item.onlineAvailable&&widget.onJoinMeeting!=null&&
+                CipaMemberPortalRules.canAcknowledge(profile,item))
+              FilledButton.icon(onPressed:busy?null:()=>_submit(
+                ()=>widget.onJoinMeeting!(item.id)),
+                icon:const Icon(Icons.video_call_outlined),
+                label:const Text('Entrar na reunião online')),
+            if(widget.onAcknowledgeMeeting!=null&&
+                CipaMemberPortalRules.canAcknowledge(profile,item))
+              TextButton.icon(onPressed:busy?null:()=>_submit(
+                ()=>widget.onAcknowledgeMeeting!(item.id)),
                 icon:const Icon(Icons.mark_email_read_outlined),
-                label:const Text('Confirmar ciência do aviso'))
-              :const SizedBox.shrink()))),
+                label:const Text('Confirmar ciência do aviso')),
+          ]))),
         const Padding(padding:EdgeInsets.fromLTRB(16,0,16,10),
-          child:Text('Ciência não é presença na reunião nem assinatura da ata.',
+          child:Text('Abrir a sala ou confirmar ciência não registra presença nem assina a ata.',
             style:TextStyle(fontSize:12))),
         KeyedSubtree(key:_tasksSection,
           child:_section('Minhas tarefas',Icons.task_alt_outlined,view.myActions,

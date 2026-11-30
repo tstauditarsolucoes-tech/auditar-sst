@@ -16,6 +16,31 @@ CipaMemberAccessProfile profile() =>
     userActive:true,mandateActive:true,memberActive:true)!;
 
 void main() {
+  testWidgets('Sala online aparece para convocado com link liberado', (tester) async {
+    final view=CipaMemberPortalRules.build(verifiedProfile:profile(),records:[
+      const CipaMemberItem(id:'meeting-A',companyId:'empresa-A',
+        mandateId:'mandato-A',type:CipaMemberItemType.meeting,title:'Reunião online',
+        status:'Agendada',assignedMemberId:'member-A',onlineAvailable:true),
+    ]);
+    String? opened;
+    var acknowledgements=0;
+    await tester.pumpWidget(MaterialApp(home:CipaMemberPortalScreen(
+      companyName:'Empresa de Teste',mandateLabel:'2026',view:view,sessionVerified:true,
+      onJoinMeeting:(id) async {opened=id;},
+      onAcknowledgeMeeting:(id) async {acknowledgements++;},
+    )));
+    final button=find.widgetWithText(FilledButton,'Entrar na reunião online');
+    await tester.scrollUntilVisible(button,140);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    expect(button.hitTestable(),findsOneWidget);
+    await tester.tap(button.hitTestable(),warnIfMissed:true);
+    await tester.pumpAndSettle();
+    expect(opened,'meeting-A');
+    expect(acknowledgements,0);
+  });
+
   testWidgets('sem sessão real a tela bloqueia qualquer dado',
     (tester) async {
     final p=profile();

@@ -21,6 +21,26 @@ Map<String,Object?> row(String id,String title,{
 };
 
 void main(){
+  test('Sala Meet exige sessão e rejeita URLs externas',() async {
+    var link='https://meet.google.com/abc-defg-hij';
+    final client=MockClient((request) async {
+      final input=jsonDecode(request.body) as Map<String,dynamic>;
+      if(input['action']=='cipa_member_verify')return http.Response(
+        jsonEncode({'ok':true,'sessionToken':'z'*90}),200);
+      expect(input['action'],'cipa_member_meet_join');
+      expect(input['meetingId'],'meeting-A');
+      expect(input['sessionToken'],'z'*90);
+      return http.Response(jsonEncode({'ok':true,'meetUrl':link}),200);
+    });
+    final api=CipaMemberApi(endpoint:server,client:client);
+    await expectLater(api.meetingRoom('meeting-A'),throwsStateError);
+    await api.verifyCode('ana@example.test','12345678');
+    expect((await api.meetingRoom('meeting-A')).host,'meet.google.com');
+    link='https://meet.google.com.evil.test/abc-defg-hij';
+    await expectLater(api.meetingRoom('meeting-A'),throwsStateError);
+    api.dispose();
+  });
+
   test('Recusa itens de empresa, mandato e pessoas diferentes',() async {
     final calls=<String>[];
     final client=MockClient((http.Request req) async {

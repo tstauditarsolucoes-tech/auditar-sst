@@ -16,6 +16,8 @@ function cipaMemV1Route_(request) {
   var action=String((request||{}).action||'');
   var known=['cipa_member_begin','cipa_member_verify','cipa_member_dashboard',
     'cipa_member_event','cipa_member_logout','cipa_member_admin_grant',
+    'cipa_member_meet_join','cipa_member_admin_meet_publish','cipa_member_admin_meet_withdraw',
+    'cipa_member_admin_meet_list',
     'cipa_member_admin_revoke','cipa_member_admin_list','cipa_member_admin_assign',
     'cipa_member_admin_inbox',
     'cipa_member_admin_publish_notice','cipa_member_admin_withdraw_notice',
@@ -69,6 +71,10 @@ function cipaMemV1Route_(request) {
     if(action==='cipa_member_verify')return cipaMemV1Verify_(request);
     if(action==='cipa_member_dashboard')return cipaMemV1Dashboard_(request);
     if(action==='cipa_member_event')return cipaMemV1Event_(request);
+    if(action==='cipa_member_meet_join')return cipaMemV1MeetJoin_(request);
+    if(action==='cipa_member_admin_meet_list')return cipaMemV1MeetAdminList_(request);
+    if(action==='cipa_member_admin_meet_publish')return cipaMemV1MeetPublish_(request,false);
+    if(action==='cipa_member_admin_meet_withdraw')return cipaMemV1MeetPublish_(request,true);
     if(action==='cipa_member_photo_upload')return cipaPhotoV1Upload_(request);
     if(action==='cipa_member_photo_list')return cipaPhotoV1List_(request,false);
     if(action==='cipa_member_photo_get')return cipaPhotoV1Get_(request,false);
@@ -402,6 +408,7 @@ function cipaMemV1RecordsAllowed_(context) {
   var v=context.verified,a=v.account,assignment=cipaMemV1Assignments_(
     a.companyId,a.mandateId);
   var meetings=[],actions=[],notices=[],documents=[],trainings=[],reminders=[];
+  var meetLinks=cipaMemV1MeetLinks_(a.companyId,a.mandateId);
   var publishedIds=cipaMemV1PublishedDocumentIds_(a.companyId,a.mandateId)
     .filter(function(d){return d.published;})
     .map(function(d){return d.id;});
@@ -415,7 +422,8 @@ function cipaMemV1RecordsAllowed_(context) {
       r.payload.memberIds.indexOf(a.memberId)>=0){
       var safeMeeting={id:r.id,type:'meeting',title:r.title,
         description:String(r.payload.place||'').slice(0,200),
-        status:r.status,date:r.date};
+        status:r.status,date:r.date,
+        onlineAvailable:r.status==='Agendada'&&!!meetLinks[r.id]};
       meetings.push(safeMeeting);
       if(r.status==='Agendada')reminders.push({
         id:'reminder-'+r.id,type:'reminder',title:'Reunião: '+r.title,
@@ -639,4 +647,79 @@ function cipaMemV1AdminInbox_(request) {
         (review?review.status:'Recebido'):'',
       feedback:kind==='observation'&&review?review.feedback:''};
   })};
+}
+
+
+// Member receives the URL only on a fresh authorized request, not in a
+// dashboard snapshot/offline cache. No attendance or signature write.
+function cipaMemV1MeetUrl_(value) {
+  if(typeof value!=='string')return '';
+  var m=/^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?$/.exec(value.trim());
+  return m?'https://meet.google.com/'+m[1]:'';
+}
+function cipaMemV1MeetSheet_() {
+  return cipaMemV1Sheet_('CipaMemberMeetLinksV1',
+    ['company_id','mandate_id','meeting_id','meet_url','active','updated_at']);
+}
+function cipaMemV1MeetLinks_(cid,mid) {
+  var sheet=cipaMemV1MeetSheet_(),map=Object.create(null);
+  if(sheet.getLastRow()<2)return map;
+  sheet.getRange(2,1,sheet.getLastRow()-1,6).getValues().forEach(function(r){
+    if(String(r[0])!==cid||String(r[1])!==mid)return;
+    var id=String(r[2]);
+    var url=(r[4]===true||String(r[4]).toLowerCase()==='true')?cipaMemV1MeetUrl_(r[3]):'';
+    if(url)map[id]=url;else delete map[id];
+  });
+  return map;
+}
+function cipaMemV1MeetPublish_(request,withdraw) {
+  var admin=cipaMemV1Admin_(request.authToken);
+  if(!admin)return {ok:false,code:'ACCESS_DENIED'};
+  var cid=String(request.companyId||''),mid=String(request.mandateId||''),
+    id=String(request.meetingId||''),url=withdraw?'':cipaMemV1MeetUrl_(request.meetUrl);
+  if(!cid||!mid||!/^[A-Za-z0-9_-]{3,150}$/.test(id)||(!withdraw&&!url))
+    return {ok:false,code:'INVALID_INPUT'};
+  var lock=LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if(!cipaMemV1Admin_(request.authToken))return {ok:false,code:'ACCESS_DENIED'};
+    var rows=cipaMemV1Records_(cid);
+    if(!rows.some(function(r){return r.id===mid&&r.type==='CIPA_MANDATO'&&r.status==='Ativo';})||
+      !rows.some(function(r){return r.id===id&&r.type==='CIPA_REUNIAO'&&
+        r.payload.mandateId===mid&&(withdraw||r.status==='Agendada');}))
+      return {ok:false,code:'ACCESS_DENIED'};
+    cipaMemV1MeetSheet_().appendRow([cid,mid,id,url,!withdraw,new Date().toISOString()]);
+    auditAuthEvent_(admin,withdraw?'cipa_meet_withdraw':'cipa_meet_publish',
+      'CIPA_REUNIAO',id,cid,'','cipa_member',{mandateId:mid});
+    return {ok:true};
+  } finally {lock.releaseLock();}
+}
+function cipaMemV1MeetJoin_(request) {
+  var session=cipaMemV1Authorize_(request.sessionToken);
+  if(!session)return {ok:false,code:'SESSION_INVALID'};
+  var a=session.verified.account,id=String(request.meetingId||'');
+  if(!/^[A-Za-z0-9_-]{3,150}$/.test(id))return {ok:false,code:'ACCESS_DENIED'};
+  var allowed=session.verified.rows.some(function(r){
+    return r.table==='sst_records'&&r.id===id&&r.type==='CIPA_REUNIAO'&&
+      r.status==='Agendada'&&r.payload.mandateId===a.mandateId&&
+      Array.isArray(r.payload.memberIds)&&r.payload.memberIds.indexOf(a.memberId)>=0;
+  });
+  if(!allowed)return {ok:false,code:'ACCESS_DENIED'};
+  var url=cipaMemV1MeetLinks_(a.companyId,a.mandateId)[id];
+  if(!url)return {ok:false,code:'MEET_NOT_PUBLISHED',message:'A sala online ainda não está disponível.'};
+  return {ok:true,meetUrl:url};
+}
+
+function cipaMemV1MeetAdminList_(request) {
+  if(!cipaMemV1Admin_(request.authToken))return {ok:false,code:'ACCESS_DENIED'};
+  var cid=String(request.companyId||''),mid=String(request.mandateId||'');
+  if(!cid||!mid)return {ok:false,code:'INVALID_INPUT'};
+  var rows=cipaMemV1Records_(cid);
+  if(!rows.some(function(r){return r.id===mid&&r.type==='CIPA_MANDATO'&&r.status==='Ativo';}))
+    return {ok:false,code:'ACCESS_DENIED'};
+  var links=cipaMemV1MeetLinks_(cid,mid);
+  return {ok:true,companyId:cid,mandateId:mid,meetings:rows.filter(function(r){
+    return r.type==='CIPA_REUNIAO'&&r.payload.mandateId===mid&&r.status==='Agendada';
+  }).map(function(r){return {id:r.id,title:String(r.title||'Reunião').slice(0,150),
+    date:r.date,onlineAvailable:!!links[r.id]};}).slice(0,100)};
 }

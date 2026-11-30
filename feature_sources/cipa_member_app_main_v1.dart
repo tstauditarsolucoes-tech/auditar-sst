@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -527,6 +528,12 @@ class _CipaMemberEntryScreenState extends State<CipaMemberEntryScreen>
         onDraftSaved:()=>_loadDraftCount(person),
         onLoadPending:()=>pendingSync.list(person),
         onAcknowledgeMeeting:offlineUnlocked?null:api.acknowledge,
+        onJoinMeeting:offlineUnlocked?null:(id) async {
+          final uri=await api.meetingRoom(id);
+          if(!mounted||!api.hasSession||offlineUnlocked)return;
+          if(!await launchUrl(uri,mode:LaunchMode.externalApplication))
+            throw StateError('Não foi possível abrir o Google Meet.');
+        },
         onReportProgress:offlineUnlocked?null:api.progress,
         onRequestSupport:offlineUnlocked?null:api.support,
         onObserve:offlineUnlocked?null:api.observe,
