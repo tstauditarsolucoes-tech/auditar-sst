@@ -1,0 +1,1425 @@
+[
+  {
+    "id": "ready-equip-auditar-empilhadeira",
+    "name": "Empilhadeira",
+    "group": "Movimentação de cargas",
+    "reference": "NR-11 / NR-12",
+    "aliases": [
+      "empilhadeira",
+      "forklift"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Capacidade e identificação legíveis?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Garfos, mastro, correntes e travas sem danos aparentes?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Freios, direção, buzina e sinalização verificados conforme manual?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Pneus e rodas em condições adequadas?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Dispositivo de retenção do operador e proteção do posto íntegros, quando previstos?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Ausência de vazamentos de combustível, fluido ou eletrólito?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado e autorizado; rotas de pedestres segregadas?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Inspeção pré-uso registrada e defeitos críticos tratados antes da operação?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-munck",
+    "name": "Caminhão Munck (guindauto)",
+    "group": "Movimentação de cargas",
+    "reference": "NR-11 / NR-12",
+    "aliases": [
+      "munck",
+      "munk",
+      "guindauto",
+      "guindaste articulado"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Identificação e tabela de capacidade por alcance disponíveis?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Patolas e apoios adequados à superfície e configuração prevista no manual?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Braço, pinos, cilindros e mangueiras sem danos ou vazamentos aparentes?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Gancho, trava e acessórios de içamento identificados e íntegros?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Comandos e dispositivos de segurança verificados por pessoa autorizada?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área de giro e carga suspensa isoladas, inclusive de redes elétricas?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador e equipe de sinalização capacitados; comunicação definida?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Planejamento do içamento considera massa, alcance, terreno e condições ambientais?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-guindaste",
+    "name": "Guindaste",
+    "group": "Movimentação de cargas",
+    "reference": "NR-11 / NR-12",
+    "aliases": [
+      "guindaste"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Tabela de carga e configuração operacional disponíveis?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Base, estabilização e contrapesos conforme manual e planejamento?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabos, roldanas, gancho e travas sem avarias aparentes?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Indicadores e limitadores aplicáveis verificados conforme manual?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área de movimentação isolada e interferências elétricas avaliadas?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador e sinaleiro capacitados e comunicação definida?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Planejamento considera massa, raio, vento e condições do terreno?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Registros de inspeção e manutenção disponíveis; anomalias tratadas?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-ponte-rolante",
+    "name": "Ponte rolante",
+    "group": "Movimentação de cargas",
+    "reference": "NR-11 / NR-12",
+    "aliases": [
+      "ponte rolante",
+      "pontes rolantes"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Capacidade nominal visível?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabos ou correntes, gancho e trava sem danos aparentes?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Botoeira, parada e comandos identificados e conservados?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Limitadores e fins de curso verificados conforme procedimento autorizado?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Trilhos, rodas e estrutura sem anomalias aparentes observáveis de local seguro?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Sinalização e área sob carga controladas?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado e comunicação com equipe definida?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Registros de manutenção e inspeção disponíveis?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-talha",
+    "name": "Talha manual ou elétrica",
+    "group": "Movimentação de cargas",
+    "reference": "NR-11 / NR-12",
+    "aliases": [
+      "talha",
+      "talhas"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Capacidade e identificação legíveis?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Ponto de sustentação compatível e documentado quando necessário?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Corrente ou cabo sem desgaste ou deformação aparente?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Ganchos e travas íntegros?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Freio, comandos e limitadores verificados conforme manual, quando aplicáveis?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Caminho da carga livre e pessoas afastadas da carga suspensa?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Inspeções e manutenção registradas; equipamento defeituoso segregado?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-acessorios-icamento",
+    "name": "Acessórios de içamento — cintas, cabos e manilhas",
+    "group": "Movimentação de cargas",
+    "reference": "NR-11 / NR-12",
+    "aliases": [
+      "acessórios de içamento",
+      "acessorios de içamento",
+      "cintas de içamento",
+      "cintas e cabos",
+      "manilhas",
+      "lingas"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Etiqueta ou marcação de capacidade e rastreabilidade legíveis?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cintas sem cortes, abrasão grave, costuras rompidas ou ataque químico aparente?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabos sem deformações, corrosão grave ou fios rompidos aparentes?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Manilhas, pinos e ganchos sem deformações e com componentes compatíveis?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Seleção considera carga, ângulo e método de amarração conforme fabricante?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Proteção contra arestas e armazenamento adequados?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Acessórios reprovados identificados e retirados de uso?",
+        "reference": "NR-11 / NR-12",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-pemt",
+    "name": "Plataforma elevatória (PEMT)",
+    "group": "Trabalho em altura",
+    "reference": "NR-12 / NR-18 / NR-35",
+    "aliases": [
+      "plataforma elevatória",
+      "pemt",
+      "plataforma de trabalho aéreo",
+      "plataforma elevatoria",
+      "pta"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Identificação, capacidade e manual disponíveis?",
+        "reference": "NR-12 / NR-18 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Guarda-corpo e portão de acesso íntegros?",
+        "reference": "NR-12 / NR-18 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Pneus, estabilizadores e superfície avaliados conforme manual?",
+        "reference": "NR-12 / NR-18 / NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Comandos superior, inferior e descida de emergência conferidos por pessoa autorizada?",
+        "reference": "NR-12 / NR-18 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Sistema de proteção contra quedas compatível com manual e análise de risco?",
+        "reference": "NR-12 / NR-18 / NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área isolada e interferências elétricas avaliadas?",
+        "reference": "NR-12 / NR-18 / NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado; resgate e comunicação previstos?",
+        "reference": "NR-12 / NR-18 / NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Condições ambientais e limites do fabricante respeitados?",
+        "reference": "NR-12 / NR-18 / NR-35",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-retroescavadeira",
+    "name": "Retroescavadeira",
+    "group": "Máquinas móveis",
+    "reference": "NR-12 / NR-18",
+    "aliases": [
+      "retroescavadeira",
+      "retro escavadeira"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Cabine, proteção do operador e cinto íntegros quando previstos?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Freios, direção, alarme e iluminação verificados conforme manual?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Pneus, estabilizadores e apoios sem danos aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Braços, caçambas, pinos e travas íntegros?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Mangueiras e cilindros sem vazamentos aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área de manobra e giro segregada de pedestres?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado e condições do terreno avaliadas?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Inspeção pré-uso registrada; intervenções com energias controladas?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-pa-carregadeira",
+    "name": "Pá carregadeira",
+    "group": "Máquinas móveis",
+    "reference": "NR-12 / NR-18",
+    "aliases": [
+      "pá carregadeira",
+      "carregadeira"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Pneus, rodas e articulação sem anomalias aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Freios, direção, alarme de ré e iluminação conferidos?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabine, proteção do operador e retenção em condições adequadas?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Caçamba, pinos e travas sem danos aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Circuito hidráulico sem vazamentos aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área de circulação segregada e visibilidade adequada?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado; condições de terreno e carga avaliadas?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-escavadeira",
+    "name": "Escavadeira hidráulica",
+    "group": "Máquinas móveis",
+    "reference": "NR-12 / NR-18",
+    "aliases": [
+      "escavadeira hidráulica",
+      "escavadeira"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Esteiras ou pneus e estrutura sem anomalias aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabine, acesso e retenção do operador em condição adequada?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Braço, caçamba, pinos e engate sem danos aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Circuito hidráulico sem vazamento aparente?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Giro, sinalização e visibilidade avaliados?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área isolada, bordas e interferências subterrâneas ou aéreas avaliadas?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado e planejamento da operação disponível?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-trator",
+    "name": "Trator agrícola",
+    "group": "Máquinas móveis",
+    "reference": "NR-12 / NR-31",
+    "aliases": [
+      "trator agrícola",
+      "trator",
+      "tratores"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Estrutura de proteção contra capotamento e cinto quando aplicáveis?",
+        "reference": "NR-12 / NR-31",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Tomada de potência e eixos cardã protegidos?",
+        "reference": "NR-12 / NR-31",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Freios, direção e pneus verificados?",
+        "reference": "NR-12 / NR-31",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Acesso ao posto do operador conservado?",
+        "reference": "NR-12 / NR-31",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Engate e implementos compatíveis e sem danos aparentes?",
+        "reference": "NR-12 / NR-31",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado e terreno avaliado?",
+        "reference": "NR-12 / NR-31",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Manutenção com controle de energias; ausência de passageiros em locais não previstos?",
+        "reference": "NR-12 / NR-31",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-andaime",
+    "name": "Andaime — inspeção de campo",
+    "group": "Construção e acesso",
+    "reference": "NR-18 / NR-35",
+    "aliases": [
+      "andaime",
+      "andaimes"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Montagem conforme projeto ou orientação técnica aplicável e fabricante?",
+        "reference": "NR-18 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Base, sapatas e apoio em condição estável?",
+        "reference": "NR-18 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Montantes, diagonais, travamentos e ancoragens conforme montagem prevista?",
+        "reference": "NR-18 / NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Plataforma completa, fixada e sem aberturas perigosas?",
+        "reference": "NR-18 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Guarda-corpo e rodapé no nível efetivamente utilizado?",
+        "reference": "NR-18 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Acesso seguro e controle contra quedas conforme análise de risco?",
+        "reference": "NR-18 / NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área inferior protegida contra queda de materiais?",
+        "reference": "NR-18 / NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Inspeção e liberação por responsável conforme procedimento; sem improvisações?",
+        "reference": "NR-18 / NR-35",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-betoneira",
+    "name": "Betoneira",
+    "group": "Construção e acesso",
+    "reference": "NR-12 / NR-18",
+    "aliases": [
+      "betoneira",
+      "betoneiras"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Engrenagens, correias e partes móveis protegidas?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Comandos e dispositivos de parada em condição adequada?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabos, plugues e instalação elétrica sem improvisações aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Proteção elétrica e aterramento conferidos por pessoa competente quando aplicáveis?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Base estável e área de operação organizada?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador orientado e EPIs definidos para a tarefa?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Limpeza e manutenção com energia isolada e movimento impedido?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-serra-circular",
+    "name": "Serra circular",
+    "group": "Construção e acesso",
+    "reference": "NR-12 / NR-18",
+    "aliases": [
+      "serra circular",
+      "serras circulares"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Proteção do disco e componentes de segurança adequados ao modelo?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Disco compatível e sem danos aparentes?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Bancada e apoio da peça estáveis?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Comandos e parada acessíveis e íntegros?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabos e alimentação elétrica conservados?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Método de trabalho evita aproximação perigosa das mãos; dispositivos auxiliares disponíveis quando previstos?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado e EPIs definidos?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Troca de disco e limpeza com isolamento de energias?",
+        "reference": "NR-12 / NR-18",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-esmerilhadeira",
+    "name": "Esmerilhadeira angular",
+    "group": "Máquinas e ferramentas",
+    "reference": "NR-12 / NR-06",
+    "aliases": [
+      "esmerilhadeira",
+      "esmerilhadeiras"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Proteção do disco instalada e adequada à aplicação?",
+        "reference": "NR-12 / NR-06",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Disco compatível com material, diâmetro e rotação do equipamento?",
+        "reference": "NR-12 / NR-06",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Disco sem trincas ou danos aparentes; validade quando indicada?",
+        "reference": "NR-12 / NR-06",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Empunhadura, interruptor, cabo e plugue conservados?",
+        "reference": "NR-12 / NR-06",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Peça apoiada e projeções controladas; materiais combustíveis avaliados?",
+        "reference": "NR-12 / NR-06",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Proteção ocular, facial e demais EPIs conforme risco?",
+        "reference": "NR-12 / NR-06",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Troca de disco com alimentação desconectada ou energia isolada?",
+        "reference": "NR-12 / NR-06",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-compressor",
+    "name": "Compressor de ar — inspeção visual",
+    "group": "Pressão e utilidades",
+    "reference": "NR-12 / NR-13 quando aplicável",
+    "aliases": [
+      "compressor",
+      "compressores"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Identificação e documentação do equipamento disponíveis?",
+        "reference": "NR-12 / NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Reservatório avaliado quanto ao enquadramento na NR-13?",
+        "reference": "NR-12 / NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Proteções de partes móveis e comandos conservados?",
+        "reference": "NR-12 / NR-13 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Mangueiras, conexões e fixações sem danos ou vazamentos aparentes?",
+        "reference": "NR-12 / NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Instrumentos de pressão e dispositivos de segurança com registros de verificação?",
+        "reference": "NR-12 / NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Ventilação, acesso e condições de instalação adequados?",
+        "reference": "NR-12 / NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Manutenção e inspeções exigíveis registradas; sem ajustes em dispositivos durante vistoria?",
+        "reference": "NR-12 / NR-13 quando aplicável",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-caldeira",
+    "name": "Caldeira — verificação visual e documental",
+    "group": "Pressão e utilidades",
+    "reference": "NR-13",
+    "aliases": [
+      "caldeira",
+      "caldeiras"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Identificação, prontuário e registros de segurança disponíveis?",
+        "reference": "NR-13",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Relatórios de inspeção exigíveis e responsável habilitado identificados?",
+        "reference": "NR-13",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operador capacitado conforme enquadramento aplicável?",
+        "reference": "NR-13",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Indicadores de pressão e nível e dispositivos de segurança com registros de verificação?",
+        "reference": "NR-13",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área de caldeira, acessos e rotas de emergência em condições adequadas?",
+        "reference": "NR-13",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Sinais externos de vazamento, corrosão ou danos registrados de local seguro?",
+        "reference": "NR-13",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Procedimentos de operação e emergência disponíveis; anomalias encaminhadas ao responsável?",
+        "reference": "NR-13",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-vaso-pressao",
+    "name": "Vaso de pressão — verificação visual e documental",
+    "group": "Pressão e utilidades",
+    "reference": "NR-13 quando aplicável",
+    "aliases": [
+      "vaso de pressão",
+      "vasos de pressão"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Identificação e enquadramento registrados pelo responsável?",
+        "reference": "NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Documentação e relatórios de inspeção exigíveis disponíveis?",
+        "reference": "NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Dispositivos de segurança e instrumentos com registros de verificação?",
+        "reference": "NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Superfícies externas e suportes sem anomalias aparentes observáveis de local seguro?",
+        "reference": "NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Conexões e tubulações sem vazamentos aparentes?",
+        "reference": "NR-13 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Acessos, sinalização e proteção contra impactos adequados ao local?",
+        "reference": "NR-13 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Alterações, reparos e anomalias encaminhados ao profissional habilitado?",
+        "reference": "NR-13 quando aplicável",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-escadas",
+    "name": "Escadas portáteis",
+    "group": "Construção e acesso",
+    "reference": "NR-01 / NR-18 / NR-35 quando aplicáveis",
+    "aliases": [
+      "escadas portáteis",
+      "escada portátil",
+      "escada de mão"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Tipo, comprimento e capacidade compatíveis com a tarefa?",
+        "reference": "NR-01 / NR-18 / NR-35 quando aplicáveis",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Degraus, montantes e sapatas sem danos aparentes?",
+        "reference": "NR-01 / NR-18 / NR-35 quando aplicáveis",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Dispositivos de abertura e travamento íntegros quando aplicáveis?",
+        "reference": "NR-01 / NR-18 / NR-35 quando aplicáveis",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Apoio estável e fixação conforme tipo, manual e procedimento?",
+        "reference": "NR-01 / NR-18 / NR-35 quando aplicáveis",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Área de acesso protegida contra circulação ou impacto?",
+        "reference": "NR-01 / NR-18 / NR-35 quando aplicáveis",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Risco elétrico e necessidade de proteção contra quedas avaliados?",
+        "reference": "NR-01 / NR-18 / NR-35 quando aplicáveis",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Escadas defeituosas identificadas e segregadas?",
+        "reference": "NR-01 / NR-18 / NR-35 quando aplicáveis",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-cinto-talabarte",
+    "name": "Cinto de segurança, talabarte e trava-quedas",
+    "group": "Trabalho em altura",
+    "reference": "NR-06 / NR-35",
+    "aliases": [
+      "cinto de segurança",
+      "talabarte",
+      "trava-quedas",
+      "cinturão"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Identificação, CA quando aplicável e rastreabilidade disponíveis?",
+        "reference": "NR-06 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Fitas, costuras e conectores sem cortes, corrosão ou deformação aparente?",
+        "reference": "NR-06 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Fechos e travas íntegros conforme inspeção prevista pelo fabricante?",
+        "reference": "NR-06 / NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Absorvedor sem sinais de acionamento ou danos, quando previsto?",
+        "reference": "NR-06 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Compatibilidade entre componentes e sistema de ancoragem avaliada?",
+        "reference": "NR-06 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Inspeção pré-uso e periódica registrada conforme procedimento?",
+        "reference": "NR-06 / NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Equipamentos após queda ou reprovados segregados; condições de resgate avaliadas?",
+        "reference": "NR-06 / NR-35",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-linha-vida",
+    "name": "Linha de vida e ancoragem",
+    "group": "Trabalho em altura",
+    "reference": "NR-35",
+    "aliases": [
+      "linha de vida",
+      "linhas de vida",
+      "sistema de ancoragem"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Projeto, especificação e registros exigíveis disponíveis?",
+        "reference": "NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Identificação, restrições e número de usuários conhecidos?",
+        "reference": "NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Componentes acessíveis visualmente sem deformações ou corrosão aparentes?",
+        "reference": "NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Conectores e sistema de proteção compatíveis?",
+        "reference": "NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Distância livre de queda e efeito pendular considerados na análise de risco?",
+        "reference": "NR-35",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Inspeções previstas documentadas e anomalias encaminhadas?",
+        "reference": "NR-35",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Plano de resgate e acesso seguro previstos; sem ensaio improvisado?",
+        "reference": "NR-35",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-eletrica",
+    "name": "Instalações elétricas — inspeção visual",
+    "group": "Pressão e utilidades",
+    "reference": "NR-10 / NR-12 quando aplicável",
+    "aliases": [
+      "instalações elétricas",
+      "instalação elétrica",
+      "quadros elétricos"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Quadros fechados, identificados e com acesso controlado?",
+        "reference": "NR-10 / NR-12 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabos, tomadas e plugues sem partes energizadas acessíveis ou improvisações aparentes?",
+        "reference": "NR-10 / NR-12 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Acesso aos quadros desobstruído?",
+        "reference": "NR-10 / NR-12 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Documentação e registros de proteção elétrica exigíveis disponíveis?",
+        "reference": "NR-10 / NR-12 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Aterramento e dispositivos de proteção verificados por pessoa autorizada?",
+        "reference": "NR-10 / NR-12 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Procedimentos de desenergização e bloqueio disponíveis para intervenções?",
+        "reference": "NR-10 / NR-12 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Anomalias registradas sem abrir painéis energizados nem realizar medições não autorizadas?",
+        "reference": "NR-10 / NR-12 quando aplicável",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-ferramentas",
+    "name": "Ferramentas manuais e elétricas portáteis",
+    "group": "Máquinas e ferramentas",
+    "reference": "NR-01 / NR-06 / NR-12 quando aplicável",
+    "aliases": [
+      "ferramentas manuais e elétricas",
+      "ferramentas portáteis",
+      "ferramentas eletricas"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Ferramenta adequada à tarefa e sem improvisações?",
+        "reference": "NR-01 / NR-06 / NR-12 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabos, empunhaduras e corpos sem danos aparentes?",
+        "reference": "NR-01 / NR-06 / NR-12 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Proteções, comandos e acessórios íntegros quando previstos?",
+        "reference": "NR-01 / NR-06 / NR-12 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cabos elétricos, plugues e baterias conservados?",
+        "reference": "NR-01 / NR-06 / NR-12 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Peça apoiada e área de trabalho organizada?",
+        "reference": "NR-01 / NR-06 / NR-12 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: EPIs definidos para a tarefa e operador orientado?",
+        "reference": "NR-01 / NR-06 / NR-12 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Ferramentas defeituosas segregadas; limpeza e ajuste com energia isolada?",
+        "reference": "NR-01 / NR-06 / NR-12 quando aplicável",
+        "priority": "Crítica"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-veiculos",
+    "name": "Veículos de transporte — inspeção de segurança",
+    "group": "Movimentação de cargas",
+    "reference": "NR-01 / NR-11 quando aplicável",
+    "aliases": [
+      "veículos de transporte",
+      "veículos leves",
+      "veículos pesados",
+      "checklist veicular"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Documentação, identificação e condutor autorizado?",
+        "reference": "NR-01 / NR-11 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Pneus, rodas e iluminação sem danos aparentes?",
+        "reference": "NR-01 / NR-11 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Freios, direção e sinalização verificados conforme procedimento?",
+        "reference": "NR-01 / NR-11 quando aplicável",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Cintos, retrovisores e visibilidade em condições adequadas?",
+        "reference": "NR-01 / NR-11 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Carga acondicionada e amarrada conforme características e regras aplicáveis?",
+        "reference": "NR-01 / NR-11 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Rotas, manobras e circulação de pedestres avaliadas?",
+        "reference": "NR-01 / NR-11 quando aplicável",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Defeitos críticos registrados e encaminhados antes da operação?",
+        "reference": "NR-01 / NR-11 quando aplicável",
+        "priority": "Alta"
+      }
+    ]
+  },
+  {
+    "id": "ready-equip-auditar-maquinas-industriais",
+    "name": "Máquina industrial — inspeção geral NR-12",
+    "group": "Máquinas e ferramentas",
+    "reference": "NR-12",
+    "aliases": [
+      "máquina industrial",
+      "máquinas industriais",
+      "checklist geral nr-12",
+      "nr-12 geral"
+    ],
+    "items": [
+      {
+        "category": "Identificação e documentação",
+        "text": "Condição verificada: Identificação e manual ou documentação aplicável disponíveis?",
+        "reference": "NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Zonas de perigo protegidas conforme avaliação de riscos?",
+        "reference": "NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Comandos, parada e dispositivos de segurança verificados conforme procedimento?",
+        "reference": "NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Instalação elétrica e sistemas hidráulicos ou pneumáticos em condição adequada?",
+        "reference": "NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Acessos e área de operação seguros?",
+        "reference": "NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Procedimentos de bloqueio e manutenção disponíveis?",
+        "reference": "NR-12",
+        "priority": "Crítica"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Operadores capacitados e EPIs definidos conforme riscos?",
+        "reference": "NR-12",
+        "priority": "Alta"
+      },
+      {
+        "category": "Inspeção de segurança",
+        "text": "Condição verificada: Alterações e falhas de proteção encaminhadas à avaliação técnica?",
+        "reference": "NR-12",
+        "priority": "Crítica"
+      }
+    ]
+  }
+]
