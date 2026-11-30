@@ -51,7 +51,7 @@ export function removeDecision(state,index,role,secretary){
  return {...state,decisions:state.decisions.filter((_,i)=>i!==index)};
 }
 export function initialMeeting(){
- return {agenda:[...meetingExample.agenda],suggestions:[],decisions:[],attendance:[],discussion:'',released:null,revision:1,history:[],acknowledgements:[]};
+ return {agenda:[...meetingExample.agenda],suggestions:[],decisions:[],attendance:[],discussion:'',released:null,revision:1,history:[],acknowledgements:[],confirmationTimes:{}};
 }
 export function draftMeeting(state,discussion,role,secretary){
  if(!meetingAccess(role,secretary).record)throw Error('A minuta é preparada pelo secretário designado neste exemplo.');
@@ -80,13 +80,15 @@ export function releaseMinute(state,discussion,role,secretary){
  const signers=demoRoster.filter(p=>state.attendance.some(a=>a.id===p.id&&a.result==='present')).map(p=>p.id);
  if(!signers.length)throw Error('Registre pelo menos um participante presente.');
  const body=draftMeeting(state,discussion,role,secretary)+'\nRevisão '+state.revision+' — documento de teste.';
- return {...state,discussion:discussion.trim(),released:{revision:state.revision,body,signers},acknowledgements:[],history:[...state.history,{revision:state.revision,event:'Minuta liberada para teste'}]};
+ return {...state,discussion:discussion.trim(),released:{revision:state.revision,body,signers},acknowledgements:[],confirmationTimes:{},history:[...state.history,{revision:state.revision,event:'Minuta liberada para teste'}]};
 }
-export function acknowledgeMinute(state,role,revision){
+export function acknowledgeMinute(state,role,revision,now=new Date().toISOString()) {
  if(!state.released||state.released.revision!==revision)throw Error('Revisão indisponível ou desatualizada.');
  if(!state.released.signers.includes(role))throw Error('Somente participantes presentes nesta simulação.');
+ if(currentCorrections(state).some(r=>r.role===role))throw Error('Há uma correção solicitada. Aguarde a revisão da minuta.');
  if(state.acknowledgements.includes(role))return state;
- return {...state,acknowledgements:[...state.acknowledgements,role]};
+ if(typeof now!=='string'||!Number.isFinite(Date.parse(now)))throw Error('Horário inválido.');
+ return {...state,acknowledgements:[...state.acknowledgements,role],confirmationTimes:{...state.confirmationTimes,[role]:now}};
 }
 export function reopenMinute(state,reason,role,secretary){
  if(!state.released||!canReview(role,secretary))throw Error('Reabertura indisponível para este perfil.');
@@ -108,3 +110,12 @@ export function meetingChecklist(state,discussion,draft){
  return {checked,present,total:demoRoster.length,attendanceReady,summary,reviewed:!!draft||released,released,progress,
  next:released?(progress.complete?'complete':'confirm'):!attendanceReady?'attendance':!summary?'summary':!draft?'review':'release'};
 }
+
+export function requestMinuteCorrection(state,role,revision,reason){
+ if(!state.released||state.released.revision!==revision||!state.released.signers.includes(role)||state.acknowledgements.includes(role))throw Error('Minuta indisponível para este participante.');
+ const why=clean(reason,5,200,'Motivo');
+ if((state.correctionRequests||[]).some(r=>r.revision===revision&&r.role===role&&r.reason===why))return state;
+ if((state.correctionRequests||[]).length>=60)throw Error('Limite de solicitações de exemplo.');
+ return {...state,correctionRequests:[...(state.correctionRequests||[]),{revision,role,reason:why}]};
+}
+export function currentCorrections(state){return state.released?(state.correctionRequests||[]).filter(r=>r.revision===state.released.revision):[];}
