@@ -1,0 +1,19 @@
+{
+  "id": "/demo/",
+  "name": "Minha CIPA — demonstração",
+  "short_name": "Minha CIPA",
+  "start_url": "/demo/",
+  "scope": "/demo/",
+  "display": "standalone",
+  "lang": "pt-BR",
+  "background_color": "#f1f6f3",
+  "theme_color": "#12633f",
+  "icons": [
+    {
+      "src": "/demo/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
