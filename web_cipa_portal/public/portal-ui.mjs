@@ -58,3 +58,5 @@ if(/^\/demo(?:\/|$)/.test(location.pathname)){
     $('home').append(note);
   });
 }
+
+if(/^\/demo(?:\/|$)/.test(location.pathname))import('/role-guide.mjs').then(({mountRoleGuide})=>mountRoleGuide()).catch(()=>{});
