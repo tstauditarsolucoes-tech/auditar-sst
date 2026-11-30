@@ -59,3 +59,28 @@ jobs:
           test -s build/app/outputs/flutter-apk/app-debug.apk
           flutter build apk --debug --target=lib/demo_main.dart --dart-define=AUDITAR_MEMBER_ENDPOINT=
           test -s build/app/outputs/flutter-apk/app-debug.apk
+  flutter-admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Construir fixture e validação da central administrativa
+        run: |
+          set -euo pipefail
+          flutter create --project-name cipa_admin_fixture /tmp/cipa_admin_fixture
+          python3 tools/stage_cipa_admin_ui_flutter_v1.py /tmp/cipa_admin_fixture
+          python3 tools/stage_cipa_review_fixture_v1.py /tmp/cipa_admin_fixture
+          mkdir -p /tmp/cipa_admin_fixture/lib/widgets
+          cp feature_sources/cipa_manager_metrics_panel_v1.dart /tmp/cipa_admin_fixture/lib/widgets/cipa_manager_metrics_panel.dart
+          cp feature_sources/cipa_manager_metrics_panel_test_v1.dart /tmp/cipa_admin_fixture/test/cipa_manager_metrics_panel_test.dart
+          cp feature_sources/cipa_member_admin_role_onboarding_test_v1.dart /tmp/cipa_admin_fixture/test/cipa_member_admin_role_onboarding_test.dart
+          cp feature_sources/cipa_mural_moderation_panel_test_v1.dart /tmp/cipa_admin_fixture/test/cipa_mural_moderation_panel_test.dart
+          cp feature_sources/cipa_tst_review_screen_v1.dart /tmp/cipa_admin_fixture/lib/screens/cipa_tst_review_screen.dart
+          cp feature_sources/cipa_tst_review_smoke_test_v1.dart /tmp/cipa_admin_fixture/test/cipa_tst_review_smoke_test.dart
+          cd /tmp/cipa_admin_fixture
+          dart format lib test
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib test
+          flutter test --reporter expanded test/cipa_admin_screen_smoke_test.dart test/cipa_admin_review_smoke_test.dart test/cipa_tst_review_smoke_test.dart test/cipa_manager_metrics_panel_test.dart test/cipa_member_admin_role_onboarding_test.dart test/cipa_mural_moderation_panel_test.dart
