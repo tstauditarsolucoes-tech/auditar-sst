@@ -8,17 +8,16 @@ export function mountInstallApp(){
  const theme=n('meta');theme.name='theme-color';theme.content='#12633f';document.head.append(theme);
  const style=n('link');style.rel='stylesheet';style.href='/install-app.css';document.head.append(style);
  const panel=n('section',null,'cipa-install');panel.id='cipaInstall';
- const head=n('div',null,'cipa-install-head'),label=n('div');label.append(n('h3','Leve o Minha CIPA com você'),n('p','Instale pelo navegador. Não precisa de loja de aplicativos.'));head.append(n('span','↓','cipa-install-icon'),label);
- const action=n('button','Instalar aplicativo');action.type='button';
+ const head=n('div',null,'cipa-install-head'),label=n('div');label.append(n('p','Minha CIPA · acesso pelo navegador'));head.append(label);
+ const action=n('button','Instalar Minha CIPA');action.type='button';
  const status=n('p','Preparando acesso offline…','cipa-install-status');status.setAttribute('role','status');
  const instructions=n('details');instructions.append(n('summary','Como instalar manualmente'),n('p','Android: no menu do Chrome, escolha Instalar app ou Adicionar à tela inicial.'),n('p','iPhone: abra no Safari, toque em Compartilhar e em Adicionar à Tela de Início.'));
- panel.append(head,action,status,instructions);home.append(panel);
- const login=document.getElementById('login');if(login){const shortcut=n('button','Instalar Minha CIPA (teste)','cipa-install-login');shortcut.type='button';login.append(shortcut);shortcut.onclick=()=>{if(promptEvent)install();else{instructions.open=true;window.alert('Android: menu do Chrome > Instalar app. iPhone: Safari > Compartilhar > Adicionar à Tela de Início.');}};}
+ panel.append(head,action,status,instructions);(document.querySelector('footer')||home).append(panel);
  let promptEvent=null,offlineReady=false;
  function update(){
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   action.hidden=standalone;
-  status.textContent=(navigator.onLine?'Online':'Sem internet')+' · '+(offlineReady?'arquivos de demonstração disponíveis offline':'acesso offline ainda não confirmado')+'. Dados reais, envio, Meet e assinaturas exigem conexão.';
+  status.textContent=(navigator.onLine?'Online':'Sem internet')+' · '+(offlineReady?'demonstração disponível offline':'offline ainda não confirmado')+'. Acesso real e envio exigem conexão.';
  }
  async function install(){
   if(!promptEvent){instructions.open=true;instructions.scrollIntoView({block:'nearest'});return;}
