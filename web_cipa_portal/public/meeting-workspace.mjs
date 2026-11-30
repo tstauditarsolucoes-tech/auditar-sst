@@ -201,6 +201,7 @@ export function mountMeetingWorkspace(){
   pre.textContent=access.record?draft:'';pre.hidden=!draft||!access.record;download.hidden=pre.hidden;pdfDraft.hidden=pre.hidden||!!state.released;pdfDraft.disabled=pendingDecision();
   renderReview(access);
   renderChecklist(access);
+  document.dispatchEvent(new CustomEvent('cipa-minute-summary',{detail:{attendance:portal.hidden?null:state.attendance.find(x=>x.id===role.value)?.result||null,minute:portal.hidden||!state.released?null:{pending:state.released.signers.includes(role.value)&&!state.acknowledgements.includes(role.value)&&!currentCorrections(state).some(r=>r.role===role.value),confirmed:state.acknowledgements.includes(role.value)}}}));
   open(active);
  }
  consent.addEventListener('change',()=>{signButton.disabled=!consent.checked;});
