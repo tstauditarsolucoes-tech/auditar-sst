@@ -63,3 +63,20 @@ test('decision corrections require authorized editable state and validate conten
  assert.throws(()=>removeDecision(released,0,'president',false));
  assert.equal(removeDecision(s,0,'president',false).decisions.length,0);
 });
+
+import {requestMinuteCorrection,currentCorrections} from './public/meeting-workspace-logic.mjs';
+test('present member may request correction before confirming; request is scoped to revision',()=>{
+ let s=releaseMinute(reviewed(),'Discussão fictícia','president',true);
+ assert.throws(()=>requestMinuteCorrection(s,'vice',1,'Rever o prazo'));
+ s=requestMinuteCorrection(s,'titularEmp',1,'Rever o prazo');
+ assert.equal(currentCorrections(s).length,1);
+ assert.throws(()=>acknowledgeMinute(s,'titularEmp',1));
+ s=acknowledgeMinute(s,'president',1,'2026-11-30T20:00:00Z');
+ assert.equal(s.confirmationTimes.president,'2026-11-30T20:00:00Z');
+ assert.throws(()=>requestMinuteCorrection(s,'president',1,'Rever o prazo'));
+ s=reopenMinute(s,'Rever o prazo','president',true);
+ assert.deepEqual(s.confirmationTimes,{});
+ s=releaseMinute(s,'Discussão corrigida','president',true);
+ assert.equal(currentCorrections(s).length,0);
+ assert.equal(minuteProgress(s).confirmed,0);
+});
