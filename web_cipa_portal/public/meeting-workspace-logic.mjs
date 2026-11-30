@@ -23,15 +23,32 @@ export function addAgendaItem(state,text,role){
  if(state.agenda.length>=15||state.agenda.includes(value))throw Error('Pauta cheia ou assunto repetido.');
  return {...state,agenda:[...state.agenda,value]};
 }
-export function addDecision(state,values,role,secretary){
- assertEditable(state);
- const access=meetingAccess(role,secretary);
- if(!access.organize&&!access.record)throw Error('Registro restrito à coordenação ou ao secretário designado nesta simulação.');
- if(state.decisions.length>=15)throw Error('Limite de encaminhamentos do exemplo.');
+function decisionValues(values){
  const action=clean(values.action,5,300,'Encaminhamento'),owner=clean(values.owner,2,100,'Responsável');
  const due=values.due||'A definir';
  if(due!=='A definir'&&(!/^\d{4}-\d{2}-\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due))throw Error('Prazo inválido.');
- return {...state,decisions:[...state.decisions,{action,owner,due,status:'Pendente — exemplo'}]};
+ return {action,owner,due,status:'Pendente — exemplo'};
+}
+function assertDecisionAccess(state,role,secretary){
+ assertEditable(state);
+ const access=meetingAccess(role,secretary);
+ if(!access.organize&&!access.record)throw Error('Registro restrito à coordenação ou ao secretário designado nesta simulação.');
+}
+export function addDecision(state,values,role,secretary){
+ assertDecisionAccess(state,role,secretary);
+ if(state.decisions.length>=15)throw Error('Limite de encaminhamentos do exemplo.');
+ return {...state,decisions:[...state.decisions,decisionValues(values)]};
+}
+export function updateDecision(state,index,values,role,secretary){
+ assertDecisionAccess(state,role,secretary);
+ if(!Number.isInteger(index)||index<0||index>=state.decisions.length)throw Error('Encaminhamento não encontrado.');
+ const decision=decisionValues(values);
+ return {...state,decisions:state.decisions.map((d,i)=>i===index?decision:d)};
+}
+export function removeDecision(state,index,role,secretary){
+ assertDecisionAccess(state,role,secretary);
+ if(!Number.isInteger(index)||index<0||index>=state.decisions.length)throw Error('Encaminhamento não encontrado.');
+ return {...state,decisions:state.decisions.filter((_,i)=>i!==index)};
 }
 export function initialMeeting(){
  return {agenda:[...meetingExample.agenda],suggestions:[],decisions:[],attendance:[],discussion:'',released:null,revision:1,history:[],acknowledgements:[]};
@@ -79,4 +96,15 @@ export function reopenMinute(state,reason,role,secretary){
 export function minuteProgress(state){
  const signers=state.released?.signers||[];
  return {total:signers.length,confirmed:signers.filter(id=>state.acknowledgements.includes(id)).length,complete:signers.length>0&&signers.every(id=>state.acknowledgements.includes(id))};
+}
+
+export function meetingChecklist(state,discussion,draft){
+ const checked=demoRoster.filter(p=>state.attendance.some(a=>a.id===p.id&&['present','absent'].includes(a.result))).length;
+ const present=demoRoster.filter(p=>state.attendance.some(a=>a.id===p.id&&a.result==='present')).length;
+ const summary=typeof discussion==='string'&&discussion.trim().length>=8&&discussion.trim().length<=1200;
+ const attendanceReady=checked===demoRoster.length&&present>0;
+ const released=!!state.released;
+ const progress=minuteProgress(state);
+ return {checked,present,total:demoRoster.length,attendanceReady,summary,reviewed:!!draft||released,released,progress,
+ next:released?(progress.complete?'complete':'confirm'):!attendanceReady?'attendance':!summary?'summary':!draft?'review':'release'};
 }
