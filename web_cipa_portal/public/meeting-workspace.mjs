@@ -1,4 +1,4 @@
-import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting,demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress,meetingChecklist,updateDecision,removeDecision} from './meeting-workspace-logic.mjs';
+import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting,demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress,meetingChecklist,updateDecision,removeDecision,requestMinuteCorrection,currentCorrections} from './meeting-workspace-logic.mjs';
 import {createDemoMinutePdf} from './meeting-pdf.mjs';
 export function mountMeetingWorkspace(){
  if(!/^\/demo(?:\/|$)/.test(location.pathname)||document.getElementById('meetingWorkspace'))return;
@@ -74,16 +74,25 @@ export function mountMeetingWorkspace(){
  }));
  const releasedBox=n('div'),releasedText=n('pre'),progressText=n('p'),signatureRows=n('div'),historyRows=n('div');
  releasedText.style.whiteSpace='pre-wrap';
- const signButton=button('Simular confirmação de leitura',handle(()=>{
-  state=acknowledgeMinute(state,role.value,state.released?.revision);render();status.textContent='Confirmação de teste registrada. Não é assinatura digital.';
+ const consent=inp('checkbox');
+ const consentLabel=field('Li e conferi a minuta desta revisão (simulação)',consent);
+ const correctionReason=inp('text',200,'O que precisa ser corrigido?');
+ const correctionButton=button('Solicitar correção',handle(()=>{
+  state=requestMinuteCorrection(state,role.value,state.released?.revision,correctionReason.value);correctionReason.value='';consent.checked=false;render();status.textContent='Correção solicitada na demonstração. Aguarde nova revisão.';
+ }));
+ const correctionForm=n('div');correctionForm.append(field('Discorda de algum registro?',correctionReason),correctionButton);
+ const correctionsList=n('div');
+ const signButton=button('Confirmar leitura (teste)',handle(()=>{
+  if(!consent.checked)throw Error('Leia e confira a minuta antes de confirmar.');
+  state=acknowledgeMinute(state,role.value,state.released?.revision);consent.checked=false;render();status.textContent='Confirmação de teste registrada. Não é assinatura digital.';
  }));
  const reason=inp('text',200,'Motivo da correção');
  const reopenButton=button('Reabrir minuta para corrigir',handle(()=>{
-  state=reopenMinute(state,reason.value,role.value,secretary.checked);reason.value='';draft='';render();status.textContent='Nova revisão aberta. As confirmações anteriores não valem para ela.';
+  state=reopenMinute(state,reason.value,role.value,secretary.checked);consent.checked=false;correctionReason.value='';reason.value='';draft='';render();status.textContent='Nova revisão aberta. As confirmações anteriores não valem para ela.';
  }));
  const reopenBox=n('div');reopenBox.append(field('Motivo da reabertura',reason),reopenButton);
  const pdfReleased=button('Baixar PDF da revisão liberada (teste)',handle(()=>{if(!state.released||!meetingAccess(role.value,secretary.checked).eligible)throw Error('Minuta indisponível.');exportPdf(state.released.body);}));
- releasedBox.append(n('h3','Minuta liberada'),n('p','DEMONSTRAÇÃO — não coleta assinaturas válidas, não envia dados e não arquiva ata oficial.','hint'),releasedText,pdfReleased,progressText,signatureRows,signButton,reopenBox,n('h3','Histórico de revisões'),historyRows);
+ releasedBox.append(n('h3','Minuta liberada'),n('p','DEMONSTRAÇÃO — não coleta assinaturas válidas, não envia dados e não arquiva ata oficial.','hint'),releasedText,pdfReleased,progressText,signatureRows,consentLabel,signButton,correctionForm,correctionsList,reopenBox,n('h3','Histórico de revisões'),historyRows);
  after.append(releaseButton,releasedBox);
  function renderReview(access){
   const edit=!state.released;attendanceRows.replaceChildren();const c=meetingChecklist(state,discussion.value,draft);attendanceSummary.textContent=c.checked+' de '+c.total+' conferidos · '+c.present+' presentes';
@@ -101,8 +110,13 @@ export function mountMeetingWorkspace(){
   if(!edit){
    releasedText.textContent=state.released.body;
    const p=minuteProgress(state);progressText.textContent=p.confirmed+' de '+p.total+' confirmações de teste'+(p.complete?' — concluídas na simulação':'');
-   list(signatureRows,demoRoster.filter(x=>state.released.signers.includes(x.id)).map(x=>x.label+' — '+(state.acknowledgements.includes(x.id)?'Confirmado (teste)':'Pendente')),'');
-   signButton.hidden=!state.released.signers.includes(role.value)||state.acknowledgements.includes(role.value);
+   const corrections=currentCorrections(state);
+   list(signatureRows,demoRoster.filter(x=>state.released.signers.includes(x.id)).map(x=>x.label+' — '+(state.acknowledgements.includes(x.id)?'Confirmado (teste) · '+new Date(state.confirmationTimes[x.id]).toLocaleString('pt-BR'):corrections.some(r=>r.role===x.id)?'Correção solicitada':'Pendente')),'');
+   const canRespond=state.released.signers.includes(role.value)&&!state.acknowledgements.includes(role.value)&&!corrections.some(r=>r.role===role.value);
+   signButton.hidden=!canRespond;consentLabel.hidden=!canRespond;correctionForm.hidden=!canRespond;
+   signButton.disabled=!consent.checked;
+   correctionsList.hidden=!(access.record||access.organize);
+   list(correctionsList,corrections.map(r=>demoRoster.find(p=>p.id===r.role)?.label+': '+r.reason),'Nenhuma correção solicitada nesta revisão.');
    reopenBox.hidden=!(access.record||access.organize);
    list(historyRows,state.history.map(h=>'Revisão '+h.revision+' — '+h.event),'Sem histórico.');
   }
@@ -159,10 +173,11 @@ export function mountMeetingWorkspace(){
   renderChecklist(access);
   open(active);
  }
+ consent.addEventListener('change',()=>{signButton.disabled=!consent.checked;});
  for(const input of [action,owner,due])input.addEventListener('input',()=>{cancelEdit.hidden=!pendingDecision();pdfDraft.disabled=pendingDecision();releaseButton.disabled=!draft||!meetingChecklist(state,discussion.value,draft).attendanceReady||pendingDecision();renderChecklist(meetingAccess(role.value,secretary.checked));});
- for(const control of [role,secretary])control.addEventListener('change',()=>{draft='';editing=-1;action.value='';owner.value='';due.value='';render();});
+ for(const control of [role,secretary])control.addEventListener('change',()=>{consent.checked=false;correctionReason.value='';draft='';editing=-1;action.value='';owner.value='';due.value='';render();});
  mode.addEventListener('change',render);
  document.addEventListener('cipa-route',e=>{const target=e.detail;if(['meetings','meetingWorkspace','calendarTools','meetingPreparation','meetingBefore'].includes(target))open('before');else if(target==='meetingDuring')open('during');else if(target==='minuteTools')open('after');});
- new MutationObserver(()=>{if(portal.hidden){state=initialMeeting();draft='';editing=-1;active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion,reason])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
+ new MutationObserver(()=>{if(portal.hidden){state=initialMeeting();consent.checked=false;correctionReason.value='';draft='';editing=-1;active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion,reason])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
  const style=n('link');style.rel='stylesheet';style.href='/meeting-workspace.css';document.head.append(style);render();
 }
