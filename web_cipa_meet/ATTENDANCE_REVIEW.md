@@ -1,0 +1,7 @@
+# Revisão da presença e anexo à minuta — homologação
+
+- attendanceReviewPreview recebe identificadores e um carregador de contexto do servidor. O carregador deve confirmar a sessão do responsável, delegação, empresa, mandato, reunião, minuta e snapshot do Meet em armazenamento confiável.
+- buildAttendanceMinuteDraft exige a revisão da versão exata da minuta e do snapshot encerrado. Todas as pessoas convocadas recebem decisão explícita; não observação online nunca significa ausência. Reunião híbrida admite presença presencial informada pelo responsável. Participante não identificado não recebe vínculo por nome. O anexo não inclui os nomes dos convidados não vinculados.
+- Resultado é somente anexo de rascunho, sem assinatura, publicação, gravação de presença, conclusão de reunião ou alteração automática da minuta. Se houver presença não confirmada, sinaliza pendingVerification.
+- Integração seguinte: implementar carregador autorizado e armazenamento transacional com controle de revisão e auditoria na Central de homologação; OAuth do organizador e confirmação de identidade Google; UI administrativa para revisão; guardar anexo e revisões com acesso restrito. Nunca receber snapshot, roster, minuta ou autorização do navegador como fonte de verdade. Revalidar autorização e revisão atomicamente antes de persistir. Aplicar retenção definida e não expor os dados brutos aos membros.
+- Testes: node --test web_cipa_meet/*.test.mjs. Dados fictícios. Sem tokens reais e sem alteração em produção.
