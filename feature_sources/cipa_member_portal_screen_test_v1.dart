@@ -29,8 +29,12 @@ void main() {
       onJoinMeeting:(id) async {opened=id;},
       onAcknowledgeMeeting:(id) async {acknowledgements++;},
     )));
-    await tester.scrollUntilVisible(find.text('Entrar na reunião online'),140);
-    await tester.tap(find.text('Entrar na reunião online'));
+    final join=find.widgetWithText(FilledButton,'Entrar na reunião online');
+    await tester.scrollUntilVisible(join,140);
+    await tester.ensureVisible(join);
+    await tester.pumpAndSettle();
+    expect(join.hitTestable(),findsOneWidget);
+    await tester.tap(join);
     await tester.pumpAndSettle();
     expect(opened,'meeting-A');
     expect(acknowledgements,0);
