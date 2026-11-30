@@ -130,14 +130,17 @@ def transform(source, catalog):
     reference = refs[0]
     additions, audit = [], []
     for m in catalog:
-        existing = [b for b in originals if b[0] == m["id"] or any(matches(b[1], a) for a in m["aliases"])]
+        # A confirmed sector-level checklist is not a dedicated machine checklist.
+        ignored = set(m.get("ignore_overlap_ids", []))
+        existing = [b for b in originals if b[0] == m["id"] or (b[0] not in ignored and any(matches(b[1], a) for a in m["aliases"]))]
+        sector_overlaps = [b[1] for b in originals if b[0] in ignored and any(matches(b[1], a) for a in m["aliases"])]
         if existing:
             audit.append({"candidate": m["name"], "status": "existing_or_overlap_review", "matches": [b[1] for b in existing]})
             continue
         header = header_for(reference[4], m)
         items = "".join("        ReadyChecklistItem(" + ", ".join(k + ": " + dart(q[k]) for k in ("category", "text", "reference", "priority")) + "),\n" for q in m["items"])
         additions.append(header + "      items: [\n" + items + "      ],\n    )")
-        audit.append({"candidate": m["name"], "status": "added", "items": len(m["items"])})
+        audit.append({"candidate": m["name"], "status": "added", "items": len(m["items"]), "sector_overlaps_preserved": sector_overlaps})
     pos = reference[2]
     indent = source[source.rfind("\n", 0, pos)+1:pos]
     if indent.strip():
@@ -192,7 +195,7 @@ class Tests(unittest.TestCase):
     def test_catalog(self):
         validate(self.catalog)
         self.assertEqual(len(self.catalog), 25)
-        self.assertEqual(sum(len(m["items"]) for m in self.catalog), 184)
+        self.assertEqual(sum(len(m["items"]) for m in self.catalog), 203)
 
     def test_aliases_and_preservation(self):
         new, audit = transform(FIXTURE, self.catalog)
@@ -201,6 +204,28 @@ class Tests(unittest.TestCase):
         self.assertNotIn("ready-equip-auditar-munck", new)
         self.assertIn("ready-equip-auditar-empilhadeira", new)
         self.assertEqual(audit["final_models"], 26)
+
+    def test_sector_not_equipment_and_nr12_not_duplicated(self):
+        source = FIXTURE.replace(
+            "id: 'old-munck',\n      name: 'Checklist MUNK',",
+            "id: 'ready-ceramica-patio-barreiro',\n      name: 'Pátio, Barreiro e Pá Carregadeira - Cerâmica',")
+        source = source.replace("];", """    ReadyChecklistDefinition(
+      id: 'ready-nr12-maquinas',
+      name: 'NR-12 - Máquinas e Equipamentos',
+      category: 'NR',
+      description: 'Original',
+      items: [
+        ReadyChecklistItem(category: 'A', text: 'B', reference: 'NR-12', priority: 'Alta'),
+      ],
+    ),
+];""")
+        updated, audit = transform(source, self.catalog)
+        self.assertIn("ready-equip-auditar-pa-carregadeira", updated)
+        self.assertIn("ready-ceramica-patio-barreiro", updated)
+        self.assertNotIn("ready-equip-auditar-maquinas-industriais", updated)
+        loader = next(m for m in audit["models"] if m["candidate"].startswith("Pá carregadeira"))
+        self.assertEqual(len(loader["sector_overlaps_preserved"]), 1)
+        self.assertEqual(audit["added_models"], 24)
 
     def test_idempotent(self):
         new, _ = transform(FIXTURE, self.catalog)
