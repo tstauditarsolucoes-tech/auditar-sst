@@ -1,3 +1,4 @@
+import {mountJourney} from './guided-journey.mjs';
 // Educational profiles only; never use these selections for authorization.
 const common=[
  ['Ouça os trabalhadores e registre sugestões de melhoria.','inspection'],
@@ -71,4 +72,5 @@ export function mountRoleGuide(){
  const hero=home.querySelector('.hero');if(hero)hero.after(section);else home.prepend(section);
  render();
  new MutationObserver(()=>{if(portal.hidden){role.value='titularEmp';mode.value=DEFAULT_MODE;sec.checked=false;render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
+ mountJourney(section,role,mode,sec,portal);
 }
