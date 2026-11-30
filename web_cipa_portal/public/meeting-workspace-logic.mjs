@@ -1,4 +1,5 @@
 // Local-only simulation. Never use demo role selection for real authorization.
+import {demoMemberName} from './daily-welcome.mjs';
 export const meetingExample=Object.freeze({title:'Reunião ordinária — exemplo',date:'2026-12-10',time:'09:00',timezone:'Brasília',format:'Online (simulação)',agenda:['Revisão das pendências anteriores','Condições de segurança e sugestões dos trabalhadores','Definição de encaminhamentos e prazos']});
 export function meetingAccess(role,secretary){
  const eligible=['president','vice','titularOrg','titularEmp','suplOrg','suplEmp'].includes(role);
@@ -56,7 +57,7 @@ export function initialMeeting(){
 export function draftMeeting(state,discussion,role,secretary){
  if(!meetingAccess(role,secretary).record)throw Error('A minuta é preparada pelo secretário designado neste exemplo.');
  const text=clean(discussion,8,1200,'Discussão');
- return ['RASCUNHO DE DEMONSTRAÇÃO — NÃO É ATA OFICIAL',meetingExample.title,meetingExample.date+' às '+meetingExample.time+' ('+meetingExample.timezone+')','Pauta:',...state.agenda.map((a,i)=>(i+1)+'. '+a),'Discussões: '+text,'Encaminhamentos:',...(state.decisions.length?state.decisions.map(d=>d.action+' | '+d.owner+' | '+d.due):['Nenhum encaminhamento informado no exemplo.']),'Presenças (simulação): '+(state.attendance.length?demoRoster.map(p=>p.label+' — '+(state.attendance.find(a=>a.id===p.id)?.result==='present'?'presente':state.attendance.find(a=>a.id===p.id)?.result==='absent'?'ausente':'a conferir')).join('; '):'não verificadas.')+' Assinaturas: não coletadas. Revisão e formalização pendentes.'].join('\n');
+ return ['RASCUNHO DE DEMONSTRAÇÃO — NÃO É ATA OFICIAL',meetingExample.title,meetingExample.date+' às '+meetingExample.time+' ('+meetingExample.timezone+')','Pauta:',...state.agenda.map((a,i)=>(i+1)+'. '+a),'Discussões: '+text,'Encaminhamentos:',...(state.decisions.length?state.decisions.map(d=>d.action+' | '+d.owner+' | '+d.due):['Nenhum encaminhamento informado no exemplo.']),'Presenças (simulação): '+(state.attendance.length?demoRoster.map(p=>demoMemberName(p.id)+' ('+p.label+') — '+(state.attendance.find(a=>a.id===p.id)?.result==='present'?'presente':state.attendance.find(a=>a.id===p.id)?.result==='absent'?'ausente':'a conferir')).join('; '):'não verificadas.')+' Assinaturas: não coletadas. Revisão e formalização pendentes.'].join('\n');
 }
 
  // Demonstration only: explicit attendance and revision-bound acknowledgements.
