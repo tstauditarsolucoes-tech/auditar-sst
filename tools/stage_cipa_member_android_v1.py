@@ -28,7 +28,8 @@ yaml=yaml.replace(anchor,anchor+"  http: ^1.3.0\n"
     "  cryptography: ^2.7.0\n"
     "  flutter_secure_storage: ^11.2.0\n"
     "  path_provider: ^2.1.6\n"
-    "  flutter_tts: ^4.2.3\n",1)
+    "  flutter_tts: ^4.2.3\n"
+    "  url_launcher: ^6.3.2\n",1)
 pubspec.write_text(yaml,encoding="utf-8")
 
 pairs={
