@@ -39,7 +39,7 @@ export function initialMeeting(){
 export function draftMeeting(state,discussion,role,secretary){
  if(!meetingAccess(role,secretary).record)throw Error('A minuta é preparada pelo secretário designado neste exemplo.');
  const text=clean(discussion,8,1200,'Discussão');
- return ['RASCUNHO DE DEMONSTRAÇÃO — NÃO É ATA OFICIAL',meetingExample.title,meetingExample.date+' às '+meetingExample.time+' ('+meetingExample.timezone+')','Pauta:',...state.agenda.map((a,i)=>(i+1)+'. '+a),'Discussões: '+text,'Encaminhamentos:',...(state.decisions.length?state.decisions.map(d=>d.action+' | '+d.owner+' | '+d.due):['Nenhum encaminhamento informado no exemplo.']),'Presenças: não verificadas. Assinaturas: não coletadas. Revisão e formalização pendentes.'].join('\n');
+ return ['RASCUNHO DE DEMONSTRAÇÃO — NÃO É ATA OFICIAL',meetingExample.title,meetingExample.date+' às '+meetingExample.time+' ('+meetingExample.timezone+')','Pauta:',...state.agenda.map((a,i)=>(i+1)+'. '+a),'Discussões: '+text,'Encaminhamentos:',...(state.decisions.length?state.decisions.map(d=>d.action+' | '+d.owner+' | '+d.due):['Nenhum encaminhamento informado no exemplo.']),'Presenças (simulação): '+(state.attendance.length?demoRoster.map(p=>p.label+' — '+(state.attendance.find(a=>a.id===p.id)?.result==='present'?'presente':state.attendance.find(a=>a.id===p.id)?.result==='absent'?'ausente':'a conferir')).join('; '):'não verificadas.')+' Assinaturas: não coletadas. Revisão e formalização pendentes.'].join('\n');
 }
 
  // Demonstration only: explicit attendance and revision-bound acknowledgements.
@@ -62,7 +62,7 @@ export function releaseMinute(state,discussion,role,secretary){
  if(demoRoster.some(p=>!state.attendance.some(a=>a.id===p.id)))throw Error('Confira todos os participantes antes de liberar.');
  const signers=demoRoster.filter(p=>state.attendance.some(a=>a.id===p.id&&a.result==='present')).map(p=>p.id);
  if(!signers.length)throw Error('Registre pelo menos um participante presente.');
- const body=draftMeeting(state,discussion,role,secretary).replace('Presenças: não verificadas. Assinaturas: não coletadas. Revisão e formalização pendentes.', 'Presenças simuladas, conferidas manualmente: '+demoRoster.filter(p=>signers.includes(p.id)).map(p=>p.label).join(', ')+'. Assinaturas: não coletadas. Revisão '+state.revision+' — documento de teste.');
+ const body=draftMeeting(state,discussion,role,secretary)+'\nRevisão '+state.revision+' — documento de teste.';
  return {...state,discussion:discussion.trim(),released:{revision:state.revision,body,signers},acknowledgements:[],history:[...state.history,{revision:state.revision,event:'Minuta liberada para teste'}]};
 }
 export function acknowledgeMinute(state,role,revision){
