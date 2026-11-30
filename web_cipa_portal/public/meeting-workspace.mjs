@@ -1,5 +1,6 @@
 import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting,demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress,meetingChecklist,updateDecision,removeDecision,requestMinuteCorrection,currentCorrections} from './meeting-workspace-logic.mjs';
 import {createDemoMinutePdf} from './meeting-pdf.mjs';
+import {demoMemberName} from './daily-welcome.mjs';
 export function mountMeetingWorkspace(){
  if(!/^\/demo(?:\/|$)/.test(location.pathname)||document.getElementById('meetingWorkspace'))return;
  const $=id=>document.getElementById(id),portal=$('portal'),meetings=$('meetings'),role=$('learningRole'),secretary=$('learningSecretary'),mode=$('learningMode');
@@ -106,7 +107,7 @@ export function mountMeetingWorkspace(){
  pdfReleased.className='meeting-secondary-button';
  signButton.className='meeting-primary-button';
  const documentActions=n('div',null,'meeting-document-actions');documentActions.append(pdfReleased);
- myAction.append(n('h4','Sua participação'),myStatus,documentDetails,documentActions,consentLabel,signButton,correctionForm);
+ const myName=n('h4','Sua participação');myAction.append(myName,myStatus,documentDetails,documentActions,consentLabel,signButton,correctionForm);
  const overview=n('section',null,'meeting-sign-overview');overview.append(n('h4','Confirmações dos presentes'),progressText,signatureProgress,tracking);
  administrative.append(correctionsList,reopenBox,n('h4','Histórico de revisões'),historyRows);
  releasedBox.append(signHeader,n('p','Ambiente de teste: confirmações de leitura, não assinaturas digitais.','meeting-demo-note'),myAction,overview,administrative);
@@ -114,7 +115,7 @@ export function mountMeetingWorkspace(){
  function renderReview(access){
   const edit=!state.released;bannerStatus.textContent=edit?(active==='before'?'Em preparação':'Minuta em elaboração'):(minuteProgress(state).complete?'Conferência concluída':'Aguardando confirmações');attendanceRows.replaceChildren();const c=meetingChecklist(state,discussion.value,draft);attendanceSummary.textContent=c.checked+' de '+c.total+' conferidos · '+c.present+' presentes';
   for(const person of demoRoster){
-   const row=n('div',null,'meeting-person');const a=state.attendance.find(x=>x.id===person.id);const info=n('div');info.append(n('strong',person.label),n('p',a?.result==='present'?'Presente (teste)':a?.result==='absent'?'Ausente (teste)':'A conferir','hint'));row.append(info);const actions=n('div',null,'meeting-person-actions');
+   const row=n('div',null,'meeting-person');const a=state.attendance.find(x=>x.id===person.id);const info=n('div');info.append(n('strong',demoMemberName(person.id)),n('small',person.label+' · exemplo'),n('p',a?.result==='present'?'Presente (teste)':a?.result==='absent'?'Ausente (teste)':'A conferir','hint'));row.append(info);const actions=n('div',null,'meeting-person-actions');
    if(edit&&(access.organize||access.record)){
     for(const [value,label] of [['present','Presente'],['absent','Ausente']]){
      const b=button(label,handle(()=>{state=reviewAttendance(state,person.id,value,role.value,secretary.checked);draft='';render();}));b.setAttribute('aria-pressed',String(a?.result===value));actions.append(b);
@@ -132,13 +133,14 @@ export function mountMeetingWorkspace(){
    for(const person of demoRoster.filter(x=>state.released.signers.includes(x.id))){
     const confirmed=state.acknowledgements.includes(person.id),contested=corrections.some(r=>r.role===person.id);
     const row=n('div',null,'meeting-signature-row'),info=n('div');
-    info.append(n('strong',person.label));
+    info.append(n('strong',demoMemberName(person.id)),n('small',person.label+' · exemplo'));
     if(confirmed)info.append(n('small',new Date(state.confirmationTimes[person.id]).toLocaleString('pt-BR')));
     const badge=n('span',confirmed?'Confirmado':contested?'Correção':'Pendente','meeting-signature-badge '+(confirmed?'is-confirmed':contested?'is-contested':'is-pending'));
     row.append(info,badge);signatureRows.append(row);
    }
    const canRespond=state.released.signers.includes(role.value)&&!state.acknowledgements.includes(role.value)&&!corrections.some(r=>r.role===role.value);
    signButton.hidden=!canRespond;consentLabel.hidden=!canRespond;correctionForm.hidden=!canRespond;
+   myName.textContent=demoMemberName(role.value)+' · sua participação';
    myStatus.textContent=canRespond?'Leia a ata e confirme se o conteúdo está correto.':state.acknowledgements.includes(role.value)?'Sua leitura já foi confirmada nesta revisão.':corrections.some(r=>r.role===role.value)?'Sua solicitação foi registrada. Aguarde a revisão.':'Você não consta entre os presentes desta reunião de exemplo.';
    myStatus.dataset.state=canRespond?'pending':state.acknowledgements.includes(role.value)?'confirmed':'neutral';
    administrative.hidden=!(access.record||access.organize);
