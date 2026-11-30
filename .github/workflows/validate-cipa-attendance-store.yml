@@ -1,0 +1,20 @@
+name: Minha CIPA - armazenamento de presença em homologação
+on:
+  pull_request:
+    branches: ['feature/minha-cipa-presenca-minuta-20261130']
+    paths:
+      - 'web_cipa_meet/**'
+      - '.github/workflows/validate-cipa-attendance-store.yml'
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-sqlite --test web_cipa_meet/*.test.mjs
