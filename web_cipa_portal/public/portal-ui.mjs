@@ -1,7 +1,7 @@
 // Presentation and navigation only. Real login and member actions remain unchanged.
 const $=id=>document.getElementById(id);
 const portal=$('portal');
-const routes={home:'home',meetings:'agenda',tasks:'agenda',scheduled:'vistoria',guided:'vistoria',inspection:'relatos',history:'relatos',info:'documentos',photoTools:'relatos',photoMural:'relatos',calendarTools:'agenda',knowledge:'documentos',minuteTools:'documentos'};
+const routes={home:'home',meetings:'agenda',tasks:'agenda',scheduled:'vistoria',guided:'vistoria',inspection:'relatos',history:'relatos',info:'documentos',photoTools:'relatos',photoMural:'relatos',calendarTools:'agenda',knowledge:'documentos',minuteTools:'documentos',roleGuide:'home',guidedJourney:'home',meetingPreparation:'home'};
 const links=[...portal.querySelectorAll('.mainnav a')];
 const views=[...portal.querySelectorAll('[data-view]')];
 const count=(id,predicate=()=>true)=>Array.from($(id).querySelectorAll(':scope > .entry')).filter(predicate).length;
