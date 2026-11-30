@@ -37,3 +37,29 @@ test('correction invalidates prior acknowledgements and records reason',()=>{
  assert.throws(()=>acknowledgeMinute(s,'president',1));
  assert.equal(minuteProgress(s).confirmed,0);
 });
+
+import {meetingChecklist,updateDecision,removeDecision} from './public/meeting-workspace-logic.mjs';
+test('guided next step is based on real demo state, not tab selection',()=>{
+ let s=initialMeeting();
+ assert.equal(meetingChecklist(s,'','').next,'attendance');
+ s=reviewed();
+ assert.equal(meetingChecklist(s,'','').next,'summary');
+ assert.equal(meetingChecklist(s,'Discussão fictícia','').next,'review');
+ assert.equal(meetingChecklist(s,'Discussão fictícia','minuta').next,'release');
+ s=releaseMinute(s,'Discussão fictícia','president',true);
+ assert.equal(meetingChecklist(s,'Discussão fictícia','').next,'confirm');
+ s=acknowledgeMinute(s,'president',1);s=acknowledgeMinute(s,'titularEmp',1);
+ assert.equal(meetingChecklist(s,'Discussão fictícia','').next,'complete');
+});
+test('decision corrections require authorized editable state and validate content',()=>{
+ let s=addDecision(reviewed(),{action:'Revisar piso',owner:'Empresa'},'president',false);
+ assert.throws(()=>updateDecision(s,0,{action:'Verificar piso',owner:'Empresa'},'titularEmp',false));
+ assert.throws(()=>updateDecision(s,1,{action:'Verificar piso',owner:'Empresa'},'president',false));
+ assert.throws(()=>updateDecision(s,0,{action:'Verificar piso',owner:'Empresa',due:'2026-02-30'},'president',false));
+ s=updateDecision(s,0,{action:'Corrigir piso',owner:'Manutenção',due:'2026-12-10'},'president',false);
+ assert.equal(s.decisions[0].owner,'Manutenção');
+ assert.throws(()=>removeDecision(s,0,'titularEmp',false));
+ const released=releaseMinute(s,'Discussão fictícia','president',true);
+ assert.throws(()=>removeDecision(released,0,'president',false));
+ assert.equal(removeDecision(s,0,'president',false).decisions.length,0);
+});
