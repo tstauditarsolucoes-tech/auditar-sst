@@ -84,50 +84,7 @@ class CipaManagerMetricsPanel extends StatelessWidget {
     String nextLabel='Nenhuma reunião futura agendada.';
     if(next!=null) {
       if(next is! Map||next['date'] is! String||next['title'] is! String||
-        !RegExp(r'^\d{4}-\d{2}-\d{2}
-    final c=_counts();
-    return Card(child:Padding(
-      padding:const EdgeInsets.all(14),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('Indicadores gerenciais da CIPA',
-          style:Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height:8),
-        if(c==null)
-          const Text('Indicadores não disponíveis nesta consulta. '
-            'Verifique a autorização e a conexão da Central.')
-        else ...[
-          const Text('Dados deste mandato, confirmados pelo servidor. '
-            'A participação considera integrantes com ao menos um relato.',
-            style:TextStyle(fontSize:13)),
-          const SizedBox(height:12),
-          Wrap(spacing:20,runSpacing:12,children:[
-            _progress('Participação dos integrantes',
-              c['membersParticipating']!,c['membersActive']!),
-            _progress('Vistorias programadas com registro',
-              c['inspectionsSubmitted']!,c['inspectionsScheduled']!),
-          ]),
-          Wrap(spacing:4,runSpacing:4,children:[
-            _metric('Relatos aguardando orientação',
-              c['observationsPendingReview']!),
-            _metric('Orientações enviadas',
-              c['observationsReplied']!),
-            _metric('Reuniões agendadas',c['meetingsScheduled']!),
-            _metric('Reuniões registradas',c['meetingsRecorded']!),
-            _metric('Vistorias com prazo vencido',c['inspectionsOverdue']!),
-            _metric('Ações com prazo vencido',
-              c['correctiveActionsOverdue']!),
-          ]),
-          _meetingOverview(context),
-          const SizedBox(height:8),
-          const Text('Um relato não comprova correção do risco ou '
-            'encerramento de ação. Contagens não substituem a gestão da NR-05.',
-            style:TextStyle(fontSize:12)),
-        ],
-      ]),
-    ));
-  }
-}
-).hasMatch(next['date'] as String)){
+        !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(next['date'] as String)){
         return const Text('Agenda e minutas: dados indisponíveis.');
       }
       nextLabel="${next['title']} · ${(next['date'] as String).split('-').reversed.join('/')}";
@@ -185,6 +142,7 @@ class CipaManagerMetricsPanel extends StatelessWidget {
             _metric('Ações com prazo vencido',
               c['correctiveActionsOverdue']!),
           ]),
+          _meetingOverview(context),
           const SizedBox(height:8),
           const Text('Um relato não comprova correção do risco ou '
             'encerramento de ação. Contagens não substituem a gestão da NR-05.',
