@@ -60,6 +60,7 @@ if(/^\/demo(?:\/|$)/.test(location.pathname)){
     const {mountDemoTools}=await import('/demo-tools.mjs');mountDemoTools();
     const {mountRoleGuide}=await import('/role-guide.mjs');mountRoleGuide();
     const {mountMeetingWorkspace}=await import('/meeting-workspace.mjs');mountMeetingWorkspace();
+    const {mountMeetingCalendar}=await import('/meeting-calendar.mjs');mountMeetingCalendar();
     route(false);
   })().catch(()=>{
     const note=document.createElement('p');note.textContent='Algumas ferramentas experimentais estão indisponíveis. Consulte as funções anteriores.';note.className='hint';
