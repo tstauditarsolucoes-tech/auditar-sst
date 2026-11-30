@@ -80,3 +80,26 @@ test('present member may request correction before confirming; request is scoped
  assert.equal(currentCorrections(s).length,0);
  assert.equal(minuteProgress(s).confirmed,0);
 });
+
+test('modalidades preservam participação individual e não duplicam presentes',()=>{
+ const row={title:'Reunião mensal',date:'2026-12-10',time:'09:00',mode:'Híbrida',place:'Sala da CIPA'};
+ let s=initialMeeting(row);
+ assert.throws(()=>reviewAttendance(s,'president','present','president',false));
+ s=reviewAttendance(s,'president','present','president',false,'onsite');
+ s=reviewAttendance(s,'president','present','president',false,'remote');
+ s=reviewAttendance(s,'titularEmp','present','president',false,'onsite');
+ for(const p of demoRoster.filter(x=>!['president','titularEmp'].includes(x.id)))s=reviewAttendance(s,p.id,'absent','president',false);
+ assert.equal(s.attendance.length,6);
+ assert.equal(meetingChecklist(s,'Discussão fictícia','').present,2);
+ s=releaseMinute(s,'Discussão fictícia','president',true);
+ assert.match(s.released.body,/Modalidade: Híbrida/);
+ assert.match(s.released.body,/Local: Sala da CIPA/);
+ assert.match(s.released.body,/presente online/);
+ assert.match(s.released.body,/presente no local/);
+ assert.deepEqual(s.released.signers,['president','titularEmp']);
+ const other=initialMeeting({...row,date:'2027-01-10',mode:'Presencial'});
+ assert.notEqual(other.key,s.key);assert.equal(other.attendance.length,0);
+ assert.throws(()=>reviewAttendance(other,'president','present','president',false,'remote'));
+ const online=initialMeeting({...row,mode:'Online'});
+ assert.throws(()=>reviewAttendance(online,'president','present','president',false,'onsite'));
+});
