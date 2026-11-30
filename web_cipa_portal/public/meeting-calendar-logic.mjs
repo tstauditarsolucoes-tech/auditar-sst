@@ -18,7 +18,9 @@ export function normalizeMeeting(row){
  const title=typeof row.title==='string'?row.title.trim():'';
  if(title.length<3||title.length>120||/[\r\n\u0000-\u001f]/.test(title))throw Error('Informe o título da reunião.');
  if(!['Presencial','Online','Híbrida'].includes(row.mode))throw Error('Informe a modalidade.');
- return {title,date:row.date,time:row.time,mode:row.mode};
+ const place=typeof row.place==='string'?row.place.trim():'';
+ if(place.length>160||/[\r\n\u0000-\u001f]/.test(place))throw Error('Informe um local válido.');
+ return {title,date:row.date,time:row.time,mode:row.mode,place:row.mode==='Online'?'':place};
 }
 export function reviewCalendar(rows){
  if(!Array.isArray(rows)||!rows.length||rows.length>120)throw Error('Inclua de 1 a 120 reuniões.');
@@ -43,4 +45,13 @@ export function calendarEvent(row){
  const escape=s=>s.replaceAll('\\','\\\\').replaceAll(';','\\;').replaceAll(',','\\,');
  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Minha CIPA//Calendario de demonstracao//PT-BR','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+start+'-demo@minhacipa.invalid','DTSTAMP:'+stamp,'DTSTART;TZID=America/Fortaleza:'+start,'SUMMARY:'+escape(r.title+' (exemplo)'),'DESCRIPTION:'+escape(r.mode+' - evento fictício'),...['P7D','P1D','PT1H'].flatMap(d=>['BEGIN:VALARM','TRIGGER:-'+d,'ACTION:DISPLAY','DESCRIPTION:Lembrete de reunião CIPA','END:VALARM']),'END:VEVENT','END:VCALENDAR',''].join('\r\n');
 }
-export const exampleCalendar=Object.freeze(Array.from({length:12},(_,i)=>{const d=new Date(Date.UTC(2026,11+i,10));return Object.freeze({title:'Reunião ordinária',date:d.toISOString().slice(0,10),time:'09:00',mode:'Online'});}));
+export function meetingKey(row){
+ const r=normalizeMeeting(row);return JSON.stringify([r.date,r.time,r.title,r.mode,r.place]);
+}
+export function participationOptions(mode){
+ if(mode==='Presencial')return [{value:'onsite',label:'Presente no local'}];
+ if(mode==='Online')return [{value:'remote',label:'Presente online'}];
+ if(mode==='Híbrida')return [{value:'onsite',label:'Presente no local'},{value:'remote',label:'Presente online'}];
+ throw Error('Modalidade inválida.');
+}
+export const exampleCalendar=Object.freeze(Array.from({length:12},(_,i)=>{const d=new Date(Date.UTC(2026,11+i,10));return Object.freeze({title:'Reunião ordinária',date:d.toISOString().slice(0,10),time:'09:00',mode:['Online','Híbrida','Presencial'][i%3],place:i%3===0?'':'Sala de reuniões (exemplo)'});}));
