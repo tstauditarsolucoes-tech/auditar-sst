@@ -1,0 +1,60 @@
+import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting} from './meeting-workspace-logic.mjs';
+export function mountMeetingWorkspace(){
+ if(!/^\/demo(?:\/|$)/.test(location.pathname)||document.getElementById('meetingWorkspace'))return;
+ const $=id=>document.getElementById(id),portal=$('portal'),meetings=$('meetings'),role=$('learningRole'),secretary=$('learningSecretary'),mode=$('learningMode');
+ if(!portal||!meetings||!role||!secretary||!mode)return;
+ const n=(tag,text,cl)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cl)x.className=cl;return x;};
+ const field=(text,input)=>{const l=n('label');l.append(n('span',text),input);return l;};
+ const inp=(type,max,placeholder)=>{const x=n('input');x.type=type;if(max)x.maxLength=max;if(placeholder)x.placeholder=placeholder;return x;};
+ const button=(text,fn)=>{const b=n('button',text);b.type='button';b.onclick=fn;return b;};
+ const list=(el,rows,empty)=>{el.replaceChildren();if(!rows.length){el.append(n('p',empty,'hint'));return;}const ul=n('ul');ul.style.paddingLeft='21px';for(const row of rows)ul.append(n('li',row));el.append(ul);};
+ let state=initialMeeting(),active='before',draft='';
+ const workspace=n('section',null,'card meeting-workspace');workspace.id='meetingWorkspace';
+ const banner=n('div',null,'meeting-banner');banner.append(n('p','REUNIÃO DE EXEMPLO','eyebrow'),n('h2','Reunião ordinária'),n('p','10 de dezembro · 09h00 · Brasília'),n('p','Online — simulação'));
+ const explanation=n('p','Uma única tela para preparar, participar e acompanhar. Use somente dados fictícios. Nenhum registro é enviado.','hint');
+ const controls=n('div',null,'meeting-tabs');controls.setAttribute('role','group');controls.setAttribute('aria-label','Etapas da reunião');
+ const tabNames=[['before','Antes'],['during','Durante'],['after','Depois']];
+ const tabButtons=new Map(),panels=new Map();
+ for(const [id,label] of tabNames){const p=n('div');p.className='meeting-stage';p.id=id==='after'?'minuteTools':id==='during'?'meetingDuring':'meetingBefore';panels.set(id,p);const b=button(label,()=>open(id));b.setAttribute('aria-controls',p.id);controls.append(b);tabButtons.set(id,b);}
+ const status=n('p',null,'feature-feedback');status.setAttribute('role','status');
+ const handle=fn=>()=>{try{fn();}catch(e){status.textContent=e.message||'Não foi possível concluir.';}};
+ const before=panels.get('before'),during=panels.get('during'),after=panels.get('after');
+ const previous=$('minuteTools');if(previous)previous.remove();
+ const agenda=n('div'),suggestions=n('div'),suggestion=inp('text',200,'Ex.: organização dos corredores');
+ const agendaInput=inp('text',200,'Assunto para a pauta');
+ const organizer=n('div');organizer.append(n('h3','Organizar a pauta'),field('Novo assunto (fictício)',agendaInput),button('Incluir na pauta',handle(()=>{state=addAgendaItem(state,agendaInput.value,role.value);agendaInput.value='';draft='';render();status.textContent='Assunto incluído na pauta simulada.';})));
+ const suggestBox=n('div');suggestBox.append(n('h3','Sugerir assunto'),field('Sua sugestão (fictícia)',suggestion),button('Registrar sugestão',handle(()=>{state=addSuggestion(state,suggestion.value,role.value);suggestion.value='';render();status.textContent='Sugestão salva neste exemplo.';})),suggestions);
+ before.append(n('h3','Pauta da reunião'),agenda,suggestBox,organizer);
+ const originalCard=meetings.closest('.card');
+ // Reuse the actual existing demo controls, with their original IDs and listeners.
+ if(originalCard){const inner=n('div');inner.className='meeting-original';const h=originalCard.querySelector('h2');if(h)h.remove();while(originalCard.firstChild)inner.append(originalCard.firstChild);before.prepend(inner);originalCard.replaceWith(workspace);}else return;
+ const calendar=$('calendarTools');if(calendar){calendar.classList.remove('card');before.append(calendar);}
+ const preparation=$('meetingPreparation');if(preparation){preparation.classList.remove('card');before.append(preparation);}
+ const instructions=n('ol',null,'meeting-guide');
+ for(const text of ['Confira os participantes, sem presumir presença pelo acesso ao Meet.','Revise as pendências anteriores.','Discuta os assuntos da pauta.','Combine encaminhamentos, responsáveis e prazos.','Confira os registros ao final.'])instructions.append(n('li',text));
+ const guided=n('div');guided.append(n('h3','Roteiro de condução'),instructions);
+ const decisions=n('div'),action=inp('text',300,'Ex.: verificar a sinalização'),owner=inp('text',100,'Ex.: setor responsável'),due=inp('date');
+ const decisionForm=n('div');decisionForm.append(n('h3','Registrar encaminhamento'),field('Ação',action),field('Responsável (função ou setor)',owner),field('Prazo (opcional)',due),button('Adicionar encaminhamento',handle(()=>{state=addDecision(state,{action:action.value,owner:owner.value,due:due.value},role.value,secretary.checked);action.value='';owner.value='';due.value='';draft='';render();status.textContent='Encaminhamento salvo na simulação.';})));
+ during.append(guided,n('h3','Participação'),n('p','Participe da discussão e acompanhe os assuntos. O acesso à sala e a ciência da convocação não comprovam presença.','hint'),decisionForm,n('h3','Encaminhamentos registrados'),decisions);
+ const afterDecisions=n('div'),discussion=n('textarea');discussion.maxLength=1200;discussion.rows=4;discussion.placeholder='Ex.: a comissão discutiu a circulação no setor...';
+ const pre=n('pre');pre.hidden=true;pre.style.whiteSpace='pre-wrap';
+ const secretaryForm=n('div');const download=button('Baixar minuta de exemplo',()=>{if(!draft||!meetingAccess(role.value,secretary.checked).record)return;const u=URL.createObjectURL(new Blob([draft],{type:'text/plain;charset=utf-8'}));const a=n('a');a.href=u;a.download='minuta-reuniao-cipa-exemplo.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);});download.hidden=true;
+ secretaryForm.append(n('h3','Minuta da ata'),field('Resumo das discussões (fictício)',discussion),button('Gerar minuta para conferência',handle(()=>{draft=draftMeeting(state,discussion.value,role.value,secretary.checked);render();status.textContent='Rascunho criado; não é ata oficial.';})),pre,download);
+ discussion.oninput=()=>{draft='';pre.hidden=true;download.hidden=true;};
+ after.append(n('h3','Decisões e acompanhamento'),afterDecisions,n('h3','Ata da reunião'),n('p','Ata oficial e assinaturas: indisponíveis nesta demonstração. Consulte os documentos quando publicados pela administração.','hint'),secretaryForm);
+ const tasksLink=n('a','Acompanhar as tarefas →');tasksLink.href='#tasks';after.append(tasksLink);
+ workspace.append(banner,explanation,controls,status,...panels.values());
+ function open(tab){active=panels.has(tab)?tab:'before';for(const [id,p] of panels){p.hidden=id!==active;tabButtons.get(id).setAttribute('aria-pressed',String(id===active));}}
+ function render(){
+  const access=meetingAccess(role.value,secretary.checked);organizer.hidden=!access.organize;decisionForm.hidden=!(access.organize||access.record);secretaryForm.hidden=!access.record;suggestBox.hidden=!access.eligible;
+  guided.hidden=mode.value!=='guided';
+  list(agenda,state.agenda,'Nenhum assunto na pauta.');list(suggestions,state.suggestions,'Nenhuma sugestão registrada.');
+  const rows=state.decisions.map(d=>d.action+' · '+d.owner+' · '+d.due+' · '+d.status);list(decisions,rows,'Nenhum encaminhamento registrado.');list(afterDecisions,rows,'Nenhum encaminhamento registrado.');
+  pre.textContent=access.record?draft:'';pre.hidden=!draft||!access.record;download.hidden=pre.hidden;
+  open(active);
+ }
+ for(const control of [role,secretary,mode])control.addEventListener('change',()=>{draft='';render();});
+ document.addEventListener('cipa-route',e=>{const target=e.detail;if(['meetings','meetingWorkspace','calendarTools','meetingPreparation','meetingBefore'].includes(target))open('before');else if(target==='meetingDuring')open('during');else if(target==='minuteTools')open('after');});
+ new MutationObserver(()=>{if(portal.hidden){state=initialMeeting();draft='';active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
+ const style=n('link');style.rel='stylesheet';style.href='/meeting-workspace.css';document.head.append(style);render();
+}
