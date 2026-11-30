@@ -1,6 +1,7 @@
 // Local-only simulation. Never use demo role selection for real authorization.
 import {demoMemberName} from './daily-welcome.mjs';
-export const meetingExample=Object.freeze({title:'Reunião ordinária — exemplo',date:'2026-12-10',time:'09:00',timezone:'Brasília',format:'Online (simulação)',agenda:['Revisão das pendências anteriores','Condições de segurança e sugestões dos trabalhadores','Definição de encaminhamentos e prazos']});
+import {normalizeMeeting,meetingKey,participationOptions} from './meeting-calendar-logic.mjs';
+export const meetingExample=Object.freeze({title:'Reunião ordinária — exemplo',date:'2026-12-10',time:'09:00',timezone:'Brasília',format:'Online (simulação)',mode:'Online',place:'',agenda:['Revisão das pendências anteriores','Condições de segurança e sugestões dos trabalhadores','Definição de encaminhamentos e prazos']});
 export function meetingAccess(role,secretary){
  const eligible=['president','vice','titularOrg','titularEmp','suplOrg','suplEmp'].includes(role);
  return {eligible,organize:eligible&&['president','vice'].includes(role),record:eligible&&secretary===true};
@@ -51,13 +52,14 @@ export function removeDecision(state,index,role,secretary){
  if(!Number.isInteger(index)||index<0||index>=state.decisions.length)throw Error('Encaminhamento não encontrado.');
  return {...state,decisions:state.decisions.filter((_,i)=>i!==index)};
 }
-export function initialMeeting(){
- return {agenda:[...meetingExample.agenda],suggestions:[],decisions:[],attendance:[],discussion:'',released:null,revision:1,history:[],acknowledgements:[],confirmationTimes:{}};
+export function initialMeeting(row=meetingExample){
+ const meeting=normalizeMeeting(row);
+ return {meeting,key:meetingKey(meeting),agenda:[...meetingExample.agenda],suggestions:[],decisions:[],attendance:[],discussion:'',released:null,revision:1,history:[],acknowledgements:[],confirmationTimes:{}};
 }
 export function draftMeeting(state,discussion,role,secretary){
  if(!meetingAccess(role,secretary).record)throw Error('A minuta é preparada pelo secretário designado neste exemplo.');
  const text=clean(discussion,8,1200,'Discussão');
- return ['RASCUNHO DE DEMONSTRAÇÃO — NÃO É ATA OFICIAL',meetingExample.title,meetingExample.date+' às '+meetingExample.time+' ('+meetingExample.timezone+')','Pauta:',...state.agenda.map((a,i)=>(i+1)+'. '+a),'Discussões: '+text,'Encaminhamentos:',...(state.decisions.length?state.decisions.map(d=>d.action+' | '+d.owner+' | '+d.due):['Nenhum encaminhamento informado no exemplo.']),'Presenças (simulação): '+(state.attendance.length?demoRoster.map(p=>demoMemberName(p.id)+' ('+p.label+') — '+(state.attendance.find(a=>a.id===p.id)?.result==='present'?'presente':state.attendance.find(a=>a.id===p.id)?.result==='absent'?'ausente':'a conferir')).join('; '):'não verificadas.')+' Assinaturas: não coletadas. Revisão e formalização pendentes.'].join('\n');
+ return ['RASCUNHO DE DEMONSTRAÇÃO — NÃO É ATA OFICIAL',state.meeting.title,state.meeting.date+' às '+state.meeting.time+' (Brasília)','Modalidade: '+state.meeting.mode,...(state.meeting.mode!=='Online'?['Local: '+(state.meeting.place||'A definir')]:[]),'Pauta:',...state.agenda.map((a,i)=>(i+1)+'. '+a),'Discussões: '+text,'Encaminhamentos:',...(state.decisions.length?state.decisions.map(d=>d.action+' | '+d.owner+' | '+d.due):['Nenhum encaminhamento informado no exemplo.']),'Presenças (simulação): '+(state.attendance.length?demoRoster.map(p=>demoMemberName(p.id)+' ('+p.label+') — '+(state.attendance.find(a=>a.id===p.id)?.result==='present'?'presente '+(state.attendance.find(a=>a.id===p.id)?.channel==='remote'?'online':'no local'):state.attendance.find(a=>a.id===p.id)?.result==='absent'?'ausente':'a conferir')).join('; '):'não verificadas.')+' Assinaturas: não coletadas. Revisão e formalização pendentes.'].join('\n');
 }
 
  // Demonstration only: explicit attendance and revision-bound acknowledgements.
@@ -68,11 +70,16 @@ export const demoRoster=Object.freeze([
 ].map(([id,label])=>Object.freeze({id,label})));
 function assertEditable(state){if(state.released)throw Error('Minuta liberada. Reabra a revisão antes de alterar os registros.');}
 function canReview(role,secretary){const a=meetingAccess(role,secretary);return a.organize||a.record;}
-export function reviewAttendance(state,id,result,role,secretary){
+export function reviewAttendance(state,id,result,role,secretary,channel){
  assertEditable(state);
  if(!canReview(role,secretary))throw Error('Conferência restrita à coordenação ou ao secretário designado.');
  if(!demoRoster.some(p=>p.id===id)||!['present','absent'].includes(result))throw Error('Participante ou situação inválida.');
- return {...state,attendance:[...state.attendance.filter(a=>a.id!==id),{id,result}]};
+ const options=participationOptions(state.meeting.mode);
+ if(result==='present'){
+  if(!channel&&options.length===1)channel=options[0].value;
+  if(!options.some(o=>o.value===channel))throw Error('Informe uma forma de participação compatível com a modalidade.');
+ }else channel=null;
+ return {...state,attendance:[...state.attendance.filter(a=>a.id!==id),{id,result,channel}]};
 }
 export function releaseMinute(state,discussion,role,secretary){
  assertEditable(state);
