@@ -17,12 +17,14 @@ export function addSuggestion(state,text,role){
  return {...state,suggestions:[...state.suggestions,value]};
 }
 export function addAgendaItem(state,text,role){
+ assertEditable(state);
  if(!meetingAccess(role,false).organize)throw Error('Somente os perfis de coordenação podem organizar a pauta neste exemplo.');
  const value=clean(text,5,200,'Assunto');
  if(state.agenda.length>=15||state.agenda.includes(value))throw Error('Pauta cheia ou assunto repetido.');
  return {...state,agenda:[...state.agenda,value]};
 }
 export function addDecision(state,values,role,secretary){
+ assertEditable(state);
  const access=meetingAccess(role,secretary);
  if(!access.organize&&!access.record)throw Error('Registro restrito à coordenação ou ao secretário designado nesta simulação.');
  if(state.decisions.length>=15)throw Error('Limite de encaminhamentos do exemplo.');
@@ -32,10 +34,49 @@ export function addDecision(state,values,role,secretary){
  return {...state,decisions:[...state.decisions,{action,owner,due,status:'Pendente — exemplo'}]};
 }
 export function initialMeeting(){
- return {agenda:[...meetingExample.agenda],suggestions:[],decisions:[],attendance:[],discussion:''};
+ return {agenda:[...meetingExample.agenda],suggestions:[],decisions:[],attendance:[],discussion:'',released:null,revision:1,history:[],acknowledgements:[]};
 }
 export function draftMeeting(state,discussion,role,secretary){
  if(!meetingAccess(role,secretary).record)throw Error('A minuta é preparada pelo secretário designado neste exemplo.');
  const text=clean(discussion,8,1200,'Discussão');
  return ['RASCUNHO DE DEMONSTRAÇÃO — NÃO É ATA OFICIAL',meetingExample.title,meetingExample.date+' às '+meetingExample.time+' ('+meetingExample.timezone+')','Pauta:',...state.agenda.map((a,i)=>(i+1)+'. '+a),'Discussões: '+text,'Encaminhamentos:',...(state.decisions.length?state.decisions.map(d=>d.action+' | '+d.owner+' | '+d.due):['Nenhum encaminhamento informado no exemplo.']),'Presenças: não verificadas. Assinaturas: não coletadas. Revisão e formalização pendentes.'].join('\n');
+}
+
+ // Demonstration only: explicit attendance and revision-bound acknowledgements.
+ // These are NOT digital signatures or evidence of real attendance.
+export const demoRoster=Object.freeze([
+ ['president','Presidente'],['vice','Vice-presidente'],['titularOrg','Titular do empregador'],
+ ['titularEmp','Titular dos empregados'],['suplOrg','Suplente do empregador'],['suplEmp','Suplente dos empregados']
+].map(([id,label])=>Object.freeze({id,label})));
+function assertEditable(state){if(state.released)throw Error('Minuta liberada. Reabra a revisão antes de alterar os registros.');}
+function canReview(role,secretary){const a=meetingAccess(role,secretary);return a.organize||a.record;}
+export function reviewAttendance(state,id,result,role,secretary){
+ assertEditable(state);
+ if(!canReview(role,secretary))throw Error('Conferência restrita à coordenação ou ao secretário designado.');
+ if(!demoRoster.some(p=>p.id===id)||!['present','absent'].includes(result))throw Error('Participante ou situação inválida.');
+ return {...state,attendance:[...state.attendance.filter(a=>a.id!==id),{id,result}]};
+}
+export function releaseMinute(state,discussion,role,secretary){
+ assertEditable(state);
+ if(!meetingAccess(role,secretary).record)throw Error('Somente o secretário designado libera a minuta de exemplo.');
+ if(demoRoster.some(p=>!state.attendance.some(a=>a.id===p.id)))throw Error('Confira todos os participantes antes de liberar.');
+ const signers=demoRoster.filter(p=>state.attendance.some(a=>a.id===p.id&&a.result==='present')).map(p=>p.id);
+ if(!signers.length)throw Error('Registre pelo menos um participante presente.');
+ const body=draftMeeting(state,discussion,role,secretary).replace('Presenças: não verificadas. Assinaturas: não coletadas. Revisão e formalização pendentes.', 'Presenças simuladas, conferidas manualmente: '+demoRoster.filter(p=>signers.includes(p.id)).map(p=>p.label).join(', ')+'. Assinaturas: não coletadas. Revisão '+state.revision+' — documento de teste.');
+ return {...state,discussion:discussion.trim(),released:{revision:state.revision,body,signers},acknowledgements:[],history:[...state.history,{revision:state.revision,event:'Minuta liberada para teste'}]};
+}
+export function acknowledgeMinute(state,role,revision){
+ if(!state.released||state.released.revision!==revision)throw Error('Revisão indisponível ou desatualizada.');
+ if(!state.released.signers.includes(role))throw Error('Somente participantes presentes nesta simulação.');
+ if(state.acknowledgements.includes(role))return state;
+ return {...state,acknowledgements:[...state.acknowledgements,role]};
+}
+export function reopenMinute(state,reason,role,secretary){
+ if(!state.released||!canReview(role,secretary))throw Error('Reabertura indisponível para este perfil.');
+ const why=clean(reason,5,200,'Motivo');
+ return {...state,released:null,revision:state.revision+1,acknowledgements:[],history:[...state.history,{revision:state.revision,event:'Revisão encerrada para correção: '+why}]};
+}
+export function minuteProgress(state){
+ const signers=state.released?.signers||[];
+ return {total:signers.length,confirmed:signers.filter(id=>state.acknowledgements.includes(id)).length,complete:signers.length>0&&signers.every(id=>state.acknowledgements.includes(id))};
 }
