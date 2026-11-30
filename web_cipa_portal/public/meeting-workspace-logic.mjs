@@ -93,7 +93,7 @@ export function acknowledgeMinute(state,role,revision,now=new Date().toISOString
 export function reopenMinute(state,reason,role,secretary){
  if(!state.released||!canReview(role,secretary))throw Error('Reabertura indisponível para este perfil.');
  const why=clean(reason,5,200,'Motivo');
- return {...state,released:null,revision:state.revision+1,acknowledgements:[],history:[...state.history,{revision:state.revision,event:'Revisão encerrada para correção: '+why}]};
+ return {...state,released:null,revision:state.revision+1,acknowledgements:[],confirmationTimes:{},history:[...state.history,{revision:state.revision,event:'Revisão encerrada para correção: '+why}]};
 }
 export function minuteProgress(state){
  const signers=state.released?.signers||[];
