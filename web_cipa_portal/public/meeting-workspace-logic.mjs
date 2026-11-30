@@ -1,7 +1,7 @@
 // Local-only simulation. Never use demo role selection for real authorization.
 import {demoMemberName} from './daily-welcome.mjs';
 import {normalizeMeeting,meetingKey,participationOptions} from './meeting-calendar-logic.mjs';
-export const meetingExample=Object.freeze({title:'Reunião ordinária — exemplo',date:'2026-12-10',time:'09:00',timezone:'Brasília',format:'Online (simulação)',mode:'Online',place:'',agenda:['Revisão das pendências anteriores','Condições de segurança e sugestões dos trabalhadores','Definição de encaminhamentos e prazos']});
+export const meetingExample=Object.freeze({title:'Reunião ordinária',date:'2026-12-10',time:'09:00',timezone:'Brasília',format:'Online (simulação)',mode:'Online',place:'',agenda:['Revisão das pendências anteriores','Condições de segurança e sugestões dos trabalhadores','Definição de encaminhamentos e prazos']});
 export function meetingAccess(role,secretary){
  const eligible=['president','vice','titularOrg','titularEmp','suplOrg','suplEmp'].includes(role);
  return {eligible,organize:eligible&&['president','vice'].includes(role),record:eligible&&secretary===true};
