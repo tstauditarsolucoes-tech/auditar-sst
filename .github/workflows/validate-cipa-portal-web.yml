@@ -1,0 +1,20 @@
+name: Minha CIPA - portal web individual
+on:
+  pull_request:
+    branches: ['feature/minha-cipa-presenca-armazenamento-20261130']
+    paths: ['web_cipa_portal/**', '.github/workflows/validate-cipa-portal-web.yml']
+permissions:
+  contents: read
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check web_cipa_portal/public/app.js
+      - run: node --test web_cipa_portal/server.test.mjs
+      - run: node --experimental-sqlite --test web_cipa_meet/*.test.mjs
