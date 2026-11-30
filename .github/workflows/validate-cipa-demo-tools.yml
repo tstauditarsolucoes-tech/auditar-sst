@@ -1,0 +1,21 @@
+name: Minha CIPA - ferramentas locais da demonstração
+on:
+  pull_request:
+    branches: ['feature/minha-cipa-vistoria-web-20261130']
+    paths: ['web_cipa_portal/**', '.github/workflows/validate-cipa-demo-tools.yml']
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check web_cipa_portal/public/demo-tools.mjs
+      - run: node --check web_cipa_portal/public/portal-ui.mjs
+      - run: node --test web_cipa_portal/*.test.mjs
+      - run: node --experimental-sqlite --test web_cipa_meet/*.test.mjs
