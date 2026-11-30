@@ -3,3 +3,37 @@ test('members can suggest but cannot organize agenda or record decisions',()=>{l
 test('president and vice may organize simulated agenda, secretary prepares unsigned draft',()=>{let s=addAgendaItem(initialMeeting(),'Revisar extintores','vice');s=addDecision(s,{action:'Verificar sinalização',owner:'Empresa',due:'2026-12-10'},'president',false);assert.equal(s.decisions[0].due,'2026-12-10');assert.throws(()=>draftMeeting(s,'Discussão de exemplo','president',false));const d=draftMeeting(s,'Discussão de exemplo','titularOrg',true);assert.match(d,/NÃO É ATA OFICIAL/);assert.match(d,/Assinaturas: não coletadas/);assert.match(d,/Verificar sinalização/);});
 test('role and secretary remain distinct; invalid dates and duplicate topics rejected',()=>{assert.equal(meetingAccess('vice',false).record,false);assert.equal(meetingAccess('suplEmp',true).record,true);assert.equal(meetingAccess('representative',true).eligible,false);const s=initialMeeting();assert.throws(()=>addDecision(s,{action:'Verificar piso',owner:'Empresa',due:'2026-02-30'},'president',false));assert.throws(()=>addAgendaItem(s,s.agenda[0],'president'));});
 test('empty state does not prove attendance or compliance',()=>{const a=initialMeeting(),b=initialMeeting();a.agenda.push('Exemplo');assert.notEqual(a.agenda.length,b.agenda.length);assert.deepEqual(b.attendance,[]);assert.equal(b.decisions.length,0);});
+
+import {demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress} from './public/meeting-workspace-logic.mjs';
+function reviewed(){return demoRoster.reduce((s,p)=>reviewAttendance(s,p.id,['president','titularEmp'].includes(p.id)?'present':'absent','president',false),initialMeeting());}
+test('attendance is explicit, restricted and must be reviewed before release',()=>{
+ assert.throws(()=>reviewAttendance(initialMeeting(),'president','present','titularEmp',false));
+ assert.throws(()=>releaseMinute(initialMeeting(),'Discussão fictícia','president',true));
+ assert.throws(()=>releaseMinute(reviewed(),'Discussão fictícia','president',false));
+ const s=releaseMinute(reviewed(),'Discussão fictícia','president',true);
+ assert.deepEqual(s.released.signers,['president','titularEmp']);
+ assert.match(s.released.body,/NÃO É ATA OFICIAL/);
+ assert.throws(()=>addAgendaItem(s,'Novo assunto','president'));
+ assert.throws(()=>addDecision(s,{action:'Verificar piso',owner:'Empresa'},'president',false));
+ assert.throws(()=>reviewAttendance(s,'vice','present','president',false));
+});
+test('only present members can confirm the exact released revision, with no duplicate count',()=>{
+ let s=releaseMinute(reviewed(),'Discussão fictícia','president',true);
+ assert.throws(()=>acknowledgeMinute(s,'vice',1));
+ assert.throws(()=>acknowledgeMinute(s,'president',2));
+ s=acknowledgeMinute(s,'president',1);s=acknowledgeMinute(s,'president',1);
+ assert.deepEqual(minuteProgress(s),{total:2,confirmed:1,complete:false});
+ s=acknowledgeMinute(s,'titularEmp',1);
+ assert.equal(minuteProgress(s).complete,true);
+});
+test('correction invalidates prior acknowledgements and records reason',()=>{
+ let s=releaseMinute(reviewed(),'Discussão fictícia','president',true);
+ s=acknowledgeMinute(s,'president',1);
+ assert.throws(()=>reopenMinute(s,'Correção necessária','titularEmp',false));
+ s=reopenMinute(s,'Correção necessária','president',false);
+ assert.equal(s.revision,2);assert.equal(s.released,null);assert.deepEqual(s.acknowledgements,[]);
+ assert.match(s.history.at(-1).event,/Correção necessária/);
+ s=releaseMinute(s,'Discussão corrigida','president',true);
+ assert.throws(()=>acknowledgeMinute(s,'president',1));
+ assert.equal(minuteProgress(s).confirmed,0);
+});
