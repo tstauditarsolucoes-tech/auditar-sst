@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {monthlyPlan,planProgress,findQuestions} from './public/monthly-guide-logic.mjs';
+test('meeting guidance changes with assigned role',()=>{assert.match(monthlyPlan('president').find(x=>x.id==='meeting').title,/conduzir/);assert.match(monthlyPlan('vice').find(x=>x.id==='meeting').title,/Apoiar/);assert.equal(monthlyPlan('representative',true).some(x=>x.id==='meeting'||x.id==='minute'),false);assert.ok(monthlyPlan('titularEmp',true).some(x=>x.id==='minute'));});
+test('progress only counts known steps',()=>{const p=monthlyPlan('titularOrg');assert.deepEqual(planProgress(p,new Set(['listen','unknown'])),{completed:1,total:4,next:'meeting'});});
+test('help search is case and accent insensitive',()=>{assert.ok(findQuestions('ASSEDIO').some(x=>x.q.includes('assédio')));assert.equal(findQuestions('nonexistent').length,0);assert.equal(findQuestions('').length,9);});
