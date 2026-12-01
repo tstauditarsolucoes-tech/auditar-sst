@@ -46,3 +46,5 @@
 .meeting-signature-badge.is-confirmed{background:#e4f4ea;color:#09613a}.meeting-signature-badge.is-contested{background:#fff2da;color:#875100}
 .meeting-task-link{display:inline-block;margin-top:12px;font-size:14px}
 @media(max-width:540px){.meeting-workspace{padding:12px!important}.meeting-banner{padding:18px!important}.meeting-tabs button{font-size:11px;min-height:68px}.meeting-my-action,.meeting-sign-overview{padding:12px}.meeting-sign-header h3{font-size:19px}.meeting-signature-row{align-items:flex-start}}
+
+.meeting-join{border:1px solid #dce7e1;border-radius:14px;padding:14px;margin-bottom:12px;background:#f8fcfa}.meeting-join-link{display:block;text-align:center;min-height:48px;line-height:24px;padding:12px;border-radius:12px;background:#12633f;color:white!important;font-weight:700;text-decoration:none!important}.meeting-join details{margin-top:12px;border-top:1px solid #dce7e1;padding-top:12px}.meeting-join details a{display:inline-block;margin:8px 0;color:#12633f;font-weight:700}.meeting-join [hidden]{display:none!important}
