@@ -34,3 +34,21 @@ test('company consent, one-time callback, encrypted refresh token and isolated r
  await assert.rejects(service.createRoom('A','A','m',async()=>meeting),/GOOGLE_AUTH_REQUIRED/);
  db.close();
 });
+
+test('disconnect or new consent invalidates an in-flight OAuth callback',async()=>{
+ const db=new DatabaseSync(':memory:');
+ let resolveExchange;
+ const session='browser-test-session-12345678901234567890';
+ const service=createOrganizerConnections({db,key:Buffer.alloc(32,8),config:{clientId:'test.apps.googleusercontent.com',clientSecret:'fake-secret',redirectUri:'https://example.test/callback'},authorize:(actor,company)=>actor===company?{id:'staff-'+actor,companyId:company,authorized:true}:null,
+ fetcher:async()=>new Promise(resolve=>{resolveExchange=resolve;})});
+ const response=()=>({ok:true,json:async()=>({access_token:'test-access',refresh_token:'test-refresh',scope:MEET_SCOPE+' '+MEET_CREATE_SCOPE})});
+ const first=service.start('A','A',session);
+ const finish=service.finish('A','A',session,new URL(first.url).searchParams.get('state'),'code');
+ service.unlink('A','A');resolveExchange(response());
+ await assert.rejects(finish,/STALE_CONNECTION/);assert.equal(service.status('A','A').connected,false);
+ const second=service.start('A','A',session);
+ const finishSecond=service.finish('A','A',session,new URL(second.url).searchParams.get('state'),'code');
+ service.start('A','A',session);resolveExchange(response());
+ await assert.rejects(finishSecond,/STALE_CONNECTION/);assert.equal(service.status('A','A').connected,false);
+ db.close();
+});
