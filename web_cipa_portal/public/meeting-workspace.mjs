@@ -1,4 +1,4 @@
-import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting,demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress,meetingChecklist,updateDecision,removeDecision,requestMinuteCorrection,currentCorrections} from './meeting-workspace-logic.mjs';
+import {meetingExample,initialMeeting,meetingAccess,addSuggestion,addAgendaItem,addDecision,draftMeeting,demoRoster,reviewAttendance,releaseMinute,acknowledgeMinute,reopenMinute,minuteProgress,meetingChecklist,updateDecision,removeDecision,requestMinuteCorrection,currentCorrections,setDemoMeetRoom} from './meeting-workspace-logic.mjs';
 import {createDemoMinutePdf} from './meeting-pdf.mjs';
 import {demoMemberName} from './daily-welcome.mjs';
 import {meetingKey,participationOptions} from './meeting-calendar-logic.mjs';
@@ -41,7 +41,14 @@ export function mountMeetingWorkspace(){
  const selected=n('select');selected.setAttribute('aria-label','Reunião selecionada');
  const selectionBox=n('div');selectionBox.append(field('Escolha uma reunião do calendário',selected));before.prepend(selectionBox);
  const accessBox=n('div',null,'meeting-join');
- const joinTitle=n('h3','Como participar'),joinText=n('p'),joinNote=n('p',null,'hint');accessBox.append(joinTitle,joinText,joinNote);during.prepend(accessBox);
+ const joinTitle=n('h3','Como participar'),joinText=n('p'),joinNote=n('p',null,'hint');const joinLink=n('a','Entrar pelo Google Meet','meeting-join-link');joinLink.target='_blank';joinLink.rel='noopener noreferrer';joinLink.hidden=true;
+ const roomSetup=n('details');roomSetup.append(n('summary','Configurar sala online (teste)'));
+ const meetHome=n('a','Criar reunião no Google Meet');meetHome.href='https://meet.google.com/';meetHome.target='_blank';meetHome.rel='noopener noreferrer';
+ const meetInput=inp('url',150,'https://meet.google.com/abc-defg-hij');
+ const saveRoom=button('Vincular link',handle(()=>{state=setDemoMeetRoom(state,meetInput.value,role.value);meetInput.value='';render();status.textContent='Link vinculado somente a esta reunião nesta sessão. Nenhum dado foi enviado à Central.';}));
+ const removeRoom=button('Retirar link',handle(()=>{state=setDemoMeetRoom(state,null,role.value);meetInput.value='';render();status.textContent='Link retirado desta reunião de teste.';}));
+ roomSetup.append(n('p','Crie uma sala no Google Meet, copie o link e cole aqui. Use uma sala de teste. O link fica somente nesta sessão, não é enviado a outros dispositivos.','hint'),meetHome,field('Link da sala',meetInput),saveRoom,removeRoom);
+ accessBox.append(joinTitle,joinText,joinLink,joinNote,roomSetup);during.prepend(accessBox);
  const preparation=$('meetingPreparation');if(preparation){preparation.classList.remove('card');before.append(preparation);}
  const instructions=n('ol',null,'meeting-guide');
  for(const text of ['Confira os participantes, sem presumir presença pelo acesso ao Meet.','Revise as pendências anteriores.','Discuta os assuntos da pauta.','Combine encaminhamentos, responsáveis e prazos.','Confira os registros ao final.'])instructions.append(n('li',text));
@@ -204,7 +211,12 @@ export function mountMeetingWorkspace(){
  function render(){
   bannerTitle.textContent=state.meeting.title;bannerDate.textContent=state.meeting.date.split('-').reverse().join('/')+' · '+state.meeting.time+' · Brasília';bannerMode.textContent=state.meeting.mode+' · simulação';
   joinText.textContent=state.meeting.mode==='Presencial'?'Compareça ao local: '+(state.meeting.place||'a definir.'):state.meeting.mode==='Online'?'A participação será pelo Google Meet.':'Compareça ao local: '+(state.meeting.place||'a definir')+' ou participe pelo Google Meet.';
-  joinNote.textContent=state.meeting.mode==='Presencial'?'A coordenação confere a presença no local.':'Link real ainda não publicado nesta demonstração. A coordenação confere a presença; abrir a sala não registra presença.';
+  const remote=state.meeting.mode!=='Presencial',eligible=meetingAccess(role.value,secretary.checked).eligible;
+  joinLink.hidden=!remote||!eligible||!state.meetUrl;
+  if(!joinLink.hidden)joinLink.href=state.meetUrl;else joinLink.removeAttribute('href');
+  roomSetup.hidden=!remote||!meetingAccess(role.value,false).organize||!!state.released;
+  removeRoom.hidden=!state.meetUrl;
+  joinNote.textContent=!remote?'A coordenação confere a presença no local.':(state.meetUrl?'Sala de teste vinculada.':'Sala online ainda não vinculada.')+' Abrir o Meet não registra presença; a coordenação precisa conferi-la.';
   selected.value=state.key;
   const access=meetingAccess(role.value,secretary.checked);organizer.hidden=!access.organize||!!state.released;decisionForm.hidden=!!state.released||!(access.organize||access.record);secretaryForm.hidden=!access.record||!!state.released;suggestBox.hidden=!access.eligible;
   guided.hidden=mode.value!=='guided';
@@ -225,7 +237,7 @@ export function mountMeetingWorkspace(){
   sessions.set(state.key,{state,discussion:discussion.value,draft});
   const saved=sessions.get(key);state=saved?.state||initialMeeting(row);discussion.value=saved?.discussion||'';draft=saved?.draft||'';
   for(const x of [suggestion,agendaInput,action,owner,due,reason,correctionReason])x.value='';
-  editing=-1;consent.checked=false;documentDetails.open=false;correctionForm.open=false;tracking.open=false;administrative.open=false;
+  editing=-1;meetInput.value='';roomSetup.open=false;consent.checked=false;documentDetails.open=false;correctionForm.open=false;tracking.open=false;administrative.open=false;
   status.textContent='Reunião selecionada: '+state.meeting.date.split('-').reverse().join('/');open('during');render();
  }
  function syncCalendar(rows){
@@ -240,6 +252,6 @@ export function mountMeetingWorkspace(){
  syncCalendar([state.meeting]);
  mode.addEventListener('change',render);
  document.addEventListener('cipa-route',e=>{const target=e.detail;if(['meetings','meetingWorkspace','calendarTools','meetingPreparation','meetingBefore'].includes(target))open('before');else if(target==='meetingDuring')open('during');else if(target==='minuteTools')open('after');});
- new MutationObserver(()=>{if(portal.hidden){sessions.clear();state=initialMeeting();syncCalendar(calendarRows);documentDetails.open=false;tracking.open=false;administrative.open=false;correctionForm.open=false;consent.checked=false;correctionReason.value='';draft='';editing=-1;active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion,reason])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
+ new MutationObserver(()=>{if(portal.hidden){meetInput.value='';roomSetup.open=false;sessions.clear();state=initialMeeting();syncCalendar(calendarRows);documentDetails.open=false;tracking.open=false;administrative.open=false;correctionForm.open=false;consent.checked=false;correctionReason.value='';draft='';editing=-1;active='before';for(const x of [suggestion,agendaInput,action,owner,due,discussion,reason])x.value='';status.textContent='';render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
  const style=n('link');style.rel='stylesheet';style.href='/meeting-workspace.css';document.head.append(style);render();
 }
