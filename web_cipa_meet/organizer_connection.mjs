@@ -8,7 +8,11 @@ const digest=x=>createHash('sha256').update(x).digest('hex');
 export function createOrganizerConnections({db,key,authorize,config,fetcher=fetch,now=Date.now}){
  if(!Buffer.isBuffer(key)||key.length!==32||typeof authorize!=='function'||!config?.clientSecret)throw Error('CONNECTION_CONFIGURATION_REQUIRED');
  const secret=Buffer.from(key),oauth={...config,createRooms:true};
- db.exec('CREATE TABLE IF NOT EXISTS cipa_meet_oauth_pending_v1 (state TEXT PRIMARY KEY, company TEXT NOT NULL, staff TEXT NOT NULL, browser TEXT NOT NULL, expires INTEGER NOT NULL, sealed TEXT NOT NULL); CREATE TABLE IF NOT EXISTS cipa_meet_connection_v1 (company TEXT PRIMARY KEY, staff TEXT NOT NULL, version TEXT NOT NULL, sealed TEXT NOT NULL)');
+ db.exec('CREATE TABLE IF NOT EXISTS cipa_meet_oauth_pending_v1 (state TEXT PRIMARY KEY, company TEXT NOT NULL, staff TEXT NOT NULL, browser TEXT NOT NULL, expires INTEGER NOT NULL, sealed TEXT NOT NULL); CREATE TABLE IF NOT EXISTS cipa_meet_connection_v1 (company TEXT PRIMARY KEY, staff TEXT NOT NULL, version TEXT NOT NULL, sealed TEXT NOT NULL); CREATE TABLE IF NOT EXISTS cipa_meet_oauth_epoch_v1 (company TEXT PRIMARY KEY, epoch TEXT NOT NULL)');
+ const epochRead=db.prepare('SELECT epoch FROM cipa_meet_oauth_epoch_v1 WHERE company=?');
+ const epochWrite=db.prepare('INSERT INTO cipa_meet_oauth_epoch_v1 VALUES(?,?) ON CONFLICT(company) DO UPDATE SET epoch=excluded.epoch');
+ function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}
+ function rotate(company){const epoch=randomBytes(24).toString('hex');epochWrite.run(company,epoch);return epoch;}
  const pending=db.prepare('SELECT * FROM cipa_meet_oauth_pending_v1 WHERE state=?');
  const insert=db.prepare('INSERT INTO cipa_meet_oauth_pending_v1 VALUES(?,?,?,?,?,?)');
  const remove=db.prepare('DELETE FROM cipa_meet_oauth_pending_v1 WHERE state=?');
@@ -38,8 +42,8 @@ export function createOrganizerConnections({db,key,authorize,config,fetcher=fetc
  const tokenAad=(company,version)=>JSON.stringify(['token',company,version]);
  function start(actor,company,browser){
   const owner=staff(actor,company),session=browserKey(browser),a=startAuthorization(oauth),hash=digest(a.state);
-  prune.run(now());clearPending.run(company);
-  insert.run(hash,company,owner,session,now()+600000,seal({verifier:a.verifier,previous:read.get(company)?.version??null},hash));
+  transaction(()=>{prune.run(now());clearPending.run(company);const epoch=rotate(company);
+  insert.run(hash,company,owner,session,now()+600000,seal({verifier:a.verifier,epoch,previous:read.get(company)?.version??null},hash));});
   return {url:a.url,expiresAt:now()+600000};
  }
  async function finish(actor,company,browser,state,code){
@@ -55,13 +59,13 @@ export function createOrganizerConnections({db,key,authorize,config,fetcher=fetc
   const data=await exchangeAuthorization({config:oauth,code,verifier:info.verifier,fetcher});
   if(typeof data.refresh_token!=='string'||!data.refresh_token||data.refresh_token.length>8192)throw Error('REFRESH_TOKEN_REQUIRED');
   if(staff(actor,company)!==owner)throw Error('ACCESS_DENIED');
-  if((read.get(company)?.version??null)!==info.previous)throw Error('STALE_CONNECTION');
+  transaction(()=>{if(staff(actor,company)!==owner||epochRead.get(company)?.epoch!==info.epoch||(read.get(company)?.version??null)!==info.previous)throw Error('STALE_CONNECTION');
   const version=randomBytes(16).toString('hex');
-  save.run(company,owner,version,seal({refreshToken:data.refresh_token},tokenAad(company,version)));
+  save.run(company,owner,version,seal({refreshToken:data.refresh_token},tokenAad(company,version)));});
   return {connected:true,companyId:company};
  }
  function status(actor,company){staff(actor,company);return {companyId:company,connected:!!read.get(company)};}
- function unlink(actor,company){staff(actor,company);clearPending.run(company);disconnect.run(company);return {connected:false,companyId:company};}
+ function unlink(actor,company){staff(actor,company);transaction(()=>{rotate(company);clearPending.run(company);disconnect.run(company);});return {connected:false,companyId:company};}
  async function token(actor,company){
   const owner=staff(actor,company),row=read.get(company);if(!row)throw Error('GOOGLE_AUTH_REQUIRED');
   const data=unseal(row.sealed,tokenAad(company,row.version));
