@@ -127,3 +127,15 @@ export function requestMinuteCorrection(state,role,revision,reason){
  return {...state,correctionRequests:[...(state.correctionRequests||[]),{revision,role,reason:why}]};
 }
 export function currentCorrections(state){return state.released?(state.correctionRequests||[]).filter(r=>r.revision===state.released.revision):[];}
+
+export function demoMeetLink(value){
+ if(typeof value!=='string')throw Error('Cole o link do Google Meet.');
+ const match=/^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?$/.exec(value.trim());
+ if(!match)throw Error('Use um link no formato https://meet.google.com/abc-defg-hij.');
+ return 'https://meet.google.com/'+match[1];
+}
+export function setDemoMeetRoom(state,value,role){
+ if(!meetingAccess(role,false).organize||state.meeting.mode==='Presencial')throw Error('Sala online indisponível para este perfil ou modalidade.');
+ assertEditable(state);
+ return {...state,meetUrl:value===null?'':demoMeetLink(value)};
+}
