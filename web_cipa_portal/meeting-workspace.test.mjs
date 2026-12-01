@@ -103,3 +103,21 @@ test('modalidades preservam participação individual e não duplicam presentes'
  const online=initialMeeting({...row,mode:'Online'});
  assert.throws(()=>reviewAttendance(online,'president','present','president',false,'onsite'));
 });
+
+import {demoMeetLink,setDemoMeetRoom} from './public/meeting-workspace-logic.mjs';
+test('Meet link is specific to one online or hybrid meeting and coordination only',()=>{
+ const url='https://meet.google.com/abc-defg-hij';
+ const online=initialMeeting();
+ const hybrid=initialMeeting({title:'Reunião híbrida',date:'2027-01-10',time:'09:00',mode:'Híbrida',place:'Sala'});
+ const onsite=initialMeeting({title:'Reunião presencial',date:'2027-02-10',time:'09:00',mode:'Presencial',place:'Sala'});
+ for(const bad of ['http://meet.google.com/abc-defg-hij','https://meet.google.com.evil.example/abc-defg-hij','https://meet.google.com/abc-defg-hij?x=1','javascript:alert(1)'])assert.throws(()=>demoMeetLink(bad));
+ assert.equal(demoMeetLink(url+'/'),url);
+ assert.throws(()=>setDemoMeetRoom(online,url,'titularEmp'));
+ assert.throws(()=>setDemoMeetRoom(onsite,url,'president'));
+ const linked=setDemoMeetRoom(online,url,'president');
+ assert.equal(linked.meetUrl,url);assert.equal(hybrid.meetUrl,undefined);
+ assert.equal(linked.attendance.length,0);
+ assert.equal(setDemoMeetRoom(linked,null,'vice').meetUrl,'');
+ const released=releaseMinute(reviewed(),'Discussão fictícia','president',true);
+ assert.throws(()=>setDemoMeetRoom(released,url,'president'));
+});
