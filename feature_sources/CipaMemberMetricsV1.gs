@@ -86,18 +86,37 @@ function cipaTstMetrics_(request){
       /^\d{4}-\d{2}-\d{2}$/.test(s.dueDate)&&s.dueDate<today;
   }).length;
   var scheduledMeeting=0,recordedMeeting=0,overdueActions=0;
+  var meetingsById=Object.create(null),nextMeeting=null,meetingsOverdue=0;
   records.forEach(function(r){
     if(r.table!=='sst_records'||String(r.payload.mandateId||'')!==mid)
       return;
     if(r.type==='CIPA_REUNIAO'){
-      if(r.status==='Agendada')scheduledMeeting++;
+      meetingsById[String(r.id)]=true;
+      if(r.status==='Agendada'){
+        scheduledMeeting++;
+        var date=String(r.date||'').slice(0,10);
+        if(/^\d{4}-\d{2}-\d{2}$/.test(date)){
+          if(date<today)meetingsOverdue++;
+          else if(!nextMeeting||date<nextMeeting.date)
+            nextMeeting={date:date,title:String(r.title||'Reunião').slice(0,120)};
+        }
+      }
       if(r.status==='Realizada'||r.status==='Concluída')recordedMeeting++;
     }
     if(r.type==='CIPA_ACAO'&&r.status!=='Resolvida'&&
        r.status!=='Concluída'&&/^\d{4}-\d{2}-\d{2}/.test(r.dueDate)&&
        String(r.dueDate).slice(0,10)<today)overdueActions++;
   });
-  return {ok:true,scope:{companyId:cid,mandateId:mid},
+  // Conteúdo das minutas permanece restrito à tela de revisão autorizada.
+  var minuteSummary={received:0,inReview:0,returned:0,readyForFormalization:0};
+  var minuteStatus={'Recebida':'received','Em revisão':'inReview','Devolvida':'returned','Pronta para formalização':'readyForFormalization'};
+  cipaMinutesV1Rows_().forEach(function(r){
+    if(String(r[3])!==cid||String(r[4])!==mid||!meetingsById[String(r[6])])return;
+    var key=minuteStatus[String(r[8])];
+    if(Object.prototype.hasOwnProperty.call(minuteSummary,key))minuteSummary[key]++;
+  });
+  return {ok:true,meetingOverview:{nextMeeting:nextMeeting,meetingsOverdue:meetingsOverdue,
+      minutes:minuteSummary,signatureTracking:'not_configured'},scope:{companyId:cid,mandateId:mid},
     calculatedAt:new Date().toISOString(),
     metrics:{
       membersActive:activeCount,

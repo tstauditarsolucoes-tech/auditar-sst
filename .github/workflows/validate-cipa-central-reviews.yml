@@ -20,6 +20,7 @@ on:
       - feature/minha-cipa-mural-moderado-20261113
       - feature/minha-cipa-seis-melhorias-integradas-20261113
       - feature/minha-cipa-homologacao-integrada-20261118
+      - feature/minha-cipa-ata-presenca-assinatura-20261130
     paths:
       - 'feature_sources/CipaMemberGatewayV1.gs'
       - 'feature_sources/CipaMemberMuralV1.gs'
@@ -99,6 +100,7 @@ on:
       - feature/cipa-tst-permissoes-vistorias-20261111
       - feature/cipa-vistorias-programadas-20261111
       - feature/minha-cipa-seis-melhorias-integradas-20261113
+      - feature/minha-cipa-demonstracao-completa-20261130
   workflow_dispatch:
 permissions:
   contents: read

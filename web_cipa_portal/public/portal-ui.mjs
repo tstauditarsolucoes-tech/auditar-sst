@@ -1,4 +1,5 @@
 // Presentation and navigation only. Real login and member actions remain unchanged.
+import {mountDailyWelcome} from './daily-welcome.mjs';
 const $=id=>document.getElementById(id);
 const portal=$('portal');
 const routes={home:'home',meetings:'agenda',tasks:'agenda',scheduled:'vistoria',guided:'vistoria',inspection:'relatos',history:'relatos',info:'documentos',photoTools:'relatos',photoMural:'relatos',calendarTools:'agenda',knowledge:'documentos',minuteTools:'agenda',meetingWorkspace:'agenda',meetingDuring:'agenda',meetingBefore:'agenda',roleGuide:'home',guidedJourney:'home',meetingPreparation:'agenda',monthlyGuide:'home',helpGuide:'home'};
@@ -52,12 +53,17 @@ new MutationObserver(sync).observe(portal,{attributes:true,attributeFilter:['hid
 for(const id of ['meetings','tasks','scheduled','history'])new MutationObserver(metrics).observe($(id),{childList:true,subtree:true,characterData:true});
 document.documentElement.classList.add('enhanced');
 sync();
+mountDailyWelcome();
 // Experimental modules are deliberately excluded from real login.
 if(/^\/demo(?:\/|$)/.test(location.pathname)){
   (async()=>{
     const {mountDemoTools}=await import('/demo-tools.mjs');mountDemoTools();
     const {mountRoleGuide}=await import('/role-guide.mjs');mountRoleGuide();
+    const {mountMemberDay}=await import('/member-day.mjs');mountMemberDay();
     const {mountMeetingWorkspace}=await import('/meeting-workspace.mjs');mountMeetingWorkspace();
+    const {mountMeetingCalendar}=await import('/meeting-calendar.mjs');mountMeetingCalendar();
+    const {mountInstallApp}=await import('/install-app.mjs');mountInstallApp();
+    const {mountMemberRights}=await import('/member-rights.mjs');mountMemberRights();
     route(false);
   })().catch(()=>{
     const note=document.createElement('p');note.textContent='Algumas ferramentas experimentais estão indisponíveis. Consulte as funções anteriores.';note.className='hint';

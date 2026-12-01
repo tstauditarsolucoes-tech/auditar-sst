@@ -69,6 +69,46 @@ class CipaManagerMetricsPanel extends StatelessWidget {
     );
   }
 
+  Widget _meetingOverview(BuildContext context) {
+    final overview=serverData?['meetingOverview'];
+    if(overview is! Map) {
+      return const Text('Agenda e minutas: atualização da Central necessária.');
+    }
+    final next=overview['nextMeeting'],minutes=overview['minutes'];
+    final overdue=overview['meetingsOverdue'];
+    const keys=['received','inReview','returned','readyForFormalization'];
+    if(overdue is! int||overdue<0||minutes is! Map||
+       keys.any((key)=>minutes[key] is! int||(minutes[key] as int)<0)) {
+      return const Text('Agenda e minutas: dados indisponíveis.');
+    }
+    String nextLabel='Nenhuma reunião futura agendada.';
+    if(next!=null) {
+      if(next is! Map||next['date'] is! String||next['title'] is! String||
+        !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(next['date'] as String)){
+        return const Text('Agenda e minutas: dados indisponíveis.');
+      }
+      nextLabel="${next['title']} · ${(next['date'] as String).split('-').reversed.join('/')}";
+    }
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Divider(),
+      Text('Reuniões e atas',style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:10),
+      ListTile(contentPadding:EdgeInsets.zero,
+        leading:const Icon(Icons.calendar_month_outlined),
+        title:const Text('Próxima reunião'),subtitle:Text(nextLabel)),
+      Wrap(spacing:4,runSpacing:4,children:[
+        _metric('Reuniões com data vencida',overdue),
+        _metric('Minutas recebidas',minutes['received'] as int),
+        _metric('Minutas em revisão',minutes['inReview'] as int),
+        _metric('Minutas devolvidas',minutes['returned'] as int),
+        _metric('Prontas para formalização',minutes['readyForFormalization'] as int),
+      ]),
+      const SizedBox(height:8),
+      const Text('Assinaturas digitais: acompanhamento ainda não conectado. '
+        'Minuta pronta não significa ata assinada.',style:TextStyle(fontSize:12)),
+    ]);
+  }
+
   @override Widget build(BuildContext context) {
     final c=_counts();
     return Card(child:Padding(
@@ -102,6 +142,7 @@ class CipaManagerMetricsPanel extends StatelessWidget {
             _metric('Ações com prazo vencido',
               c['correctiveActionsOverdue']!),
           ]),
+          _meetingOverview(context),
           const SizedBox(height:8),
           const Text('Um relato não comprova correção do risco ou '
             'encerramento de ação. Contagens não substituem a gestão da NR-05.',

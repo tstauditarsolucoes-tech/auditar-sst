@@ -1,4 +1,5 @@
 import {monthlyPlan,findQuestions,planProgress} from './monthly-guide-logic.mjs';
+import {helpFor} from './member-rights.mjs';
 export function mountMonthlyGuide(anchor,role,mode,sec,portal){
  const n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
  const link=(label,target)=>{const a=n('a',label+' →');a.href='#'+target;return a;};
@@ -33,16 +34,19 @@ export function mountMonthlyGuide(anchor,role,mode,sec,portal){
  const results=n('div');
  function showQuestions(){
   results.replaceChildren();
-  const rows=findQuestions(search.value);
+  const normalize=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const words=normalize(search.value).trim().split(/\s+/).filter(Boolean);
+  const extra=helpFor(role.value).map(([q,a])=>({q,a})).filter(x=>words.every(w=>normalize(x.q+' '+x.a).includes(w)));
+  const rows=[...extra,...findQuestions(search.value)];
   if(!rows.length)results.append(n('p','Nenhuma resposta encontrada. Consulte o TST responsável.'));
   for(const q of rows){
    const d=n('details');d.style.cssText='border:1px solid #dbe6e0;border-radius:10px;padding:12px;margin:9px 0';
    const s=n('summary',q.q);s.style.cssText='cursor:pointer;font-weight:700';
-   d.append(s,n('p',q.a),link('Ver orientação',q.target));results.append(d);
+   d.append(s,n('p',q.a));if(q.target)d.append(link('Ver orientação',q.target));results.append(d);
   }
  }
- search.oninput=showQuestions;faq.append(n('h2','Estou com dúvida. E agora?'),n('p','Respostas práticas, predefinidas, para orientar sua participação. Não é um serviço de IA nem atendimento de emergência.'),search,results);
- anchor.after(plan);plan.after(faq);
+ search.oninput=showQuestions;role.addEventListener('change',showQuestions);faq.append(n('h2','Precisa de ajuda?'),n('p','Respostas práticas, predefinidas, para orientar sua participação. Não é um serviço de IA nem atendimento de emergência.'),search,results);
+ anchor.after(plan);const home=document.getElementById('home');if(home)home.append(faq);else plan.after(faq);
  for(const c of [role,mode,sec,month])c.addEventListener('change',render);
  new MutationObserver(()=>{if(portal.hidden){records.clear();month.value=localMonth();search.value='';showQuestions();render();}}).observe(portal,{attributes:true,attributeFilter:['hidden']});
  render();showQuestions();

@@ -1007,6 +1007,14 @@ assert(invoke('cipa_minutes_review',{
 assert.strictEqual(invoke('cipa_minutes_list',{
   sessionToken:login.sessionToken,
 }).minutes[0].status,'Pronta para formalização');
+const meetingOverviewA=invoke('cipa_tst_metrics',{authToken:'valid-admin',
+  companyId:'company-A',mandateId:'mandate-A'}).meetingOverview;
+assert.strictEqual(meetingOverviewA.minutes.readyForFormalization,1);
+assert.strictEqual(meetingOverviewA.signatureTracking,'not_configured');
+assert.strictEqual(invoke('cipa_tst_metrics',{authToken:'valid-admin',
+  companyId:'company-B',mandateId:'mandate-B'}).meetingOverview.minutes.readyForFormalization,0);
+assert(!JSON.stringify(meetingOverviewA).includes(minutesText));
+
 assert.strictEqual(invoke('cipa_minutes_review',{
   authToken:'valid-admin',companyId:'company-A',mandateId:'mandate-A',
   minuteId:minutesInput.requestId,status:'Assinada',note:'',
