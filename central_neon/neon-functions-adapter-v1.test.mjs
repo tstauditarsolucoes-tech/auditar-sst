@@ -93,3 +93,37 @@ test('invalid JWT for photo route never touches database or storage',async()=>{
  const h=createNeonFunctionsHandler({env:photoEnv,Pool:class{constructor(){touches++;}},makeAuth:()=>({verify:async()=>{throw Error('bad signature');}}),preflight:async()=>{touches++;return {ok:true};},makeObjectStorage:()=>{touches++;}});
  assert.equal((await h(photoReq())).status,401);assert.equal(touches,0);
 });
+
+const internalPath='/api/v1/companies/00000000-0000-4000-8000-000000000001/inspections/qa-inspection/media/photo/00000000-0000-4000-8000-000000000002/storage-check';
+const correctionPath='/api/v1/companies/00000000-0000-4000-8000-000000000001/findings/00000000-0000-4000-8000-000000000002/correction-evidence/00000000-0000-4000-8000-000000000003/after/storage-check';
+const mediaEnv={...objectEnv,SST_EXTERNAL_REPORT_OBJECTS:'false',SST_INTERNAL_MEDIA_OBJECTS:'true',SST_CORRECTION_MEDIA_OBJECTS:'true'};
+const mediaReq=(path,body='{"confirmedNewDataSource":true}',token='a.b.c')=>new Request(origin+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body});
+test('media routes independently gated, signatures excluded, exact path and confirmation required',async()=>{
+ let touched=0;
+ const opts={Pool:class{constructor(){touched++;}},makeAuth,preflight:async()=>{touched++;return {ok:true};}};
+ const h=createNeonFunctionsHandler({...opts,env:{...mediaEnv,SST_INTERNAL_MEDIA_OBJECTS:'false'}});
+ assert.equal((await h(mediaReq(internalPath))).status,503);
+ const h2=createNeonFunctionsHandler({...opts,env:{...mediaEnv,SST_CORRECTION_MEDIA_OBJECTS:'false'}});
+ assert.equal((await h2(mediaReq(correctionPath))).status,503);
+ assert.equal((await h2(mediaReq(internalPath.replace('/photo/','/signature/')))).status,404);
+ assert.equal((await h2(mediaReq(internalPath+'?extra=1'))).status,404);
+ assert.equal((await h2(mediaReq(internalPath,'{"confirmedNewDataSource":false}'))).status,400);
+ assert.equal(touched,0);
+});
+test('internal and before/after routes pass only validated identifiers and close resources',async()=>{
+ let dbClosed=0,storageClosed=0;const args=[];
+ const h=createNeonFunctionsHandler({env:mediaEnv,Pool:class{async end(){dbClosed++;}},makeAuth,preflight:async()=>({ok:true}),makeDatabase:()=>({transaction:async()=>{}}),makeObjectStorage:()=>({close(){storageClosed++;}}),
+ makeInternalBridge:({enabled})=>async scope=>{assert.equal(enabled,true);args.push(scope);return {ok:true,shadowVerified:true};}});
+ for(const path of [internalPath,internalPath.replace('/photo/','/pdf/'),correctionPath,correctionPath.replace('/after/','/before/')])assert.equal((await h(mediaReq(path))).status,200);
+ assert.deepEqual(args.map(a=>a.kind),['photo','pdf','after','before']);
+ assert.equal(args[0].recordId,'qa-inspection');assert.equal(args[0].assetId,'00000000-0000-4000-8000-000000000002');
+ assert.equal(args[2].findingId,'00000000-0000-4000-8000-000000000002');assert.equal(args[2].correctionId,'00000000-0000-4000-8000-000000000003');
+ assert.ok(args.every(a=>a.company==='00000000-0000-4000-8000-000000000001'&&a.subject==='synthetic-subject'&&a.confirmedNewDataSource===true));
+ assert.deepEqual([dbClosed,storageClosed],[4,4]);
+});
+test('invalid JWT prevents internal and correction storage access',async()=>{
+ let touched=0;
+ const h=createNeonFunctionsHandler({env:mediaEnv,Pool:class{constructor(){touched++;}},makeAuth:()=>({verify:async()=>{throw Error('bad signature');}}),preflight:async()=>{touched++;return {ok:true};},makeObjectStorage:()=>{touched++;}});
+ for(const path of [internalPath,correctionPath])assert.equal((await h(mediaReq(path))).status,401);
+ assert.equal(touched,0);
+});
