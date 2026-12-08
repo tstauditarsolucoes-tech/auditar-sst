@@ -486,3 +486,38 @@
  #dashboard .nc31-event p{margin:2px 0;font-size:13px;white-space:pre-wrap}
  @media(max-width:600px){#dashboard .nc31-steps{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard .nc31-toolbar button,#dashboard .nc31-actions button{width:100%}}
 }
+
+/* V32 — focused client workspace and unified action plan. */
+@media screen {
+ body.nc32-client-mode .nc32-unavailable{display:none!important}
+ #dashboard .nc32-client-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;background:#fff;border:1px solid #dce4ec;border-radius:10px;margin-bottom:12px}
+ #dashboard .nc32-home{min-width:0}
+ #dashboard .nc32-home .nc30-client-hero{background:radial-gradient(ellipse at top right,#268677,transparent 65%),linear-gradient(115deg,#102f4f,#164e5c);padding:26px;box-shadow:0 6px 18px #102f4f15}
+ #dashboard .nc32-home .nc30-client-hero small{display:block;color:#e3f1ee;margin-top:8px}
+ #dashboard .nc32-attention,#dashboard .nc32-publications,#dashboard .nc32-availability{border:1px solid #dce4ec;background:white;border-radius:13px;padding:18px;margin:12px 0}
+ #dashboard .nc32-attention-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+ #dashboard .nc32-attention h3,#dashboard .nc32-publications h3{color:#102f4f;font-size:18px;margin:0}
+ #dashboard .nc32-attention progress{display:block;margin:12px 0;--nc30-color:#168064}
+ #dashboard .nc32-alert-list{display:grid;gap:8px;margin:14px 0}
+ #dashboard button.nc32-alert{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;text-align:left;background:#f8fafb;color:#243e52;border:1px solid #dce4ec;border-radius:10px;padding:12px 15px}
+ #dashboard .nc32-alert strong{color:#936715;font-size:20px}
+ #dashboard .nc32-alert:hover{background:#edf6f3;border-color:#21816b}
+ #dashboard .nc32-availability summary{cursor:pointer;color:#52677a;font-size:13px;font-weight:650}
+ #dashboard .nc32-publications input{width:100%;margin:12px 0;padding:11px;border:1px solid #cbd9e3;border-radius:8px}
+ #dashboard button.nc30-tab[aria-pressed=true]{background:#102f4f;color:white;border-color:#102f4f}
+ #dashboard .nc32-board{display:grid;grid-template-columns:repeat(4,minmax(260px,1fr));gap:12px;overflow-x:auto;padding:4px 0 10px}
+ #dashboard .nc32-lane{padding:10px;background:#f2f6f8;border-radius:12px;border-top:4px solid #8193a1;min-width:0}
+ #dashboard .nc32-lane-open{border-color:#b91c1c}#dashboard .nc32-lane-doing{border-color:#286b9c}#dashboard .nc32-lane-awaiting{border-color:#936715}#dashboard .nc32-lane-resolved{border-color:#168064}
+ #dashboard .nc32-lane>h4{margin:5px 0 12px;font-size:13px;color:#102f4f}
+ #dashboard .nc32-lane .nc25-plan-card{margin-bottom:10px;padding:12px}
+ #dashboard .nc32-table-area{margin:12px 0;min-width:0}
+ #dashboard .nc32-table-scroll{overflow:auto;border:1px solid #dce4ec;border-radius:10px}
+ #dashboard .nc32-plan-table{width:100%;min-width:640px;border-collapse:collapse;font-size:12px;text-align:left}
+ #dashboard .nc32-plan-table th{background:#102f4f;color:#fff;padding:11px}
+ #dashboard .nc32-plan-table td{padding:11px;border-bottom:1px solid #dce4ec;overflow-wrap:anywhere;vertical-align:top}
+ #dashboard .nc32-plan-table tr:nth-child(even){background:#f6f9fa}
+ #dashboard .nc32-table-detail:not(:empty){margin-top:12px}
+ #dashboard .nc32-home,#dashboard .nc32-publications{animation:nc30-enter .25s ease-out both}
+ @media(max-width:760px){#dashboard .nc32-board{grid-template-columns:1fr;overflow:visible}#dashboard .nc32-client-toolbar,#dashboard .nc32-attention,#dashboard .nc32-publications,#dashboard .nc32-home .nc30-client-hero{padding:12px}#dashboard .nc32-home .nc30-client-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}body.nc32-client-mode .v51-mobile-nav{display:flex;justify-content:space-around}#dashboard .nc32-alert{font-size:13px}}
+ @media(prefers-reduced-motion:reduce){#dashboard .nc32-home,#dashboard .nc32-publications{animation:none!important}}
+}
