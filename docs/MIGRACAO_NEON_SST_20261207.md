@@ -95,3 +95,9 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 
 - Rota proposta PUT/GET /api/v1/companies/:uuid/media/:kind/:recordId/:assetId?epoch=...; JWT individual verificado via dependência, binário com Content-Type e x-content-sha256, limite durante leitura de stream, sem redirecionamento no cliente. `private-media-route.mjs` e `neon_media_http_v1.dart` conectam os contratos; não publicados.
 - Ainda exige montagem da API integral, autorização SQL real, storage privado e configuração do servidor. A conexão Neon disponível retornou projeto denominado ponto auditar; nenhuma alteração realizada no banco. Não reutilizar banco do ponto sem confirmar ambiente/schema. Testes HTTP usam Request/Response e storage em memória; cliente Dart é analisado no workflow da fila, sem rede real.
+
+
+## Armazenamento de mídia PostgreSQL em homologação
+
+- Runs 47959092652 e 47959042161 SUCCESS (fila Windows/Linux e contrato HTTP). Projeto Neon `tst`, branch `sst-api-homologacao`, confirmado por schema `auditar_sst`, device_records e funções de sessão. Não alterar production nem projeto ponto auditar.
+- Migração 017 aplicada somente na homologação: tabela de bytes privada com RLS, sem privilégios diretos ao papel API, funções com autorização individual e vistoria existente não excluída, SHA-256 e quota de 30 MiB por empresa. Piloto para fotos/assinaturas/PDFs de vistorias sincronizadas, não storage definitivo. A API completa ainda deve montar serviço por requisição e conectar transação JWT; nenhum dado antigo importado.
