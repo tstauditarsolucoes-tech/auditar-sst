@@ -1,0 +1,121 @@
+/* Auditar SST — visual V15. Layered over the recovered original; no business logic. */
+@media screen {
+ body:has(#dashboard:not(.hidden)){--sst-navy:#102f4f;--sst-green:#18785f;--sst-bg:#f3f6fa;--sst-border:#dce4ed;--sst-text:#243c53;--sst-muted:#52677a;--sst-top:64px;--sst-side:232px;background:var(--sst-bg);color:var(--sst-text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
+ body:has(#dashboard:not(.hidden)) .site-head{height:var(--sst-top);min-height:var(--sst-top);padding:8px 20px;gap:16px;background:var(--sst-navy)!important;border-bottom:2px solid #38a76b!important;box-shadow:none!important}
+ body:has(#dashboard:not(.hidden)) .site-brand{min-width:0;flex:0 1 276px;gap:10px}
+ body:has(#dashboard:not(.hidden)) .site-brand .auditar-icon{width:40px;height:40px}
+ body:has(#dashboard:not(.hidden)) .site-brand strong{font-size:17px;letter-spacing:.02em}
+ body:has(#dashboard:not(.hidden)) .site-brand small{font-size:9px;letter-spacing:0}
+ body:has(#dashboard:not(.hidden)) .site-company{min-width:120px;flex:1}
+ body:has(#dashboard:not(.hidden)) .site-company small{font-size:10px}
+ body:has(#dashboard:not(.hidden)) .site-company strong{font-size:13px!important;white-space:normal}
+ body:has(#dashboard:not(.hidden)) .site-update{padding:7px 11px;font-size:11px}
+ body:has(#dashboard:not(.hidden)) .site-user{font-size:12px}
+ body:has(#dashboard:not(.hidden)) .portal-nav{top:var(--sst-top);width:var(--sst-side);padding:14px 10px;gap:12px;background:var(--sst-navy)!important;scrollbar-width:thin;scrollbar-color:#49617b transparent}
+ .portal-nav nav{gap:3px}
+ .portal-nav nav button{padding:10px 12px;min-height:40px;font-size:13px;font-weight:600;gap:10px;line-height:1.3}
+ .portal-nav nav button.nav-active,.portal-nav nav button.v57-active{background:#214967!important;box-shadow:inset 3px 0 #4ac58b!important}
+ .portal-nav nav button:hover{transform:none;background:#234965!important}
+ .portal-nav nav button::after{font-size:14px!important;opacity:.65!important}
+ .portal-nav nav .v57-admin-side{gap:10px}
+ .portal-nav .nav-brand{margin:auto 4px 0;min-height:0;padding:12px 6px;border:0;border-top:1px solid #ffffff24;border-radius:0}
+ .portal-nav .nav-brand .auditar-icon{width:33px;height:33px}
+ .portal-nav .nav-brand strong{font-size:11px}
+ .portal-nav .nav-brand span{font-size:10px;line-height:1.4}
+ body:has(#dashboard:not(.hidden)) main.wrap{margin-left:var(--sst-side);max-width:none;padding:22px clamp(16px,2.1vw,32px) 40px;background:var(--sst-bg)}
+ #dashboard:not(.hidden){display:flex;flex-direction:column;min-width:0;gap:12px}
+ #dashboard>.welcome-strip{margin:0;padding:0;align-items:flex-start;gap:12px}
+ #dashboard .welcome-strip h1{font-size:26px;line-height:1.2;font-weight:750;letter-spacing:-.025em}
+ #dashboard .welcome-strip .muted{font-size:13px;color:var(--sst-muted)}
+ #dashboard #status{font-size:12px;line-height:1.4;color:var(--sst-muted);margin:0}
+ #dashboard #status:empty{display:none}
+ #dashboard #status.error{color:#a12c36}
+ #dashboard .welcome-tools{gap:8px;align-items:flex-end}
+ #dashboard .context-picker-label{font-size:12px;color:var(--sst-muted)}
+ #dashboard .context-picker-label select{min-width:200px;max-width:350px;font-size:13px!important}
+ #dashboard button:not(.hidden){font-size:12px;line-height:1.4}
+ #dashboard button.secondary{border-radius:8px}
+ #dashboard :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:13px;min-height:36px;border-radius:8px}
+ #dashboard :is(button,input,select,textarea,summary):focus-visible,.portal-nav button:focus-visible{outline:3px solid #48a7dd;outline-offset:2px}
+ #dashboard .muted,#dashboard .compact-note{color:var(--sst-muted)}
+ #dashboard .v53-adminbar{margin:0;padding:10px 12px;gap:10px;border-radius:10px;box-shadow:none}
+ #dashboard .v53-adminbar-copy strong{font-size:13px}
+ #dashboard .v53-adminbar-copy small{font-size:11px;color:var(--sst-muted)}
+ #dashboard .v53-admin-tabs{gap:5px}
+ #dashboard .v53-admin-tabs button{font-size:12px;min-height:34px}
+ /* Desktop administrative navigation is already present in the left sidebar.
+    Keep the horizontal tabs in company context and on mobile. */
+ @media(min-width:901px){body.v57-admin-central #dashboard .v53-adminbar{display:none}}
+ #dashboard #companies,#dashboard #groupWorkspace{min-width:0}
+ #dashboard #auditarTreatmentsShell{order:10;margin:0}
+ #dashboard #auditarTreatmentsToggle{padding:9px 14px;font-size:12px}
+ #dashboard .v53-central{gap:14px}
+ #dashboard .v53-hero{padding:18px 20px;border-radius:12px;background:#194967;box-shadow:none;gap:14px}
+ #dashboard .v53-hero h2{font-size:19px}
+ #dashboard .v53-hero p{font-size:12px;line-height:1.5}
+ #dashboard .v53-hero-actions{gap:7px}
+ #dashboard .v53-hero-actions button{min-height:35px}
+ #dashboard .v53-admin-kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+ #dashboard .v53-kpi{padding:16px;border-radius:11px;box-shadow:0 2px 6px #203d5510}
+ #dashboard .v53-kpi b{font-size:28px;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+ #dashboard .v53-kpi span{font-size:12px;line-height:1.4}
+ #dashboard .v53-kpi small{font-size:11px;color:var(--sst-muted)}
+ #dashboard :is(.v53-section,.v54-module,.v56-chart-card,.v56-attention,.executive-box,.v5-module,.panel,.v55-photo-card){border-color:var(--sst-border);border-radius:12px;box-shadow:0 2px 8px #203d5509}
+ #dashboard .v53-section,#dashboard .v54-module,#dashboard .executive-box{padding:16px}
+ #dashboard .v53-section-head h3,#dashboard .v54-module h3,#dashboard .v56-chart-title h3,#dashboard .box-title{font-size:15px;line-height:1.3}
+ #dashboard .v53-section-head p,#dashboard .v54-module-head small,#dashboard .v56-chart-title small{font-size:12px;color:var(--sst-muted)}
+ #dashboard .v53-company-grid{gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+ #dashboard .v53-company{padding:15px;background:white;border-radius:10px}
+ #dashboard .v53-company h4{font-size:15px}
+ #dashboard .v53-company .meta,#dashboard .v53-status{font-size:11px}
+ #dashboard .v53-company-kpis{gap:8px}
+ #dashboard .v53-mini{padding:10px;background:#f2f6fa}
+ #dashboard .v53-mini b{font-size:20px}
+ #dashboard .v53-mini span{font-size:11px;line-height:1.35;color:var(--sst-muted)}
+ #dashboard .v53-company-actions button{font-size:12px;min-height:34px}
+ #dashboard .v53-empty,#dashboard .v56-empty-chart{padding:24px 16px;background:#f8fafc;color:var(--sst-muted);font-size:13px;border-color:#d4dee8}
+ #dashboard .v53-empty b{font-size:15px}
+ #dashboard .v53-empty p{font-size:12px;color:var(--sst-muted)}
+ #dashboard .v51-controlbar{margin:8px 0 12px;padding:10px;gap:9px;border-radius:10px;box-shadow:none}
+ #dashboard .v51-period{font-size:12px!important;min-height:34px!important;padding:7px 10px!important}
+ #dashboard .v51-search{min-width:180px;max-width:420px}
+ #dashboard .v51-search input{font-size:12px!important;min-height:36px!important}
+ #dashboard .v51-current-period{font-size:11px}
+ #dashboard .v51-custom input{font-size:12px!important}
+ #dashboard .v5-toolbar{margin:4px 0 8px}
+ #dashboard .exec-metrics{gap:12px;grid-template-columns:repeat(auto-fit,minmax(175px,1fr))}
+ #dashboard .exec-metrics .exec-card{min-height:100px;padding:12px}
+ #dashboard .exec-card .metric-value{font-size:27px;font-variant-numeric:tabular-nums}
+ #dashboard .exec-card .metric-label{font-size:13px}
+ #dashboard .exec-card .metric-hint{font-size:11px}
+ #dashboard .v54-stat b{font-size:22px}
+ #dashboard .v54-stat span,#dashboard .v56-legend-row,#dashboard .v56-bar-row span,#dashboard .v56-attention-row strong,#dashboard .v56-attention-row small{font-size:12px;line-height:1.4}
+ #dashboard .v56-donut-center span,#dashboard .v56-home-head p,#dashboard .v56-home-badge{font-size:11px}
+ #dashboard .v57-list-item{padding:13px;gap:12px}
+ #dashboard .v57-list-item strong{font-size:14px}
+ #dashboard .v57-list-item small,#dashboard .v57-list-item p{font-size:12px;color:var(--sst-muted)}
+ #dashboard .portal-table{font-size:12px}
+ #dashboard .portal-table :is(td,th){padding:9px 8px}
+ #dashboard .kanban .k-card b{font-size:12px}
+ #dashboard .kanban .k-card small,#dashboard .kanban-title{font-size:11px}
+ #dashboard .auditar-timeline .auditar-event{font-size:13px}
+ @media(min-width:901px) and (max-width:1150px){body:has(#dashboard:not(.hidden)){--sst-side:205px}.portal-nav nav button{font-size:12px;gap:8px}}
+ @media(max-width:900px){
+ body:has(#dashboard:not(.hidden)) .site-head{height:auto;min-height:60px;gap:8px;padding:8px 12px}
+ body:has(#dashboard:not(.hidden)) .site-brand{flex:1;min-width:0}
+ body:has(#dashboard:not(.hidden)) .site-brand strong{font-size:15px;white-space:normal}
+ body:has(#dashboard:not(.hidden)) .site-company,body:has(#dashboard:not(.hidden)) .site-update{display:none}
+ body:has(#dashboard:not(.hidden)) .portal-nav{position:relative;display:block;top:auto;bottom:auto;width:100%;padding:8px;overflow-x:auto}
+ .portal-nav nav{display:flex;gap:5px;white-space:nowrap}
+ .portal-nav nav button{min-width:max-content;width:auto;min-height:40px;padding:8px 12px;font-size:12px}
+ .portal-nav nav button::after,.portal-nav .nav-brand{display:none}
+ body:has(#dashboard:not(.hidden)) main.wrap{margin:0;padding:16px 12px 85px}
+ #dashboard .welcome-strip{flex-wrap:wrap}
+ #dashboard .welcome-strip h1{font-size:23px}
+ #dashboard .v51-controlbar{position:static}
+ #dashboard .v53-admin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #dashboard .v53-company-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #dashboard .v51-search{max-width:none}
+ }
+ @media(prefers-reduced-motion:reduce){.portal-nav nav button,#dashboard button{transition:none!important;animation:none!important}}
+}
