@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {createCipaMinutesPdf} from './cipa-minutes-pdf.mjs';
 import {dimensionCipa} from './cipa-dimensioning.mjs';
 // Technical CIPA overview only. Never read voter credentials or individual votes.
@@ -11,13 +12,14 @@ const attendance=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/atten
 const work=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/work-actions(?:\/([^/]+)\/(create|progress|review))?$/;
 const inspections=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/inspection-schedules(?:\/([^/]+)\/(create|cancel|submit))?$/;
 const recommendations=/^\/api\/v1\/companies\/([^/]+)\/cipa\/observations\/([^/]+)\/recommendation(?:\/(submit|review|ack))?$/;
+const correctionPhotos=/^\/api\/v1\/companies\/([^/]+)\/cipa\/observations\/([^/]+)\/corrections\/([^/]+)\/photos(?:\/(before|after))?$/;
 const memberProfiles=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/member-profiles(?:\/([^/]+))?$/;
 const mandates=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates(?:\/([^/]+))?$/;
-async function readMandate(req){
+async function readMandate(req,maxBytes=32000){
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!req.body||
   (req.headers.has('content-encoding')&&req.headers.get('content-encoding')!=='identity'))return null;
  const reader=req.body.getReader(),chunks=[];let n=0;
- try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>32000){await reader.cancel();return null;}chunks.push(Buffer.from(value));}
+ try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>maxBytes){await reader.cancel();return null;}chunks.push(Buffer.from(value));}
  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,n)));
  }catch{return null;}finally{reader.releaseLock();}
 }
@@ -27,7 +29,7 @@ const json=(status,data)=>Response.json(data,{status,headers});
 const fail=(status,error)=>json(status,{ok:false,error});
 export function createCipaStaffRouter({verify,transaction}){
  return async req=>{
-  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),meeting=meetings.exec(url.pathname),presence=attendance.exec(url.pathname),delegation=validator.exec(url.pathname),ata=minutes.exec(url.pathname),action=work.exec(url.pathname),schedule=inspections.exec(url.pathname),recommendation=recommendations.exec(url.pathname),memberProfile=memberProfiles.exec(url.pathname),published=publication.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing??meeting??presence??delegation??ata??action??schedule??recommendation??memberProfile??published;if(!m)return null;
+  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),meeting=meetings.exec(url.pathname),presence=attendance.exec(url.pathname),delegation=validator.exec(url.pathname),ata=minutes.exec(url.pathname),action=work.exec(url.pathname),schedule=inspections.exec(url.pathname),recommendation=recommendations.exec(url.pathname),memberProfile=memberProfiles.exec(url.pathname),published=publication.exec(url.pathname),photos=correctionPhotos.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing??meeting??presence??delegation??ata??action??schedule??recommendation??memberProfile??published??photos;if(!m)return null;
   if(!uuid.test(m[1]))return fail(400,'invalid_company');
   if(mandate?.[2]&&!uuid.test(mandate[2]))return fail(400,'invalid_mandate');
   if(meeting&&(!uuid.test(meeting[2])||(meeting[3]&&!uuid.test(meeting[3]))))return fail(400,'invalid_meeting');
@@ -39,12 +41,30 @@ export function createCipaStaffRouter({verify,transaction}){
   if(recommendation&&!uuid.test(recommendation[2]))return fail(400,'invalid_observation');
   if(memberProfile&&(!uuid.test(memberProfile[2])||(memberProfile[3]&&!uuid.test(memberProfile[3]))))return fail(400,'invalid_member_profile');
   if(published&&!uuid.test(published[2]))return fail(400,'invalid_meeting');
-  if(published?req.method!==(published[3]==='share'?'PUT':['ack','sign'].includes(published[3])?'POST':'GET'):memberProfile?req.method!==(memberProfile[3]?'PUT':'GET'):recommendation?req.method!==(recommendation[3]?'POST':'GET'):schedule?req.method!==(schedule[3]?'PUT':'GET'):action?req.method!==(action[3]?'PUT':'GET'):ata?(ata[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):delegation?(delegation[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]||presence?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
+  if(photos&&(!uuid.test(photos[2])||!uuid.test(photos[3])))return fail(400,'invalid_photo_scope');
+  if(photos?(photos[4]?req.method!=='GET':!['GET','PUT'].includes(req.method)):published?req.method!==(published[3]==='share'?'PUT':['ack','sign'].includes(published[3])?'POST':'GET'):memberProfile?req.method!==(memberProfile[3]?'PUT':'GET'):recommendation?req.method!==(recommendation[3]?'POST':'GET'):schedule?req.method!==(schedule[3]?'PUT':'GET'):action?req.method!==(action[3]?'PUT':'GET'):ata?(ata[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):delegation?(delegation[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]||presence?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
   try{
+   if(photos){
+    const mode=req.method==='PUT'?'save':photos[4]?'get':'list';
+    const data=mode==='save'?await readMandate(req,2800000):mode==='get'?{phase:photos[4]}:null;
+    if(mode==='save'){
+     const valid=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===2&&['image/png','image/jpeg'].includes(x.mime)&&typeof x.base64==='string'&&x.base64.length>=24&&x.base64.length<=1398104&&/^[A-Za-z0-9+/]+={0,2}$/.test(x.base64);
+     if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['before','after','confirmedPrivacyReview'].includes(k))||data.confirmedPrivacyReview!==true||!valid(data.before)||!valid(data.after))return fail(400,'invalid_photo_pair');
+    }
+    const result=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_correction_photos_v1($1::uuid,$2::uuid,$3::uuid,$4,$5::jsonb) AS result',[m[1],photos[2],photos[3],mode,data===null?null:JSON.stringify(data)])).rows[0]?.result);
+    if(result?.ok!==true||result.reportId!==photos[3])return fail(503,'central_unavailable');
+    if(mode==='get'){
+     if(result.phase!==photos[4]||!['image/jpeg','image/png'].includes(result.mime)||typeof result.base64!=='string'||result.base64.length>1398104)return fail(503,'invalid_stored_photo');
+     const bytes=Buffer.from(result.base64,'base64');
+     if(bytes.length<16||bytes.length>1048576||bytes.toString('base64')!==result.base64||createHash('sha256').update(bytes).digest('hex')!==result.sha256)return fail(503,'invalid_stored_photo');
+     return new Response(bytes,{status:200,headers:{...headers,'Content-Type':result.mime,'Content-Length':String(bytes.length),'X-Content-SHA256':result.sha256,'Content-Security-Policy':"default-src 'none'; sandbox"}});
+    }
+    return json(200,result);
+   }
    if(published){
     if(['signature','sign','signatures'].includes(published[3])){
      const mode=published[3]==='sign'?'sign':published[3]==='signatures'?'summary':'read',data=mode==='sign'?await readMandate(req):null;
@@ -161,6 +181,6 @@ export function createCipaStaffRouter({verify,transaction}){
    const r=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_staff_overview_v1($1::uuid) AS result',[m[1]])).rows[0]?.result);
    if(r?.ok!==true||!Array.isArray(r.elections)||!Array.isArray(r.mandateLinks)||r.elections.length>100||r.mandateLinks.length>100)return fail(503,'central_unavailable');
    return json(200,{ok:true,elections:r.elections,mandateLinks:r.mandateLinks,limit:100,source:'existing_neon_records'});
-  }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?(published?'publication_conflict':memberProfile?'profile_conflict':recommendation?'recommendation_conflict':schedule?'schedule_conflict':action?'action_conflict':ata?'minutes_conflict':delegation?'assignment_conflict':presence?'attendance_conflict':meeting?'meeting_conflict':'mandate_conflict'):['22023','22007','22008','22P02'].includes(e?.code)?(published?'invalid_publication':memberProfile?'invalid_member_profile':recommendation?'invalid_recommendation':schedule?'invalid_schedule':action?'invalid_action':ata?'invalid_minutes':delegation?'invalid_assignment':presence?'invalid_attendance':meeting?'invalid_meeting':'invalid_mandate'):'central_unavailable');}
+  }catch(e){return fail(e?.code==='42501'?403:e?.code==='P0002'?404:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':e?.code==='P0002'?'not_found':['23505','23514'].includes(e?.code)?(photos?'photo_conflict':published?'publication_conflict':memberProfile?'profile_conflict':recommendation?'recommendation_conflict':schedule?'schedule_conflict':action?'action_conflict':ata?'minutes_conflict':delegation?'assignment_conflict':presence?'attendance_conflict':meeting?'meeting_conflict':'mandate_conflict'):['22023','22007','22008','22P02'].includes(e?.code)?(photos?'invalid_photo_pair':published?'invalid_publication':memberProfile?'invalid_member_profile':recommendation?'invalid_recommendation':schedule?'invalid_schedule':action?'invalid_action':ata?'invalid_minutes':delegation?'invalid_assignment':presence?'invalid_attendance':meeting?'invalid_meeting':'invalid_mandate'):'central_unavailable');}
  };
 }

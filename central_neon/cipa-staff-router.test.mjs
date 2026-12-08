@@ -208,3 +208,24 @@ test('individual signature requires explicit declaration and separate summary au
  const summary=await h(req(path+'/signatures'));assert.equal((await summary.json()).mode,'summary');
  denied=true;assert.equal((await h(req(path+'/signatures'))).status,403);
 });
+
+test('private correction photo pair requires consent, scoped access and verified bytes',async()=>{
+ const oid='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',rid='cccccccc-cccc-4ccc-cccc-cccccccccccc',path='/api/v1/companies/'+c+'/cipa/observations/'+oid+'/corrections/'+rid+'/photos';
+ const before='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==';
+ const after='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNk+M/AwMDAxMDAwMDAAAAMHgEDBINhkwAAAABJRU5ErkJggg==';
+ const {createHash}=await import('node:crypto');const hash=createHash('sha256').update(Buffer.from(before,'base64')).digest('hex');
+ let denied=false,corrupt=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_correction_photos_v1/);assert.deepEqual(args.slice(0,3),[c,oid,rid]);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:args[3]==='get'?{ok:true,reportId:rid,phase:'before',mime:'image/png',base64:before,sha256:corrupt?'0'.repeat(64):hash}:{ok:true,reportId:rid,saved:2}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ const p={before:{mime:'image/png',base64:before},after:{mime:'image/png',base64:after},confirmedPrivacyReview:true};
+ assert.equal((await h(req(path,'PUT',{...p,confirmedPrivacyReview:false}))).status,400);
+ assert.equal((await h(req(path,'PUT',p))).status,200);
+ assert.equal((await h(req(path))).status,200);
+ const r=await h(req(path+'/before'));assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');assert.match(r.headers.get('cache-control'),/no-store/);assert.equal(Buffer.from(await r.arrayBuffer()).toString('base64'),before);
+ corrupt=true;assert.equal((await h(req(path+'/before'))).status,503);
+ denied=true;assert.equal((await h(req(path+'/before'))).status,403);
+});
