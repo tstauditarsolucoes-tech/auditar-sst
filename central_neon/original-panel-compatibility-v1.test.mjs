@@ -17,7 +17,7 @@ function fixture({allowed=true,role='admin',authOK=true}={}){
  else if(mode==='resolve'){assert.equal(subject,'');if(!sessions.has(h))throw Object.assign(Error('not found'),{code:'42501'});result={ok:true,subject:sessions.get(h)};}
  else{sessions.delete(h);result={ok:true};}
  }else if(sql.includes('panel_session_v1'))result={ok:true,role:'admin',globalAdmin:true};
- else if(sql.includes('legacy_portal_catalog'))result={ok:true,user:{role:'admin'},companies:[]};
+ else if(sql.includes('original_visible_catalog_v1'))result={ok:true,user:{role:'admin'},companies:[]};
  else if(sql==='SET TRANSACTION READ ONLY')return {};
  else throw Error('unexpected SQL');
  return {rows:[{result}]};
