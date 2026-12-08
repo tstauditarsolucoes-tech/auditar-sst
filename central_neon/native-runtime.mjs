@@ -1,3 +1,4 @@
+import {createPdfSuggestions} from './external-report-pdf-extract.mjs';
 import {createExternalReportsRouter} from './external-reports-router.mjs';
 import {createClientLoginRouter} from './client-login-router.mjs';
 // Composition root for the new SST native API. No deployment side effects.
@@ -22,7 +23,7 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
   algorithms:env.SST_AUTH_ALGORITHMS?.split(',').map(x=>x.trim()),origin:env.SST_AUTH_ORIGIN,jose,fetcher});
  const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
  const native=createNativeRouter({...auth,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH});
- const externalReports=createExternalReportsRouter({verify:auth.verify,transaction});
+ const externalReports=createExternalReportsRouter({verify:auth.verify,transaction,extractPdf:env.SST_PDF_TEXT_EXTRACTION==='true'?createPdfSuggestions():null});
  const clientLogin=createClientLoginRouter({...auth,transaction,limitLogin});
  const panels=createPanelRouter({verify:auth.verify,transaction});
  const treatments=createTreatmentRouter({verify:auth.verify,transaction});

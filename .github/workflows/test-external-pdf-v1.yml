@@ -1,0 +1,25 @@
+name: SST - leitura de PDF externo
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'central_neon/external-report*'
+      - 'central_neon/package.json'
+      - '.github/workflows/test-external-pdf-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pdf-text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+        working-directory: central_neon
+      - run: node --test central_neon/external-report-pdf-extract.test.mjs

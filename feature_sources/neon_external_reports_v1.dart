@@ -80,6 +80,25 @@ class _NeonExternalReportsState extends State<NeonExternalReports>{
   final d=await showDatePicker(context:context,initialDate:date??now,firstDate:DateTime(1990),lastDate:now);
   if(mounted&&d!=null)setState((){date=d;confirmed=false;});
  }
+ Future<void> suggest()async{
+  final r=report;if(r==null||r['status']!='draft')return;
+  final allow=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Ler PDF automaticamente?'),content:const Text('A leitura procura campos de texto do relatório. As sugestões substituem as ocorrências ainda não salvas. Nenhuma publicação será feita. Confira cada item com o documento original.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Ler PDF'))]));
+  if(allow!=true||!mounted||!authorized)return;
+  final result=await call('suggest',id:r['id'] as String,data:{'confirmed':true});
+  if(!mounted||!authorized||report?['id']!=r['id']||result['sha256']!=r['sha256'])return;
+  final rows=result['suggestions'] as List;
+  if(rows.isEmpty){setState(()=>message='Nenhum campo reconhecido. Confira se o PDF contém texto selecionável ou preencha manualmente.');return;}
+  final next=<_Finding>[];
+  for(final item in rows){
+   if(item is! Map||item['title'] is! String||item['description'] is! String||item['recommendation'] is! String||item['sourcePage'] is! int||!const [null,'Imediata','Alta','Média','Baixa'].contains(item['classification']))continue;
+   final f=_Finding();f.title.text=item['title'] as String;f.description.text=item['description'] as String;f.recommendation.text=item['recommendation'] as String;f.page.text=item['sourcePage'].toString();f.priority=item['classification'] as String?;next.add(f);
+  }
+  if(next.isEmpty){setState(()=>message='Nenhuma sugestão válida. Continue manualmente.');return;}
+  setState((){
+   for(final f in findings){f.dispose();}findings..clear()..addAll(next);privacy=false;confirmed=false;
+   message='Sugestões encontradas: '+next.length.toString()+'. Confira todas com o PDF. Campos ausentes devem ser preenchidos manualmente.';
+  });
+ }
  String dateText(DateTime d)=>d.toIso8601String().split('T').first;
  Future<void> publish()async{
   final r=report,d=date;
@@ -93,7 +112,7 @@ class _NeonExternalReportsState extends State<NeonExternalReports>{
   await load();
  }
  Widget field(TextEditingController c,String label,int max,{int lines=1,bool numeric=false})=>TextField(controller:c,enabled:!busy,maxLength:max,maxLines:lines,keyboardType:numeric?TextInputType.number:TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_){if(confirmed)setState(()=>confirmed=false);});
- Widget finding(_Finding f,int i)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ Widget finding(_Finding f,int i)=>Card(key:ObjectKey(f),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
   Text('Ocorrência '+(i+1).toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
   field(f.title,'Título',500),field(f.description,'Não conformidade',12000,lines:3),field(f.recommendation,'Recomendação',12000,lines:3),field(f.page,'Página do relatório',4,numeric:true),
   DropdownButtonFormField<String>(value:f.priority,decoration:const InputDecoration(labelText:'Classificação revisada'),items:const ['Imediata','Alta','Média','Baixa'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:busy?null:(x)=>setState((){f.priority=x;confirmed=false;})),
@@ -116,6 +135,8 @@ class _NeonExternalReportsState extends State<NeonExternalReports>{
    if(report!['status']=='published')const Text('Publicado. Revisão protegida contra alteração.')
    else...[
     const Text('Confira o PDF em um leitor de confiança. A revisão não enviada será descartada ao sair ou selecionar outro relatório.'),
+    OutlinedButton.icon(onPressed:busy||pendingFile!=null?null:()=>run(suggest),icon:const Icon(Icons.auto_awesome),label:const Text('Sugerir ocorrências do PDF')),
+    const Text('Leitura de texto em homologação, sem IA ou OCR. Revise todos os achados.'),
     field(title,'Título do relatório',500),field(site,'Obra / setor',500),
     OutlinedButton(onPressed:busy?null:chooseDate,child:Text(date==null?'Selecionar data da vistoria':dateText(date!))),
     for(var i=0;i<findings.length;i++)finding(findings[i],i),

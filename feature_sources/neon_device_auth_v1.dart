@@ -65,12 +65,12 @@ class NeonDeviceAuth {
     if(p['requiresCompanyAssignment']!=companies.isEmpty) _denied('invalid_profile');
     return DeviceProfile(p['account'] as String,p['name'] as String,p['role'] as String,companies);
   }
-  Future<Map<String,dynamic>> _request(String method,String path,String? bearer,String? body)async{
+  Future<Map<String,dynamic>> _request(String method,String path,String? bearer,String? body,{bool external=false})async{
     CentralResponse res;
     try{res=await _send(method,origin.replace(path:path),bearer,body).timeout(const Duration(seconds:30));}
     catch(_){_denied('connection_unavailable');}
     if(res.status!=200)_denied(switch(res.status){
-      400||401=>'authentication_required',403=>'forbidden',503=>'central_not_ready',_=>'request_failed'
+      400=>external?'invalid_request':'authentication_required',401=>'authentication_required',403=>'forbidden',503=>'central_not_ready',_=>'request_failed'
     });
     try{
       final data=jsonDecode(res.body);
@@ -109,19 +109,21 @@ class NeonDeviceAuth {
   Future<Map<String,dynamic>> externalReport(String companyId,String mode,{String? reportId,Map<String,dynamic>? data})async{
     final t=_token,p=_profile,g=_generation;
     if(t==null||p==null||!const ['admin','tecnico'].contains(p.role)||!p.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role)))_denied('forbidden');
-    if(!const ['list','read','upload','publish'].contains(mode)||
+    if(!const ['list','read','upload','publish','suggest'].contains(mode)||
       (mode=='list'?reportId!=null:reportId==null||!_companyUuid.hasMatch(reportId))||
-      (const ['upload','publish'].contains(mode)?data==null:data!=null))_denied('invalid_request');
+      (const ['upload','publish','suggest'].contains(mode)?data==null:data!=null))_denied('invalid_request');
     _claims(t);
-    final path='/api/v1/companies/'+companyId+'/external-reports'+(reportId==null?'':'/'+reportId)+(mode=='publish'?'/publish':'');
+    final path='/api/v1/companies/'+companyId+'/external-reports'+(reportId==null?'':'/'+reportId)+(mode=='publish'?'/publish':mode=='suggest'?'/suggest':'');
     final body=data==null?null:jsonEncode(data);
     if(body!=null&&utf8.encode(body).length>(mode=='upload'?2800000:410000))_denied('invalid_request');
     try{
-      final r=await _request(mode=='upload'?'PUT':mode=='publish'?'POST':'GET',path,t,body);
+      final r=await _request(mode=='upload'?'PUT':const ['publish','suggest'].contains(mode)?'POST':'GET',path,t,body,external:true);
       if(g!=_generation||_profile?.account!=p.account||!(_profile?.companies.any((c)=>c.id==companyId)??false))_denied('session_closed');
       if(mode=='list'){
         final rows=r['items'];
         if(rows is! List||rows.length>200||rows.any((x)=>x is! Map||x['id'] is! String||!_companyUuid.hasMatch(x['id'] as String)||x['filename'] is! String||!const ['draft','published'].contains(x['status'])))_denied('invalid_response');
+      }else if(mode=='suggest'){
+        if(r['id']!=reportId||r['requiresReview']!=true||r['suggestions'] is! List||(r['suggestions'] as List).length>100||r['sha256'] is! String)_denied('invalid_response');
       }else if(r['id']!=reportId||!const ['draft','published'].contains(r['status'])||r['sha256'] is! String||!RegExp(r'^[0-9a-f]{64}$').hasMatch(r['sha256'] as String)||r['filename'] is! String||r['filePrivate']!=true||(mode=='publish'&&r['status']!='published')){_denied('invalid_response');}
       return r;
     }on CentralSyncException catch(e){

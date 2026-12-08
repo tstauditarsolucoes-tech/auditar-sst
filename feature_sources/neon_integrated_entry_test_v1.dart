@@ -10,6 +10,6 @@ void main(){
  testWidgets('valid pilot configuration opens isolated login',(tester)async{
   await tester.pumpWidget(neonPilotApp(origin:'https://qa.example',epoch:'sst-homologacao-20261207'));
   expect(find.text('Entrar'),findsOneWidget);
-  expect(find.text('Teste de acesso à Central. Nenhum dado local será enviado.'),findsOneWidget);
+  expect(find.text('Acesso técnico de homologação. Nenhum dado local é enviado automaticamente.'),findsOneWidget);
  });
 }
