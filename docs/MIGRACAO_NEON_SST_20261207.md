@@ -172,3 +172,8 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 ## Preferências de notificações e periodicidade
 
 - Run 47972429941 SUCCESS (PDF). notifications-router.mjs: GET/POST /api/v1/companies/:uuid/notifications/preferences e POST /api/v1/companies/:uuid/reports/settings. Reutiliza treatment_email_preferences e periodic_settings; usuário altera exclusivamente suas preferências, empresa autorizada no SQL, validação de e-mail no banco, opções por perfil, administração global para configuração de periodicidade. Sem editar destinatários arbitrários, sem alertas médicos, sem envio real ou cron. deliveryConfigured=false; dia mensal 29-31 ainda requer regra de execução para meses curtos. Preferências podem alimentar a fila existente após ativação real, não prometem entrega. Testes simulados adicionados; credenciais e publicação pendentes, nenhuma mudança SQL ou produção.
+
+
+## Acompanhamento de múltiplas obras
+
+- Run 47972624111 SUCCESS. Migração 021 aplicada somente em sst-api-homologacao: tabela worksite_followup_multi_v1 com chave empresa/obra, RLS, sem acesso direto da API; função worksite_multi_v1 valida staff_access e obra sincronizada ativa. Listagem por cursor estável de ID; acompanhamento independente com versão otimista; sem mover o registro legado por empresa. Teste SQL real com duas obras, paginação, conflito, empresa diferente e revogação de acesso, fixtures revertidas. Rotas GET /api/v1/companies/:uuid/worksites e GET/POST /api/v1/companies/:uuid/worksites/:id/followup; testes simulados adicionados. Obras precisam existir em device_records; identificadores até 120 caracteres ASCII. Não migra histórico, não publica nem integra UI. Credenciais continuam pendentes.

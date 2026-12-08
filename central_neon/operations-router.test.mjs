@@ -37,3 +37,18 @@ test('worksite version conflict preserves current record, validates progress and
  assert.equal((await f.handle(f.req(site,'GET',undefined,'bad.bad.bad'))).status,401);
  f.deny();assert.equal((await f.handle(f.req(site))).status,403);
 });
+
+test('multi worksite routes pass isolated company and worksite identifiers',async()=>{
+ const f=fixture(),base='/api/v1/companies/'+c+'/worksites';
+ const p={baseVersion:0,record:{phase:'Estrutura',status:'Em andamento',progress:45,log:[]}};
+ assert.equal((await f.handle(f.req(base+'?after=qa-a&limit=10'))).status,200);
+ assert.ok(f.calls.at(-1).sql.includes('worksite_multi_v1'));
+ assert.deepEqual(JSON.parse(f.calls.at(-1).args[1]),{mode:'list',after:'qa-a',limit:10});
+ assert.equal((await f.handle(f.req(base+'/qa-a/followup','POST',p))).status,200);
+ assert.deepEqual(JSON.parse(f.calls.at(-1).args[1]),{mode:'save',baseVersion:0,record:p.record,worksiteId:'qa-a'});
+ assert.equal((await f.handle(f.req(base+'/qa-b/followup'))).status,200);
+ assert.deepEqual(JSON.parse(f.calls.at(-1).args[1]),{mode:'read',worksiteId:'qa-b'});
+ assert.equal((await f.handle(f.req(base+'?limit=101'))).status,400);
+ assert.equal((await f.handle(f.req(base,'POST',p))).status,405);
+ f.conflict();assert.equal((await f.handle(f.req(base+'/qa-a/followup','POST',p))).status,409);
+});

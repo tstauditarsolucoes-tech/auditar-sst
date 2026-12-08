@@ -1,6 +1,7 @@
 // Operational agenda and worksite follow-up. Reuses existing SQL authorization.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const date=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+const multi=/^\/api\/v1\/companies\/([^/]+)\/worksites(?:\/([^/]+)\/followup)?$/;
 const site=/^\/api\/v1\/companies\/([^/]+)\/worksite-followup$/;
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const json=(status,data)=>Response.json(data,{status,headers});
@@ -26,8 +27,10 @@ const validDate=v=>typeof v==='string'&&date.test(v)&&Number.isFinite(Date.parse
 export function createOperationsRouter({verify,transaction}){
  if(typeof verify!=='function'||typeof transaction!=='function')throw new TypeError('operations configuration required');
  return async req=>{
-  const u=new URL(req.url),m=site.exec(u.pathname),agenda=u.pathname==='/api/v1/operations/agenda';
-  if(!m&&!agenda)return null;
+  const u=new URL(req.url),m=site.exec(u.pathname),w=multi.exec(u.pathname),agenda=u.pathname==='/api/v1/operations/agenda';
+  if(!m&&!w&&!agenda)return null;
+  if(w&&(!isUuid(w[1])||(w[2]&&!/^[A-Za-z0-9_-]{1,120}$/.test(w[2]))))return fail(400,'invalid_scope');
+  if(w&&!w[2]&&req.method!=='GET')return fail(405,'method_not_allowed');
   if(!['GET','POST'].includes(req.method))return fail(405,'method_not_allowed');
   if(m&&!isUuid(m[1]))return fail(400,'invalid_company');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
@@ -62,7 +65,7 @@ export function createOperationsRouter({verify,transaction}){
      }else return fail(400,'invalid_operation');
      args=[JSON.stringify(p)];
     }else{
-     sql='SELECT auditar_sst.worksite_followup_operate($1::uuid,$2::jsonb) AS result';
+     sql=w?'SELECT auditar_sst.worksite_multi_v1($1::uuid,$2::jsonb) AS result':'SELECT auditar_sst.worksite_followup_operate($1::uuid,$2::jsonb) AS result';
      if(req.method==='GET')p={mode:'read'};
      else{
       const r=input.record;
@@ -73,7 +76,15 @@ export function createOperationsRouter({verify,transaction}){
        Buffer.byteLength(JSON.stringify(r))>80000)return fail(400,'invalid_worksite');
       p={mode:'save',baseVersion:input.baseVersion,record:r};
      }
-     args=[m[1],JSON.stringify(p)];
+     if(w){
+      if(w[2])p={...p,worksiteId:w[2]};
+      else{
+       const after=u.searchParams.getAll('after'),limit=u.searchParams.getAll('limit');
+       if(after.length>1||limit.length>1||! /^[A-Za-z0-9_-]{0,120}$/.test(after[0]??'')||! /^\d{1,3}$/.test(limit[0]??'50')||Number(limit[0]??50)<1||Number(limit[0]??50)>100)return fail(400,'invalid_pagination');
+       p={mode:'list',after:after[0]??'',limit:Number(limit[0]??50)};
+      }
+     }
+     args=[(w??m)[1],JSON.stringify(p)];
     }
     const result=(await q(sql,args)).rows[0]?.result;
     if(result?.ok===false&&result.code==='WORKSITE_CONFLICT')return json(409,{ok:false,error:'worksite_conflict',data:result});
