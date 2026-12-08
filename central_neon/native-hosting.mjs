@@ -7,10 +7,10 @@ const allowedHosts=new Set(['ep-divine-butterfly-bea0o7k0.c-9.us-east-2.aws.neon
 export function postgresOptions(value){
  const u=new URL(value);
  if(!['postgres:','postgresql:'].includes(u.protocol)||!allowedHosts.has(u.hostname)||
-  decodeURIComponent(u.username)!=='auditar_sst_api'||u.pathname!=='/neondb'||
+  decodeURIComponent(u.username)!=='auditar_sst_native_login'||u.pathname!=='/neondb'||
   !u.password||(u.port&&u.port!=='5432')||u.hash)throw Error('invalid homologation database');
  // Do not pass URL options to pg: enforce certificate verification ourselves.
- return {host:u.hostname,port:5432,user:'auditar_sst_api',password:decodeURIComponent(u.password),
+ return {host:u.hostname,port:5432,user:'auditar_sst_native_login',password:decodeURIComponent(u.password),
   database:'neondb',ssl:{rejectUnauthorized:true},max:3,connectionTimeoutMillis:8000,
   idleTimeoutMillis:10000,allowExitOnIdle:true};
 }

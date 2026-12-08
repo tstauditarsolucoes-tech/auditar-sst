@@ -127,3 +127,9 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 
 - Run 47960685094 SUCCESS (Neon Auth simulado). `central_neon` agora contém package.json, vercel.json, api/native.mjs, api/health.mjs e página mínima de homologação; Node 22, pg/jose com versões fixadas. O primeiro build é bloqueado por releaseEnabled=false independente de variáveis herdadas; ambiente production também bloqueado. Conexão futura exige host da branch sst-api-homologacao, papel auditar_sst_api, banco neondb e TLS validado. Sem credenciais no GitHub.
 - O pacote é somente API nativa de homologação, não substitui painel original e não contém todas as rotas da v0.16.0. Preview isolado sem ativação, sem uso de banco real. Testes de montagem e rotas ainda precisam ser conferidos. Vercel: https://vercel.com/docs/functions/runtimes/node-js e https://vercel.com/docs/headers/request-headers.
+
+
+## Papel de conexão de homologação
+
+- Preview dpl_4meWGpoR8D4yHkLctqMcYLs7yLSZ READY, produção original permanece READY. CI 47961031210 SUCCESS. Inventário Vercel sem variáveis de preview; auditar_sst_api existente é NOLOGIN, não deve ser convertido em login. Migração 019 aplicada apenas em sst-api-homologacao: auditar_sst_native_login NOLOGIN NOINHERIT, sem privilégios administrativos, membro com SET TRUE e INHERIT FALSE do papel API. Conexão futura usa esse papel e SET LOCAL ROLE auditar_sst_api em cada transação, antes de auditar.subject. Sem credenciais ou acesso real ainda.
+- Administrador precisa provisionar LOGIN com senha forte para o papel novo somente na branch de homologação e salvar URI diretamente como segredo SST_DATABASE_URL no preview protegido, além das variáveis native.env.example. Não enviar senhas pelo chat, não usar owner nem alterar papéis existentes. A prévia continua desativada no código até homologar configuração e login real. Nenhum acesso a produção.

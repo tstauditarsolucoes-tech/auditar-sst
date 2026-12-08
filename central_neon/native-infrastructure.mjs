@@ -10,6 +10,7 @@ export function createSstDatabase(pool){
   let broken=false;
   try{
    await client.query('BEGIN');
+   await client.query('SET LOCAL ROLE auditar_sst_api');
    await client.query("SELECT set_config('auditar.subject',$1,true)",[subject]);
    await client.query("SET LOCAL statement_timeout = '15s'");
    const result=await callback((sql,args=[])=>client.query(sql,args));

@@ -6,8 +6,8 @@ test('transaction sets local subject, commits, rolls back and releases',async()=
  const client={query:async(sql,args)=>{calls.push([sql,args]);return {rows:[{ok:true}]};},release:broken=>calls.push(['release',broken])};
  const {transaction}=createSstDatabase({connect:async()=>client});
  await transaction('qa',q=>q('SELECT 1'));
- assert.deepEqual(calls.map(x=>x[0]),['BEGIN',"SELECT set_config('auditar.subject',$1,true)","SET LOCAL statement_timeout = '15s'",'SELECT 1','COMMIT','release']);
- assert.deepEqual(calls[1][1],['qa']);
+ assert.deepEqual(calls.map(x=>x[0]),['BEGIN','SET LOCAL ROLE auditar_sst_api',"SELECT set_config('auditar.subject',$1,true)","SET LOCAL statement_timeout = '15s'",'SELECT 1','COMMIT','release']);
+ assert.deepEqual(calls[2][1],['qa']);
  calls.length=0;
  await assert.rejects(transaction('other',async()=>{throw Error('QA');}));
  assert.deepEqual(calls.slice(-2),[['ROLLBACK',undefined],['release',false]]);

@@ -14,9 +14,9 @@ test('production blocked even if release flag and enabled env',async()=>{
 });
 test('strict database role, branch host and TLS configuration',()=>{
  const host='ep-divine-butterfly-bea0o7k0.c-9.us-east-2.aws.neon.tech';
- const value='postgresql://auditar_sst_api:qa-only@'+host+'/neondb?sslmode=disable';
+ const value='postgresql://auditar_sst_native_login:qa-only@'+host+'/neondb?sslmode=disable';
  const p=postgresOptions(value);assert.equal(p.host,host);assert.equal(p.ssl.rejectUnauthorized,true);
- assert.throws(()=>postgresOptions(value.replace('auditar_sst_api','neondb_owner')));
+ assert.throws(()=>postgresOptions(value.replace('auditar_sst_native_login','neondb_owner')));
  assert.throws(()=>postgresOptions(value.replace(host,'production.example')));
  assert.throws(()=>postgresOptions(value.replace('/neondb','/other')));
 });
