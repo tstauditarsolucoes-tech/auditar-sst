@@ -11,6 +11,7 @@ const mock=(options={})=>{
  const transaction=async(subject,fn)=>fn(async(sql,p)=>{
   assert.equal(subject,args.subject);assert.equal(p[0],company);assert.equal(p[1],reportId);
   if(options.deny)throw Error('forbidden');
+  if(sql.includes('reserve_external_report_object_v1')){assert.equal(p[2],sha256);assert.equal(p[3],bytes.length);if(options.quota)throw Error('quota');return {rows:[{result:{...m,reserved:true}}]};}
   if(p[2]==='record_verified'){records++;assert.equal(p[3],sha256);assert.equal(p[4],bytes.length);}
   return {rows:[{result:p[2]==='file'?{ok:true,id:reportId,sha256,base64:bytes.toString('base64')}:{...m,...options.manifest,verified:p[2]==='record_verified'}}]};
  });
@@ -21,3 +22,5 @@ test('disabled and missing confirmation do not touch data',async()=>{const x=moc
 test('authorized exact PDF copy is verified before registering',async()=>{for(const exists of [false,true]){const x=mock({exists});const r=await createExternalReportObjectBridge({...x,enabled:true})(args);assert.equal(r.shadowVerified,true);assert.deepEqual(x.counts(),[1,1]);}});
 test('deny unauthorized or foreign object key without writing',async()=>{for(const options of [{deny:true},{manifest:{objectKey:'companies/other/report.pdf'}}]){const x=mock(options);await assert.rejects(createExternalReportObjectBridge({...x,enabled:true})(args));assert.deepEqual(x.counts(),[0,0]);}});
 test('mismatched content is never registered',async()=>{const x=mock({bad:true});await assert.rejects(createExternalReportObjectBridge({...x,enabled:true})(args));assert.deepEqual(x.counts(),[1,0]);});
+
+test('quota failure never writes object',async()=>{const x=mock({quota:true});await assert.rejects(createExternalReportObjectBridge({...x,enabled:true})(args));assert.deepEqual(x.counts(),[0,0]);});
