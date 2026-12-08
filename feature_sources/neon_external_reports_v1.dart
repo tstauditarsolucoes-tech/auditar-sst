@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'neon_device_auth_v1.dart';
+import 'neon_external_photos_v1.dart';
 
 class NeonExternalReports extends StatefulWidget{
  const NeonExternalReports({super.key,required this.auth,required this.company});
@@ -132,7 +133,14 @@ class _NeonExternalReportsState extends State<NeonExternalReports>{
   for(final item in items.whereType<Map>())ListTile(title:Text(item['filename'].toString()),subtitle:Text(item['status']=='published'?'Publicado':'Rascunho privado'),onTap:busy||pendingFile!=null?null:()=>run(()=>open(item['id'] as String))),
   if(report!=null)...[
    const Divider(),Text(report!['filename'].toString(),style:Theme.of(context).textTheme.titleMedium),
-   if(report!['status']=='published')const Text('Publicado. Revisão protegida contra alteração.')
+   if(report!['status']=='published')...[
+    const Text('Publicado. Revisão protegida contra alteração.'),
+    OutlinedButton.icon(onPressed:busy||pendingFile!=null?null:()async{
+     final id=report!['id'] as String;
+     await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NeonExternalPhotos(auth:widget.auth,company:widget.company,reportId:id)));
+     if(mounted&&!authorized)Navigator.of(context).pop();
+    },icon:const Icon(Icons.photo_library),label:const Text('Fotografias das ocorrências')),
+   ]
    else...[
     const Text('Confira o PDF em um leitor de confiança. A revisão não enviada será descartada ao sair ou selecionar outro relatório.'),
     OutlinedButton.icon(onPressed:busy||pendingFile!=null?null:()=>run(suggest),icon:const Icon(Icons.auto_awesome),label:const Text('Sugerir ocorrências do PDF')),

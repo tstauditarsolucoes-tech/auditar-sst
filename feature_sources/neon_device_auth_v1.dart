@@ -131,6 +131,32 @@ class NeonDeviceAuth {
       rethrow;
     }
   }
+  Future<Map<String,dynamic>> externalPhotos(String companyId,String mode,{required String recordId,String? assetId,Map<String,dynamic>? data})async{
+    final t=_token,p=_profile,g=_generation;
+    bool allowed(DeviceProfile? profile)=>profile!=null&&const ['admin','tecnico'].contains(profile.role)&&profile.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role));
+    if(t==null||p==null||!allowed(p))_denied('forbidden');
+    if(!_companyUuid.hasMatch(recordId)||!const ['findings','list','upload','share','unshare'].contains(mode)||
+      (const ['findings','list'].contains(mode)?assetId!=null:assetId==null||!_companyUuid.hasMatch(assetId))||
+      (const ['upload','share'].contains(mode)?data==null:data!=null))_denied('invalid_request');
+    _claims(t);
+    final path='/api/v1/companies/'+companyId+(mode=='findings'?'/external-reports/'+recordId+'/findings':'/findings/'+recordId+'/external-photos'+(assetId==null?'':'/'+assetId)+(const ['share','unshare'].contains(mode)?'/share':''));
+    final body=data==null?null:jsonEncode(data);
+    if(body!=null&&utf8.encode(body).length>(mode=='upload'?700000:1024))_denied('invalid_request');
+    try{
+      final r=await _request(mode=='upload'?'PUT':mode=='share'?'POST':mode=='unshare'?'DELETE':'GET',path,t,body,external:true);
+      if(g!=_generation||_profile?.account!=p.account||!allowed(_profile))_denied('session_closed');
+      if(r[mode=='findings'?'reportId':'findingId']!=recordId)_denied('invalid_response');
+      if(mode=='findings'||mode=='list'){
+        final rows=r['items'];
+        if(rows is! List||rows.length>(mode=='findings'?100:5)||rows.any((x)=>x is! Map||x[mode=='findings'?'id':'assetId'] is! String||!_companyUuid.hasMatch(x[mode=='findings'?'id':'assetId'] as String)))_denied('invalid_response');
+        if(mode=='list'&&r['canManage']!=true)_denied('forbidden');
+      }else if(r['assetId']!=assetId||r['shared'] is! bool||r['sha256'] is! String||!RegExp(r'^[0-9a-f]{64}$').hasMatch(r['sha256'] as String)||(mode=='share'&&r['shared']!=true)||(mode=='unshare'&&r['shared']!=false))_denied('invalid_response');
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
   NeonSyncTransport transportFor(String companyId,{CentralSender? sender}){
     final p=_profile,generation=_generation;
     if(p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');
