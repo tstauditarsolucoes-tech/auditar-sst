@@ -76,6 +76,58 @@ class _NeonCompanyFollowupState extends State<NeonCompanyFollowup>{
   }catch(_){if(mounted)setState(()=>error='Não foi possível carregar o histórico de tratativas.');}
   finally{if(mounted){if(!allowed){Navigator.of(context).pop();}else{setState(()=>busy=false);}}}
  }
+ Future<void> actionPlan(Map row)async{
+  if(busy||!allowed)return;
+  setState((){busy=true;error='';});
+  var changed=false;
+  try{
+   final fid=row['id'] as String;
+   final p=await widget.auth.findingAction(widget.company.id,fid);
+   if(!mounted||!allowed)return;
+   final edit=p['canEdit']==true;
+   final responsible=TextEditingController(text:p['responsible']?.toString()??'');
+   final action=TextEditingController(text:p['action']?.toString()??p['recommendation']?.toString()??'');
+   final reason=TextEditingController();
+   final existing=DateTime.tryParse(p['dueAt']?.toString()??'');
+   DateTime? deadline;
+   if(existing!=null){
+    final local=existing.toUtc().subtract(const Duration(hours:3));
+    deadline=DateTime(local.year,local.month,local.day);
+   }
+   final form=GlobalKey<FormState>();
+   try{
+    final save=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+     title:const Text('Plano de ação'),
+     content:SizedBox(width:520,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(row['title'].toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
+      Text(edit?'Defina a ação corretiva, responsável e prazo.':'Consulta somente leitura: ocorrência não está aberta para edição.'),
+      TextFormField(controller:responsible,readOnly:!edit,maxLength:120,decoration:const InputDecoration(labelText:'Responsável pela adequação'),validator:(v)=>v==null||v.trim().isEmpty?'Informe o responsável.':null),
+      TextFormField(controller:action,readOnly:!edit,maxLength:2000,maxLines:4,decoration:const InputDecoration(labelText:'Ação corretiva'),validator:(v)=>v==null||v.trim().isEmpty?'Informe a ação.':null),
+      OutlinedButton.icon(onPressed:!edit?null:()async{
+       final picked=await showDatePicker(context:ctx,initialDate:deadline??DateTime.now(),firstDate:DateTime(1990),lastDate:DateTime(2100,12,31));
+       if(picked!=null&&ctx.mounted)update(()=>deadline=picked);
+      },icon:const Icon(Icons.calendar_today),label:Text(deadline==null?'Definir prazo':'Prazo: '+day(deadline!))),
+      if(edit)TextFormField(controller:reason,maxLength:500,maxLines:2,decoration:const InputDecoration(labelText:'Motivo da alteração'),validator:(v)=>v==null||v.trim().length<5?'Informe o motivo (mínimo 5 caracteres).':null),
+      const Divider(),
+      const Text('Histórico de alterações',style:TextStyle(fontWeight:FontWeight.bold)),
+      if((p['history'] as List).isEmpty)const Text('Nenhuma alteração registrada.'),
+      for(final h in (p['history'] as List).whereType<Map>())Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+       Text(h['at'].toString()),Text('Responsável: '+h['responsible'].toString()),Text('Ação: '+h['action'].toString()),Text('Prazo: '+h['dueDate'].toString()),Text('Motivo: '+h['reason'].toString()),const Divider(),
+      ])),
+     ])))),
+     actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Fechar')),
+      if(edit)FilledButton(onPressed:(){if(form.currentState?.validate()==true&&deadline!=null)Navigator.pop(ctx,true);else if(deadline==null)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Defina o prazo.')));},child:const Text('Revisar e salvar')),
+     ])));
+    if(!mounted||!allowed||save!=true||deadline==null)return;
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirmar plano de ação?'),content:Text('Responsável: '+responsible.text.trim()+'\nPrazo: '+day(deadline!)+'\nAção: '+action.text.trim()),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar'))]));
+    if(!mounted||!allowed||confirm!=true)return;
+    await widget.auth.saveFindingAction(widget.company.id,fid,operationId:const Uuid().v4(),baseRevision:p['revision'] as int,responsible:responsible.text,action:action.text,dueDate:day(deadline!),reason:reason.text,confirmed:true);
+    changed=true;
+    if(mounted&&allowed)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Plano de ação atualizado.')));
+   }finally{responsible.dispose();action.dispose();reason.dispose();}
+  }catch(e){if(mounted)setState(()=>error='Não foi possível confirmar o plano. Consulte a ocorrência novamente antes de repetir.');}
+  finally{if(mounted){if(!allowed){Navigator.of(context).pop();}else{setState(()=>busy=false);if(changed)await load(offset:0);}}}
+ }
  Future<void> corrections(Map row)async{
   if(busy||!allowed)return;
   setState((){busy=true;error='';});
@@ -153,6 +205,7 @@ class _NeonCompanyFollowupState extends State<NeonCompanyFollowup>{
    Text(row['description']?.toString()??''),const SizedBox(height:8),
    Text(row['recommendation']?.toString()??'Sem recomendação registrada.'),
   ]),
+  TextButton.icon(onPressed:busy?null:()=>actionPlan(row),icon:const Icon(Icons.assignment_outlined),label:const Text('Plano de ação')),
   TextButton.icon(onPressed:busy?null:()=>timeline(row),icon:const Icon(Icons.history),label:const Text('Ver tratativas')),
   TextButton.icon(onPressed:busy?null:()=>corrections(row),icon:const Icon(Icons.fact_check_outlined),label:const Text('Evidências e validação')),
  ])));
