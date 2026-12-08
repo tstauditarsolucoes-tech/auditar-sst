@@ -50,6 +50,7 @@ jobs:
           environment:
             sdk: '>=3.7.0 <4.0.0'
           dependencies:
+            crypto: 3.0.6
             sqflite_common: 2.5.5
             sqflite_common_ffi: 2.3.6
           EOF
