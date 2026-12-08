@@ -10,7 +10,7 @@ import {loadEmbeddedOriginalUi} from './original-ui-candidate-v1.mjs';
 import {createOriginalPanelCompatibility} from './original-panel-compatibility-v1.mjs';
 import {originalUiSource} from './generated-original-ui-assets.mjs';
 const panelEnabled=process.env.SST_ORIGINAL_PANEL_QA==='true'&&process.env.NEON_BRANCH_ID==='br-noisy-mode-bess53yc'&&process.env.SST_ENVIRONMENT==='homologacao';
-const originalUi=panelEnabled?loadEmbeddedOriginalUi({source:originalUiSource,compatibilityReady:true,environment:'homologacao'}):null;
+const originalUi=panelEnabled?loadEmbeddedOriginalUi({source:originalUiSource,compatibilityReady:true,environment:'homologacao',professional:process.env.SST_PROFESSIONAL_UI==='true'}):null;
 const originalPanel=createOriginalPanelCompatibility({env:process.env,Pool:pg.Pool,jose});
 const adminLogin=createAdminLoginPilot({env:process.env,Pool:pg.Pool,jose});
 const handler=createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose,makeObjectStorage:makeProbeStorage});
