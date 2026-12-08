@@ -109,3 +109,9 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 
 - Run 47959645715 SUCCESS: contrato HTTP com adaptador PostgreSQL em teste simulado. Vercel projeto auditar-sst possui implantação READY do painel legado, com health/legacy; pacote integral v0.16.0 não localizado no repositório/implantação consultados. Não substituir painel nem promover produção.
 - `central_neon/native-router.mjs`: módulo Fetch API para login, sessão, capabilities, pull/push e mídia, com JWT, epoch, escopo de empresa, limites de corpo e hash bruto de operação. Exige injeção de provedor Auth, transação isolada por subject e limitador compartilhado de login; sem secrets. Retorna null para rotas antigas e publish-inspection, que devem permanecer no servidor completo. CI configurada; não é API completa nem deploy. Necessário recuperar/montar servidor completo e validar preview protegido com credenciais de homologação antes da ativação.
+
+
+## Infraestrutura de sessão e limite de login
+
+- Run 47960132047 SUCCESS: roteador nativo testado com dependências simuladas. Migração 018 exclusivamente na branch Neon sst-api-homologacao: contador por janela fixa de 10 min, limites piloto 10/conta, 30/IP e 300 global. HMAC de identificadores na aplicação, sem e-mails/IPs brutos na tabela; papel API sem SELECT direto. Teste SQL de 10 tentativas e bloqueio da 11ª em subtransação revertida, tabela vazia após teste. Limites fixos podem permitir rajadas na virada de janela e bloqueio temporário de contas; precisam de ajuste/monitoramento e rotina de expiração de buckets antes de produção.
+- native-infrastructure.mjs: transação com subject local, timeout, commit/rollback e liberação de conexão; limitador exige segredo de servidor e provedor de IP confiável. Ainda falta configurar pool de papel restrito, provedor Auth real, IP de plataforma, secrets e integração no servidor Vercel. Nenhuma publicação ou mudança de produção.
