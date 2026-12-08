@@ -1,10 +1,14 @@
 import test from 'node:test';
+import {createHash,webcrypto} from 'node:crypto';
+if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 import assert from 'node:assert/strict';
 import {ClientPanelSession} from './client-panel-session.mjs';
 const a='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',f='cccccccc-cccc-4ccc-cccc-cccccccccccc';
 const perms={naoConformidades:true,indicadores:true,acoesCorretivas:true,tratativas:true,enviarEvidencia:true};
+const jpeg=Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9','hex');
+const photoHash=createHash('sha256').update(jpeg).digest('hex');
 function fixture(){
- let permissions={...perms},blocked=false,hold=null,wrong=false;
+ let permissions={...perms},blocked=false,hold=null,wrong=false,corrupt=false;
  const calls=[];
  const session=new ClientPanelSession(async(path,opts)=>{
   calls.push({path,opts});
@@ -22,6 +26,11 @@ function fixture(){
    if(opts.method==='POST'){const p=JSON.parse(opts.body);return Response.json({ok:true,data:{ok:true,id:'treat_'+p.requestId}});}
    return Response.json({ok:true,data:{ok:true,companyId:a,topicId:f,events:[]}});
   }
+  if(path.includes('/correction-evidence/')||path.includes('/external-photos/')){
+   if(hold)await hold;
+   assert.equal(opts.headers.Accept,'application/octet-stream');
+   return new Response(jpeg,{headers:{'Content-Type':'application/octet-stream','Content-Length':String(jpeg.length),'X-Content-SHA256':corrupt?'0'.repeat(64):photoHash}});
+  }
   if(path.endsWith('/correction-evidence')){
    if(opts.method==='POST')return Response.json({ok:true,companyId:a,findingId:f,correctionId:b,submissionStatus:'submitted'});
    return Response.json({ok:true,companyId:a,findingId:f,items:[{id:b,photos:[{kind:'after'}]}]});
@@ -29,7 +38,7 @@ function fixture(){
   if(path.endsWith('/external-photos'))return Response.json({ok:true,findingId:f,canManage:false,items:[{assetId:b,shared:true}]});
   throw Error('unexpected request');
  });
- return {session,calls,deny:()=>blocked=true,permissions:p=>permissions=p,hold:p=>hold=p,wrong:()=>wrong=true};
+ return {session,calls,deny:()=>blocked=true,permissions:p=>permissions=p,hold:p=>hold=p,wrong:()=>wrong=true,corrupt:()=>corrupt=true};
 }
 test('client follows selected company, filters, read-only actions, shared evidence and treatment',async()=>{
  const x=fixture(),s=x.session;
@@ -68,4 +77,25 @@ test('client submits evidence only with permission and explicit confirmation',as
  await assert.rejects(s.submitCorrection(b,f,input));
  x.permissions({...perms,enviarEvidencia:false});await s.company(a);
  await assert.rejects(s.correctionList(a,f));await assert.rejects(s.submitCorrection(a,f,input));
+});
+
+test('private photographs are verified and returned as JPEG blobs',async()=>{
+ const x=fixture(),s=x.session;await s.login('qa@example.com','qa');await s.company(a);
+ for(const blob of [await s.correctionPhoto(a,f,b,'after'),await s.externalPhoto(a,f,b)]){
+  assert.equal(blob.type,'image/jpeg');assert.deepEqual(Buffer.from(await blob.arrayBuffer()),jpeg);
+ }
+ await assert.rejects(s.correctionPhoto(a,f,b,'other'));
+ await assert.rejects(s.externalPhoto(b,f,b));
+ x.corrupt();await assert.rejects(s.correctionPhoto(a,f,b,'after'),/Integridade/);
+ x.permissions({...perms,enviarEvidencia:false});await s.company(a);
+ await assert.rejects(s.correctionPhoto(a,f,b,'after'),/Acesso/);
+});
+test('photo from previous selection or logged out session is discarded',async()=>{
+ const x=fixture(),s=x.session;await s.login('qa@example.com','qa');await s.company(a);
+ let release; x.hold(new Promise(r=>release=r));
+ const p=s.correctionPhoto(a,f,b,'after');const checked=assert.rejects(p,/Seleção alterada/);
+ await s.company(b);release();await checked;
+ await s.company(a);x.hold(new Promise(r=>release=r));
+ const q=s.externalPhoto(a,f,b);const checked2=assert.rejects(q,/Sessão encerrada/);
+ s.logout();release();await checked2;
 });
