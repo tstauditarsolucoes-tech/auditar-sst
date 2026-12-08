@@ -574,3 +574,16 @@
 
 /* V36 — private draft controls and native Excel export. */
 @media screen{#dashboard .nc36-draft-controls{display:flex;flex-wrap:wrap;gap:8px;padding:10px;background:#f0f6f3;border:1px solid #dce4ec;border-radius:8px}#dashboard .nc36-draft-controls button{font-size:12px;padding:9px 11px;min-height:36px}#dashboard .nc31-editor>small.nc20-meta{display:block;color:#52677a;line-height:1.5}@media(max-width:600px){#dashboard .nc36-draft-controls button{flex:1 1 100%}}}
+
+/* V37 — monthly service statement. */
+@media screen {
+ #dashboard .nc37-monthly{padding:18px;background:white;border:1px solid #dce4ec;border-radius:14px;margin:14px 0;min-width:0}
+ #dashboard .nc37-monthly h3,#dashboard .nc37-history h4{color:#102f4f;margin:0 0 6px}
+ #dashboard .nc37-controls{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:14px 0}
+ #dashboard .nc37-controls label{min-width:175px}
+ #dashboard .nc37-controls input{min-height:42px;width:100%;border:1px solid #cbd9e3;border-radius:8px;padding:8px;color:#17324d;background:white}
+ #dashboard .nc37-history{margin:16px 0;max-height:540px;overflow:auto}
+ #dashboard .nc37-results:not(:empty){animation:nc30-enter .25s ease-out both}
+ @media(max-width:600px){#dashboard .nc37-monthly{padding:12px}#dashboard .nc37-controls>*{flex:1 1 100%}}
+ @media(prefers-reduced-motion:reduce){#dashboard .nc37-results{animation:none!important}}
+}
