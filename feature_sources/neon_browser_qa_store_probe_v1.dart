@@ -52,10 +52,18 @@ Future<void> rondaProbe()async{
  const root='https://qa.example';
  var account='qa-ronda-one',mode='offline',calls=0;
  final expected=<String,Map<String,dynamic>>{};
+ final stored=<String,Uint8List>{};
+ var reads=0;
  final transport=NeonBrowserTransport(documentUri:Uri.parse(root),client:()=>MockClient((r)async{
    if(r.method=='POST'||r.url.path=='/api/v1/device/session'){
      final token='qa.'+base64Url.encode(utf8.encode(jsonEncode({'sub':account,'exp':DateTime.now().millisecondsSinceEpoch~/1000+3600}))).replaceAll('=','')+'.qa';
      return http.Response(jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':token,'profile':{'ok':true,'account':account,'name':'QA','role':'tecnico','requiresCompanyAssignment':false,'companies':[{'id':company,'name':'QA','role':'technician'}]}}),200,headers:{'content-type':'application/json'});
+   }
+   if(r.method=='GET'){
+     reads++;
+     final asset=r.url.pathSegments.last,bytes=stored[asset],meta=expected[asset];
+     if(bytes==null||meta==null)return http.Response('',404);
+     return http.Response.bytes(bytes,200,headers:{'content-type':meta['mime'] as String,'content-length':bytes.length.toString(),'x-content-sha256':mode=='bad_read'?'wrong':meta['sha256'] as String});
    }
    calls++;
    if(mode=='offline')throw StateError('synthetic offline');
@@ -66,6 +74,7 @@ Future<void> rondaProbe()async{
    final receipt={...meta!,'companyId':company,'recordId':'ronda-$record','kind':'photo'};
    receipt.remove('slot');
    if(mode=='bad_ack')receipt['sha256']='wrong';
+   else stored[asset]=Uint8List.fromList(r.bodyBytes);
    return http.Response(jsonEncode({'ok':true,'asset':receipt}),201,headers:{'content-type':'application/json'});
  }));
  Future<NeonDeviceAuth> login()async{
@@ -92,6 +101,10 @@ Future<void> rondaProbe()async{
    await q.close();a.logout();
    account='qa-ronda-one';a=await login();q=await openMedia(a);
    check(await q.pendingCount()==2,'two photos survive re-open');
+   final local=await q.evidence(recordId:record,manifest:manifest);
+   check(local.length==2&&local[1]!.last==217&&local[2]!.last==2&&reads==0,'local evidence restored without network');
+   local[1]![0]=0;
+   check((await q.evidence(recordId:record,manifest:manifest))[1]![0]==255,'read copy immutable');
    mode='bad_ack';await fails(()async{await q.sendOnce();},'invalid_media_ack');
    check(await q.pendingCount()==2,'bad receipt preserves both');
    mode='ok';check(await q.sendOnce(),'first confirmed');
@@ -99,5 +112,8 @@ Future<void> rondaProbe()async{
    check(await q.sendOnce(),'second confirmed');
    check(await q.pendingCount()==0,'both confirmed');
    check(calls==4,'bounded attempts');
+   final remote=await q.evidence(recordId:record,manifest:manifest);
+   check(remote.length==2&&remote[1]!.last==217&&remote[2]!.last==2&&reads==2,'confirmed evidence restored privately');
+   mode='bad_read';await fails(()async{await q.evidence(recordId:record,manifest:manifest);},'media_integrity_error');
  }finally{await q.close();a.logout();}
 }

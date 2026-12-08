@@ -9,14 +9,17 @@ import 'neon_device_auth_v1.dart';
 import 'neon_browser_transport_v1.dart';
 import 'neon_media_queue_v1.dart';
 import 'neon_original_ronda_photos_v1.dart';
+import 'neon_original_ronda_codec_v1.dart';
 import 'neon_sync_transport_v1.dart';
 
 class NeonBrowserQaRonda {
   final Database _db;
   final NeonMediaQueue _queue;
+  final NeonBrowserTransport _browser;
+  final NeonSyncTransport _session;
   final String companyId;
   bool _closed=false;
-  NeonBrowserQaRonda._(this._db,this._queue,this.companyId);
+  NeonBrowserQaRonda._(this._db,this._queue,this.companyId,this._browser,this._session);
   static Future<NeonBrowserQaRonda> open({
     required NeonDeviceAuth auth, required NeonBrowserTransport browser,
     required String companyId,required String deviceId,required bool syntheticOnly,
@@ -42,7 +45,7 @@ class NeonBrowserQaRonda {
             recordId:item.recordId.substring(6),assetId:item.assetId,epoch:auth.epoch,
             mime:item.mime,checksum:item.checksum,bytes:item.bytes);
         });
-      return NeonBrowserQaRonda._(db,queue,companyId);
+      return NeonBrowserQaRonda._(db,queue,companyId,browser,browser.forCompany(auth,companyId));
     }catch(_){await db.close();rethrow;}
   }
   void _check(){if(_closed)throw const CentralSyncException('session_closed');}
@@ -52,6 +55,30 @@ class NeonBrowserQaRonda {
     await photos.enqueue(_queue);
     _check();
     return photos.manifest;
+  }
+  /// Read only the selected record's validated manifest. Local pending bytes
+  /// are preferred; confirmed assets are recovered from the private API.
+  /// Missing or corrupt evidence fails instead of silently omitting a photo.
+  Future<Map<int,Uint8List>> evidence({required String recordId,required List<Map<String,dynamic>> manifest})async{
+    _check();
+    if(!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(recordId)){
+      throw const CentralSyncException('invalid_scope');
+    }
+    final validated=jsonDecode(NeonOriginalRondaCodec.outbound(jsonEncode({'roundType':'RONDA_EXPRESSA','photoAssets':manifest}))) as Map<String,dynamic>;
+    final rows=validated['photoAssets'] as List;
+    final result=<int,Uint8List>{};
+    for(final row in rows){
+      _check();
+      final token=await _session.token();
+      if(token==null)throw const CentralSyncException('authentication_required');
+      final asset=row['assetId'] as String,mime=row['mime'] as String,checksum=row['sha256'] as String,size=row['size'] as int;
+      final local=await _queue.pendingEvidence(recordId:'ronda-'+recordId,assetId:asset,mime:mime,checksum:checksum,size:size);
+      final bytes=local??await _browser.rondaPhoto(token,companyId:companyId,recordId:recordId,assetId:asset,epoch:_session.expectedEpoch,mime:mime,checksum:checksum,size:size);
+      _check();
+      if(await _session.token()!=token)throw const CentralSyncException('session_closed');
+      result[row['slot'] as int]=Uint8List.fromList(bytes);
+    }
+    return Map.unmodifiable(result);
   }
   Future<int> pendingCount(){_check();return _queue.pendingCount();}
   // Explicit QA action only. Server must have accepted the corresponding

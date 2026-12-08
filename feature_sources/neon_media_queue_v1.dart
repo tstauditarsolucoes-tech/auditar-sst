@@ -124,6 +124,24 @@ class NeonMediaQueue {
    });
   });
  }
+ /// Retrieve a single explicitly selected pending evidence copy. Never scan
+ /// other records or release the queued bytes before server confirmation.
+ Future<Uint8List?> pendingEvidence({required String recordId,required String assetId,
+  required String mime,required String checksum,required int size})=>_run(()async{
+  await _token();
+  if(!_id.hasMatch(recordId)||!_uuid.hasMatch(assetId)||size<4||size>maxMediaBytes||
+     !RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum))_fail('invalid_scope');
+  final rows=await _db.query('neon_media_queue_v1',where:'asset_id=?',whereArgs:[assetId],limit:1);
+  await _token();
+  if(rows.isEmpty)return null;
+  final row=rows.single;
+  if(row['record_id']!=recordId||row['kind']!='photo'||row['mime']!=mime||
+     row['checksum']!=checksum||row['size']!=size)_fail('media_integrity_error');
+  if(row['state']=='confirmed')return null;
+  final bytes=row['data'];
+  if(bytes is! Uint8List||bytes.length!=size||sha256.convert(bytes).toString()!=checksum)_fail('media_integrity_error');
+  return Uint8List.fromList(bytes);
+ });
  Future<int> pendingCount()=>_run(()async{
   await _token();
   return (await _db.rawQuery("SELECT COUNT(*) AS total FROM neon_media_queue_v1 WHERE state='pending'")).single['total'] as int;
