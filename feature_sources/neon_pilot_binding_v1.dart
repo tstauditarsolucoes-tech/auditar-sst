@@ -44,6 +44,7 @@ class NeonPilotBinding {
     final transport = auth.transportFor(companyId,sender:sender);
     final outbox = NeonOutbox(db,account:profile.account,companyId:companyId,
       epoch:auth.epoch,deviceId:deviceId,platform:platform,newOperationId:newOperationId);
+    final adapter = NeonCoreSqliteAdapter(companyId);
     // No business writes or network calls are made while binding.
     await db.transaction((tx) async {
       final names = (await tx.rawQuery(
@@ -52,6 +53,7 @@ class NeonPilotBinding {
       if (!names.containsAll(_business) || names.difference({..._business,..._aux}).isNotEmpty) {
         _fail('pilot_schema_required');
       }
+      await adapter.validateSchema(tx);
       if (names.contains('neon_binding_v1')) {
         final rows = await tx.query('neon_binding_v1');
         if (rows.length != 1 || rows.single['scope'] != outbox.scope ||
@@ -68,12 +70,11 @@ class NeonPilotBinding {
       }
     });
     if (!identical(auth.profile,profile)) _fail('session_changed');
-    final adapter = NeonCoreSqliteAdapter(companyId);
     final sync = NeonOperationalSync(outbox:outbox,transport:transport,
       writeLocal:adapter.write,writeRemote:adapter.write);
     await sync.initialize();
     final result = NeonPilotBinding._(auth,sync,profile,companyId);
-    try { result._check(); } catch (_) { await sync.close(); rethrow; }
+    try { await result._verifySession(); } catch (_) { await sync.close(); rethrow; }
     return result;
     } catch (_) { _attached.remove(db); rethrow; }
   }

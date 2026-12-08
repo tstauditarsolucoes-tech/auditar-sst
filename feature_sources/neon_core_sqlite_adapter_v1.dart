@@ -28,6 +28,15 @@ class NeonCoreSqliteAdapter {
  NeonCoreSqliteAdapter(this.companyId) {
   if(!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',caseSensitive:false).hasMatch(companyId)) _fail('invalid_company');
  }
+ /// Verify the reviewed minimum schema before enabling a pilot binding.
+ Future<void> validateSchema(Transaction tx) async {
+  for(final entry in _required.entries){
+   final info=await tx.rawQuery('PRAGMA table_info(${entry.key})');
+   final columns=info.map((r)=>r['name'] as String).toSet();
+   if(!columns.containsAll({'id',...entry.value}))_fail('schema_mismatch');
+   if(!info.any((r)=>r['name']=='id'&&r['pk']==1))_fail('schema_mismatch');
+  }
+ }
  Future<Map<String,Object?>?> _find(Transaction tx,String table,Object? id) async {
   if(id is! String||id.trim().isEmpty||id.length>200)_fail('invalid_parent');
   final rows=await tx.query(table,where:'id=?',whereArgs:[id],limit:1);
