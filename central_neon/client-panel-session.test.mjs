@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ClientPanelSession} from './client-panel-session.mjs';
 const a='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',f='cccccccc-cccc-4ccc-cccc-cccccccccccc';
-const perms={naoConformidades:true,indicadores:true,acoesCorretivas:true,tratativas:true};
+const perms={naoConformidades:true,indicadores:true,acoesCorretivas:true,tratativas:true,enviarEvidencia:true};
 function fixture(){
  let permissions={...perms},blocked=false,hold=null,wrong=false;
  const calls=[];
@@ -21,6 +21,10 @@ function fixture(){
   if(path.endsWith('/events')){
    if(opts.method==='POST'){const p=JSON.parse(opts.body);return Response.json({ok:true,data:{ok:true,id:'treat_'+p.requestId}});}
    return Response.json({ok:true,data:{ok:true,companyId:a,topicId:f,events:[]}});
+  }
+  if(path.endsWith('/correction-evidence')){
+   if(opts.method==='POST')return Response.json({ok:true,companyId:a,findingId:f,correctionId:b,submissionStatus:'submitted'});
+   return Response.json({ok:true,companyId:a,findingId:f,items:[{id:b,photos:[{kind:'after'}]}]});
   }
   if(path.endsWith('/external-photos'))return Response.json({ok:true,findingId:f,canManage:false,items:[{assetId:b,shared:true}]});
   throw Error('unexpected request');
@@ -51,4 +55,17 @@ test('stale company selection cannot display previous company response',async()=
  let release;const p=new Promise(r=>release=r);x.hold(p);
  const pending=s.followup(a);await s.company(b);release();
  await assert.rejects(pending,/Seleção alterada/);
+});
+
+test('client submits evidence only with permission and explicit confirmation',async()=>{
+ const x=fixture(),s=x.session;await s.login('qa@example.com','qa');await s.company(a);
+ const input={operationId:b,description:'Adequado',after:'A'.repeat(24),confirmed:true,reviewedForPrivacy:true};
+ assert.equal((await s.correctionList(a,f)).length,1);
+ assert.equal((await s.submitCorrection(a,f,input)).submissionStatus,'submitted');
+ assert.equal(JSON.parse(x.calls.at(-1).opts.body).operationId,b);
+ await assert.rejects(s.submitCorrection(a,f,{...input,reviewedForPrivacy:false}));
+ await assert.rejects(s.submitCorrection(a,f,{...input,before:input.after}));
+ await assert.rejects(s.submitCorrection(b,f,input));
+ x.permissions({...perms,enviarEvidencia:false});await s.company(a);
+ await assert.rejects(s.correctionList(a,f));await assert.rejects(s.submitCorrection(a,f,input));
 });
