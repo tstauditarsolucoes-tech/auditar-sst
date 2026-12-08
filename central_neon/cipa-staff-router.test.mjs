@@ -78,3 +78,20 @@ test('manual attendance scope, explicit status and optimistic revision',async()=
  assert.equal((await h(req(path+'/'+member,'PUT',{...data,automaticAttendance:true}))).status,400);
  conflict=true;const r=await h(req(path+'/'+member,'PUT',data));assert.equal(r.status,409);assert.equal((await r.json()).error,'attendance_conflict');
 });
+
+test('designated member assignment and explicit meeting confirmation use scoped DB',async()=>{
+ const meeting='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',member='cccccccc-cccc-4ccc-cccc-cccccccccccc';
+ const path='/api/v1/companies/'+c+'/cipa/meetings/'+meeting+'/attendance-validator';
+ let denied=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_attendance_validator_v1/);assert.equal(args[0],c);assert.equal(args[1],meeting);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{ok:true,mode:args[2]}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path,'PUT',{memberId:member,baseVersion:0}))).status,200);
+ assert.equal((await h(req(path+'/confirm-held','POST',{confirmed:false}))).status,400);
+ const r=await h(req(path+'/confirm-held','POST',{confirmed:true}));assert.equal(r.status,200);assert.equal((await r.json()).mode,'confirm_held');
+ denied=true;assert.equal((await h(req(path+'/confirm-held','POST',{confirmed:true}))).status,403);
+});
