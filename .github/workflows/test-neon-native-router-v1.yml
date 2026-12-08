@@ -1,0 +1,19 @@
+name: SST - roteador nativo central
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'central_neon/*.mjs'
+      - '.github/workflows/test-neon-native-router-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-router:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test central_neon/native-router.test.mjs

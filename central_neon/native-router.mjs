@@ -1,0 +1,97 @@
+// Auditar SST native API integration module. Mount alongside existing routes.
+// No environment secrets here. Requires verified JWT, rate limiter, and
+// transaction(subject, callback) which sets auditar.subject locally per tx.
+import {createHash} from 'node:crypto';
+import {deviceLogin,deviceProfile} from './device-auth.mjs';
+import {syncEpochGate,hasDuplicateChanges} from './sync_epoch.mjs';
+import {createPostgresMediaRoute} from './private-media-postgres.mjs';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const epoch=/^[A-Za-z0-9_-]{16,100}$/;
+const route=/^\/api\/v1\/companies\/([^/]+)\/sync\/(pull|push)$/;
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
+const json=(status,data)=>Response.json(data,{status,headers});
+const error=(status,code)=>json(status,{ok:false,error:code});
+async function readJson(request,max){
+ const len=request.headers.get('content-length');
+ if(len!==null&&(!/^\d+$/.test(len)||Number(len)>max))return null;
+ if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!request.body)return null;
+ if(request.headers.has('content-encoding')&&request.headers.get('content-encoding')!=='identity')return null;
+ const reader=request.body.getReader(),chunks=[];let n=0;
+ try{
+  while(true){
+   const {done,value}=await reader.read();if(done)break;
+   n+=value.byteLength;
+   if(n>max){await reader.cancel();return null;}
+   chunks.push(Buffer.from(value));
+  }
+  if(n===0||(len!==null&&Number(len)!==n))return null;
+  const raw=Buffer.concat(chunks,n);
+  const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
+  return {body,raw};
+ }catch{return null;}finally{reader.releaseLock();}
+}
+function validPush(b,c){
+ if(!b||typeof b!=='object'||Array.isArray(b)||!uuid.test(b.operation_id??'')||
+  typeof b.deviceId!=='string'||!b.deviceId.trim()||b.deviceId.length>200||
+  !['android','windows'].includes(b.platform)||!Array.isArray(b.changes)||
+  b.changes.length<1||b.changes.length>250)return false;
+ const validVersion=v=>Number.isSafeInteger(v)&&v>=0;
+ if(!b.changes.every(x=>x&&typeof x==='object'&&!Array.isArray(x)&&typeof x.table==='string'&&
+  typeof x.id==='string'&&x.id.trim()&&x.id.length<=200&&x.companyId===c&&
+  typeof x.deleted==='boolean'&&validVersion(x.localVersion)&&validVersion(x.baseServerVersion)&&
+  (x.deleted?x.payload==null:(x.payload&&typeof x.payload==='object'&&!Array.isArray(x.payload)))))return false;
+ return !hasDuplicateChanges(b.changes);
+}
+export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch}){
+ if(typeof verify!=='function'||typeof login!=='function'||typeof transaction!=='function'||
+  typeof limitLogin!=='function'||!epoch.test(syncEpoch??''))throw new TypeError('native API configuration required');
+ const media=createPostgresMediaRoute({verify,transaction,syncEpoch});
+ const call=(subject,sql,args)=>transaction(subject,async q=>(await q(sql,args)).rows[0]?.result);
+ return async function handle(request){
+  const u=new URL(request.url),p=u.pathname,m=route.exec(p);
+  if(/^\/api\/v1\/companies\/[^/]+\/media\//.test(p))return media(request);
+  const loginPath=p==='/api/v1/auth/device-login',profilePath=p==='/api/v1/device/session',capPath=p==='/api/v1/sync/capabilities';
+  // Preserve the original portal, legacy and publish-inspection handlers.
+  if(!m&&!loginPath&&!profilePath&&!capPath)return null;
+  if(request.method!==((loginPath||m?.[2]==='push')?'POST':'GET'))return error(405,'method_not_allowed');
+  try{
+   if(loginPath){
+    const input=await readJson(request,8192);
+    if(!input)return error(400,'invalid_credentials');
+    // A shared, durable rate limiter must derive trusted client identity
+    // server-side. Never trust a raw user-supplied forwarded-for value.
+    if(await limitLogin({request,email:typeof input.body?.email==='string'?input.body.email.trim().toLowerCase().slice(0,254):''})!==true)return error(429,'too_many_attempts');
+    const res=await deviceLogin({body:input.body,login,verify,transaction,syncEpoch});
+    return json(res.status,res.data);
+   }
+   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get('authorization')??'')?.[1];
+   if(!token||token.length>8192)return error(401,'authentication_required');
+   let subject;try{subject=await verify(token);}catch{return error(401,'authentication_required');}
+   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return error(401,'authentication_required');
+   const profile=await deviceProfile({subject,transaction,syncEpoch});
+   if(profile.status!==200||profilePath)return json(profile.status,profile.data);
+   const gate=await syncEpochGate({method:request.method,url:u,syncEpoch,subject,transaction});
+   if(gate)return json(gate.status,gate.data);
+   if(!m||!uuid.test(m[1]))return error(400,'invalid_company');
+   const company=m[1];
+   if(!profile.data.profile.companies.some(c=>c.id===company&&['technician','auditar_admin'].includes(c.role)))return error(403,'forbidden');
+   if(m[2]==='pull'){
+    const since=u.searchParams.get('sinceVersion'),limit=u.searchParams.get('limit')??'100';
+    if(u.searchParams.getAll('sinceVersion').length!==1||u.searchParams.getAll('limit').length>1||
+     !/^\d{1,16}$/.test(since??'')||!Number.isSafeInteger(Number(since))||
+     !/^\d{1,3}$/.test(limit)||Number(limit)<1||Number(limit)>500)return error(400,'invalid_cursor');
+    const result=await call(subject,'SELECT auditar_sst.device_sync_pull($1::uuid,$2::bigint,$3::integer) AS result',[company,Number(since),Number(limit)]);
+    return result?.ok===true?json(200,result):error(503,'central_unavailable');
+   }
+   const input=await readJson(request,900000);
+   if(!input||!validPush(input.body,company))return error(400,'invalid_batch');
+   const b=input.body,hash=createHash('sha256').update(input.raw).digest('hex');
+   const result=await call(subject,'SELECT auditar_sst.device_sync_push($1::uuid,$2,$3,$4::uuid,$5,$6::jsonb) AS result',
+    [company,b.deviceId,b.platform,b.operation_id,hash,JSON.stringify(b.changes)]);
+   return result?.ok===true?json(200,result):error(503,'central_unavailable');
+  }catch(e){
+   return error(e?.code==='42501'?403:e?.code==='23505'?409:e?.code==='22023'?400:503,
+    e?.code==='42501'?'forbidden':e?.code==='23505'?'sync_conflict':e?.code==='22023'?'invalid_request':'central_unavailable');
+  }
+ };
+}

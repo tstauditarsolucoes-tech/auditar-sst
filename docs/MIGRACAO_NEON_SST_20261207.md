@@ -103,3 +103,9 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 - Migração 017 aplicada somente na homologação: tabela de bytes privada com RLS, sem privilégios diretos ao papel API, funções com autorização individual e vistoria existente não excluída, SHA-256 e quota de 30 MiB por empresa. Piloto para fotos/assinaturas/PDFs de vistorias sincronizadas, não storage definitivo. A API completa ainda deve montar serviço por requisição e conectar transação JWT; nenhum dado antigo importado.
 
 - Teste SQL real em subtransação revertida: inclusão, retry, leitura, hash inválido, empresa alheia, registro ausente e revogação; tabela final com zero registros. Papel API sem SELECT direto e com EXECUTE na função. Rota `createPostgresMediaRoute` preparada com serviço por requisição; testes Node adicionais configurados, ainda não publicados.
+
+
+## Roteador nativo da Central
+
+- Run 47959645715 SUCCESS: contrato HTTP com adaptador PostgreSQL em teste simulado. Vercel projeto auditar-sst possui implantação READY do painel legado, com health/legacy; pacote integral v0.16.0 não localizado no repositório/implantação consultados. Não substituir painel nem promover produção.
+- `central_neon/native-router.mjs`: módulo Fetch API para login, sessão, capabilities, pull/push e mídia, com JWT, epoch, escopo de empresa, limites de corpo e hash bruto de operação. Exige injeção de provedor Auth, transação isolada por subject e limitador compartilhado de login; sem secrets. Retorna null para rotas antigas e publish-inspection, que devem permanecer no servidor completo. CI configurada; não é API completa nem deploy. Necessário recuperar/montar servidor completo e validar preview protegido com credenciais de homologação antes da ativação.
