@@ -174,3 +174,23 @@ test('hosted sync remains off without independent QA company configuration',asyn
  assert.equal((await h(req(path))).status,200);
  assert.equal(touched,1);assert.equal(closed,1);
 });
+
+test('hosted Ronda photo route requires independent scope, flag, epoch and token before opening DB',async()=>{
+ const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',r='ronda-cccccccc-cccc-4ccc-8ccc-cccccccccccc',a='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',e='sst-qa-test-20261208';
+ const path='/api/v1/companies/'+c+'/media/photo/'+r+'/'+a+'?epoch='+e;
+ let touched=0,closed=0,dbCalls=0;
+ const opts={makeAuth,Pool:class{constructor(){touched++;}async end(){closed++;}},preflight:async()=>({ok:true}),makeDatabase:()=>({transaction:async(subject,fn)=>fn(async(sql,args)=>{
+  dbCalls++;assert.equal(subject,'synthetic-subject');assert.ok(sql.includes('ronda_photo_get_v1'));assert.deepEqual(args,[c,r,a]);
+  throw Object.assign(Error('revoked'),{code:'42501'});
+ })})};
+ const disabled=createNeonFunctionsHandler({...opts,env});
+ assert.equal((await disabled(req(path))).status,503);
+ const h=createNeonFunctionsHandler({...opts,env:{...env,SST_RONDA_PHOTO_QA:'true',SST_SYNC_QA_COMPANY:c,SST_SYNC_EPOCH:e}});
+ assert.equal((await h(req(path.replace(c,a)))).status,503);
+ assert.equal((await h(req(path+'&epoch='+e))).status,400);
+ assert.equal((await h(req(path+'&extra=1'))).status,400);
+ assert.equal((await h(req(path,'invalid'))).status,401);
+ assert.equal(touched,0);
+ assert.equal((await h(req(path))).status,403);
+ assert.deepEqual([touched,closed,dbCalls],[1,1,1]);
+});
