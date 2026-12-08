@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS neon_known_v1(
     if(existing.isNotEmpty) return _restore(existing.single['body'] as String);
     final rows=await tx.query('neon_pending_v1',
       where:'scope=? AND conflict_json IS NULL',whereArgs:[scope],
-      orderBy:'table_name,record_id',limit:18);
+      orderBy:"CASE table_name WHEN 'companies' THEN 0 WHEN 'company_units' THEN 1 WHEN 'worksites' THEN 2 WHEN 'sectors' THEN 3 WHEN 'workers' THEN 4 WHEN 'checklist_templates' THEN 5 WHEN 'checklist_items' THEN 6 WHEN 'inspections' THEN 7 WHEN 'answers' THEN 8 WHEN 'non_conformities' THEN 9 WHEN 'action_plans' THEN 10 ELSE 11 END,table_name,record_id",limit:18);
     if(rows.isEmpty) return null;
     final changes=rows.map((r)=>jsonDecode(r['change_json'] as String) as Map<String,dynamic>).toList();
     final op=newOperationId();

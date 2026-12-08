@@ -105,6 +105,26 @@ Future<void> main()async{
    'serverVersion':++serverVersion,'payload':{'inspection_id':'qa-inspection','question_id':'q1','status':'Conforme'}});
   final third=await reopened.synchronize();
   check(third['cursor']==3&&(await db.query('answers')).single['id']=='remote-answer','remote child applied');
+  // Full form submission: parent, answer, finding, action. A failed child rolls
+  // back the entire business write and its queue, then the same form can retry.
+  Map<String,dynamic> change(String table,String id,Map<String,dynamic> payload)=>{'table':table,'id':id,'companyId':company,'deleted':false,'localVersion':1,'baseServerVersion':0,'payload':payload};
+  final group=[
+    change('inspections','bundle-inspection',{'company_id':company,'area':'QA bundle','checklist_type':'QA','date':'2026-12-07','status':'Rascunho'}),
+    change('answers','bundle-answer',{'inspection_id':'bundle-inspection','question_id':'q1','status':'Não conforme'}),
+    change('non_conformities','bundle-nc',{'inspection_id':'bundle-inspection','answer_id':'bundle-answer','code':'NC-1','description':'QA','created_at':'2026-12-07'}),
+    change('action_plans','bundle-action',{'inspection_id':'bundle-inspection','answer_id':'bundle-answer','nc_id':'bundle-nc','non_conformity':'QA','corrective_action':'Adequar','priority':'Alta','status':'Aberto'})
+  ];
+  final broken=group.map((x)=>Map<String,dynamic>.from(x)).toList();
+  broken[3]['payload']={...broken[3]['payload'] as Map<String,dynamic>,'answer_id':'missing-answer'};
+  await fails(()=>reopened.recordEdits(broken),'missing_parent');
+  check((await db.query('neon_pending_v1')).isEmpty,'failed group queue rollback');
+  check((await db.query('inspections',where:'id=?',whereArgs:['bundle-inspection'])).isEmpty,'failed group business rollback');
+  await reopened.recordEdits(group);
+  check((await db.query('neon_pending_v1')).length==4,'atomic group queued');
+  final bundle=await reopened.synchronize();
+  check(bundle['cursor']==7,'bundle roundtrip');
+  check(remote.skip(3).map((r)=>r['table']).join(',')=='inspections,answers,non_conformities,action_plans','parents precede children');
+  check((await db.query('action_plans')).single['id']=='bundle-action','group persisted');
   auth.logout();
   await auth.login('qa@example.com','password');
   await fails(()async{await reopened.recordEdit({});},'authentication_required');

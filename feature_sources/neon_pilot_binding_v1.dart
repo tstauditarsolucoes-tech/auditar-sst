@@ -99,6 +99,12 @@ class NeonPilotBinding {
     await _sync.recordEdit(change);
   }
 
+  /// Save a complete explicit inspection form in one SQLite transaction.
+  Future<void> recordEdits(List<Map<String,dynamic>> changes) async {
+    await _verifySession();
+    await _sync.recordEdits(changes);
+  }
+
   /// Revalidate membership before each bounded network synchronization.
   /// An authentication failure closes this binding; connection errors may be retried.
   Future<Map<String,int>> synchronize() async {

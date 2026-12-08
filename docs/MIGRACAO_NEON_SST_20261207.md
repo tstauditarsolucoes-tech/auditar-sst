@@ -198,3 +198,8 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 ## Validação da montagem integral Android/Windows
 
 - Novo workflow test-neon-assembled-v1.yml deriva da rotina test-checklist-name-search-v1.yml desta branch (Android base consolidada 3.29.203 e Windows 3.30.129, com patches de busca posteriores). Reaproveita as regressões existentes e aplica o gate Neon somente depois de montar e testar a base. Verifica reaplicação, presença das telas originais e ordem da inicialização, executa flutter analyze e teste widget da entrada integrada. Sem credenciais, sem upload de artefatos, sem publicação e sem compilação de instaladores. Workflow longo, resultados dependem da montagem integral passar. Não comprova paridade física ou sincronização real. Não substitui o login antigo, não importa dados e não libera produção.
+
+
+## Gravação atômica de formulários de vistoria
+
+- Run 47974027519: catálogo SUCCESS, montagens Android/Windows em execução na consulta. Ponte NeonOperationalSync.recordEdits e NeonPilotBinding.recordEdits permite submissão explícita de até 250 registros revisados na mesma transação SQLite, rejeita duplicidade e reverte o formulário e fila inteira em falha de filho. Outbox prioriza pais (empresa, obra, setor, vistoria, resposta, NC, plano), preserva lote já congelado. Ordenação melhora envio, não garante dependências remotas após conflitos; bloqueio/solução de conflitos e mapeamento de outros módulos permanecem pendentes. Teste de vistoria completa com quatro registros e rollback em banco piloto; CI Linux/Windows. Não modifica telas originais nem migra histórico, não ativa produção; integração real depende da montagem e credenciais.

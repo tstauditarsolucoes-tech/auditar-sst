@@ -58,13 +58,25 @@ class NeonOperationalSync {
   /// The reviewed business adapter writes a new/edited record and its outbox
   /// row atomically. No legacy queue or automatic enrollment is used.
   Future<void> recordEdit(Map<String,dynamic> change) {
+    return recordEdits([change]);
+  }
+
+  /// One explicit form submission commits all reviewed records and queue rows.
+  /// Callers provide parents before children. No scan of historical records.
+  Future<void> recordEdits(List<Map<String,dynamic>> changes) {
     _checkOpen();
-    final frozen=jsonDecode(jsonEncode(change)) as Map<String,dynamic>;
+    if(changes.isEmpty||changes.length>250)throw const CentralSyncException('invalid_edit_group');
+    final frozen=(jsonDecode(jsonEncode(changes)) as List).cast<Map<String,dynamic>>();
+    final keys=<String>{};
+    if(frozen.any((r)=>!keys.add(jsonEncode([r['table'],r['id']]))))throw const CentralSyncException('duplicate_edit');
     late final Future<void> edit;
     edit=outbox.db.transaction((tx) async {
       _checkOpen();
-      await outbox.enqueueInTransaction(tx,frozen);
-      await writeLocal(tx,Map.unmodifiable(frozen));
+      for(final row in frozen){
+        _checkOpen();
+        await outbox.enqueueInTransaction(tx,row);
+        await writeLocal(tx,Map.unmodifiable(row));
+      }
       _checkOpen();
     }).whenComplete(()=>_edits.remove(edit));
     _edits.add(edit);
