@@ -14,6 +14,29 @@ class OfflineKnowledgeCloudService {
   static Future<void> _files = Future<void>.value();
   static Future<void>? _active;
   static DateTime? _lastAttempt;
+  // The existing library/cache remains the source for all field screens.
+  // A migrated original login may bind an authenticated read-only transport.
+  // Do not bind from a different account or fall back to the old central.
+  static Future<Map<String,dynamic>> Function(int,int)? _neonRead;
+  static String? _neonLegacyUser;
+  static void bindNeonRead({
+    required String legacyUserId,
+    required Future<Map<String,dynamic>> Function(int cursor,int limit) read,
+  }) {
+    if(legacyUserId.isEmpty||!AuthService.isSignedIn||
+        AuthService.currentUser?.id!=legacyUserId) {
+      throw StateError('Sessão da biblioteca incompatível.');
+    }
+    _neonLegacyUser=legacyUserId;
+    _neonRead=read;
+    _lastAttempt=null;
+  }
+  // Call on logout or account switch; this never erases local models.
+  static void unbindNeonRead() {
+    _neonRead=null;
+    _neonLegacyUser=null;
+    _lastAttempt=null;
+  }
   static String? get _user {
     final id=(AuthService.currentUser?.id ?? '')
       .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'),'_');
@@ -162,38 +185,51 @@ class OfflineKnowledgeCloudService {
     final user=_user;
     if(user==null||!AuthService.isSignedIn||
       AuthService.currentUser?.role.toLowerCase()=='cliente') return;
-    final endpoint=(await AppDatabase.instance.getSetting('management_panel_endpoint')).trim();
-    if(!endpoint.startsWith('https://')) return;
-    await _importOld();
+    final neonRead=_neonRead;
+    final neonUser=_neonLegacyUser;
+    if(neonRead!=null&&AuthService.currentUser?.id!=neonUser) return;
+    final endpoint=neonRead==null
+      ?(await AppDatabase.instance.getSetting('management_panel_endpoint')).trim():'';
+    if(neonRead==null&&!endpoint.startsWith('https://')) return;
+    // Old learned models and queued writes are NOT sent to Neon automatically.
+    if(neonRead==null) await _importOld();
     final outbox=await _file('offline_knowledge_outbox');
     final state=await _read(outbox);
     final pending=<Map<String,dynamic>>[
       for(final r in (state['pending'] is List?state['pending'] as List:const []))
         if(r is Map) Map<String,dynamic>.from(r)];
-    final sent=pending.take(20).toList();
+    final sent=neonRead==null?pending.take(20).toList():<Map<String,dynamic>>[];
     final cacheFile=await _file('offline_knowledge_cache');
     final oldCache=await _read(cacheFile);
     final oldCursor=oldCache['nextCursor'];
     final cursor=oldCursor is int&&oldCursor>0&&oldCursor<=10000?oldCursor:0;
-    final response=await AppsScriptHttp.postJson(Uri.parse(endpoint),
-      {'action':'offline_knowledge_sync_v1','authToken':AuthService.sessionToken,
-       'changes':sent,'cursor':cursor,'limit':80},timeout:const Duration(seconds:25));
-    if(response.statusCode!=200) throw StateError('Central indisponível.');
-    final body=jsonDecode(response.body);
+    final dynamic body;
+    if(neonRead!=null) {
+      body=await neonRead(cursor,80);
+    } else {
+      final response=await AppsScriptHttp.postJson(Uri.parse(endpoint),
+        {'action':'offline_knowledge_sync_v1','authToken':AuthService.sessionToken,
+         'changes':sent,'cursor':cursor,'limit':80},timeout:const Duration(seconds:25));
+      if(response.statusCode!=200) throw StateError('Central indisponível.');
+      body=jsonDecode(response.body);
+    }
     if(body is! Map||body['ok']!=true||body['accepted'] is! List||
       body['items'] is! List) throw StateError('Canal de modelos não instalado na Central.');
-    if(user!=_user||!AuthService.isSignedIn) return;
+    if(user!=_user||!AuthService.isSignedIn||!identical(neonRead,_neonRead)||
+      (neonRead!=null&&AuthService.currentUser?.id!=neonUser)) return;
     final accepted={
       for(final r in body['accepted'] as List) if(r is Map) r['id'].toString()
     };
     await _locked(() async {
+      if(user!=_user||!AuthService.isSignedIn||!identical(neonRead,_neonRead)||
+        (neonRead!=null&&AuthService.currentUser?.id!=neonUser)) return;
       final latest=await _read(outbox);
       final queue=<Map<String,dynamic>>[
         for(final r in (latest['pending'] is List?latest['pending'] as List:const []))
           if(r is Map) Map<String,dynamic>.from(r)];
       queue.removeWhere((m)=>accepted.contains(m['id'])&&sent.any((s)=>
         s['id']==m['id']&&s['risk']==m['risk']&&s['recommendation']==m['recommendation']));
-      if(outbox!=null) await _write(outbox,{...latest,'pending':queue});
+      if(neonRead==null&&outbox!=null) await _write(outbox,{...latest,'pending':queue});
       if(cacheFile==null) return;
       final byId=<String,Map<String,dynamic>>{};
       // Keep newest models first. Never discard the most recent page while
