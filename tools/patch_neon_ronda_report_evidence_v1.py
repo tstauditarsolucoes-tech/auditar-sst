@@ -5,9 +5,11 @@ def adapt_report(renderer):
         if s.count(old)!=1: raise ValueError('Original report marker absent: '+old)
         return s.replace(old,new,1)
     renderer=once(renderer,"import 'report_logo_service.dart';",
-        "import 'report_logo_service.dart';\nimport '../neon_pilot/neon_ronda_report_evidence_v1.dart';")
+        "import 'report_logo_service.dart';\nimport '../neon_pilot/neon_ronda_report_evidence_v1.dart';\nimport '../neon_pilot/neon_original_session_v1.dart';\nimport '../neon_pilot/neon_ronda_report_native_v1.dart' if (dart.library.js_interop) '../neon_pilot/neon_ronda_report_web_v1.dart';")
     renderer=once(renderer,"    String conclusion = '',",
         "    String conclusion = '',\n    RondaReportEvidence? neonEvidence,")
+    renderer=once(renderer,"    final sorted = [...records]..sort((a, b) => a.date.compareTo(b.date));",
+        "    final sorted = [...records]..sort((a, b) => a.date.compareTo(b.date));\n    final evidenceReader = neonEvidence ?? (neonOriginalQa ? originalReportEvidence(company.id, NeonOriginalSession.auth, () => NeonOriginalSession.auth) : null);")
     start="      final photos = <pw.MemoryImage>[];\n"
     end="\n      for (final value in ["
     if renderer.count(start)!=1 or renderer.count(end)!=1:
@@ -16,8 +18,8 @@ def adapt_report(renderer):
     old=renderer[i:j]
     if "const ['photoPath', 'photoPath2']" not in old or '_fileImage(' not in old:
         raise ValueError('Original photo block changed')
-    new="""      if (neonEvidence != null) {
-        final verified = await neonEvidence.read(company.id, record.id, p);
+    new="""      if (evidenceReader != null) {
+        final verified = await evidenceReader.read(company.id, record.id, p);
         for (final bytes in verified) {
           photos.add(pw.MemoryImage(bytes));
         }

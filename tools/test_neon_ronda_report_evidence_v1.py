@@ -4,7 +4,8 @@ root=Path(__file__).resolve().parents[1]
 renderer=(root/'feature_sources/ronda_standard3_pdf_service_v329155.dart').read_text(encoding='utf-8')
 r=adapt_report(renderer)
 assert 'RondaReportEvidence? neonEvidence' in r
-assert 'await neonEvidence.read(company.id, record.id, p)' in r
+assert 'await evidenceReader.read(company.id, record.id, p)' in r
+assert 'neonEvidence ?? (neonOriginalQa ? originalReportEvidence' in r
 assert r[r.index('    final compactReferences ='):]==renderer[renderer.index('    final compactReferences ='):]
 assert "_fileImage(" in r
 print('ORIGINAL_REPORT_RENDERER_LAYOUT_UNCHANGED_OK')

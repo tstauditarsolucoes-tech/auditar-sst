@@ -131,7 +131,7 @@ def apply(root,sources):
     main="import 'neon_pilot/neon_original_session_v1.dart';\n"+main
     renderer=svc/'ronda_standard3_pdf_service.dart'
     report=adapt_report(renderer.read_text(encoding='utf-8'))
-    for name in ('neon_ronda_report_evidence_v1.dart','neon_original_ronda_codec_v1.dart','neon_original_session_v1.dart','neon_original_library_binding_v1.dart','neon_browser_transport_v1.dart','neon_original_auth_native_v1.dart','neon_original_auth_web_v1.dart'):
+    for name in ('neon_ronda_report_evidence_v1.dart','neon_ronda_report_native_v1.dart','neon_ronda_report_web_v1.dart','neon_original_ronda_codec_v1.dart','neon_original_session_v1.dart','neon_original_library_binding_v1.dart','neon_browser_transport_v1.dart','neon_original_auth_native_v1.dart','neon_original_auth_web_v1.dart'):
         shutil.copyfile(sources/name,pilot/name)
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
