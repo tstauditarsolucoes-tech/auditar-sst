@@ -16,10 +16,10 @@ const summaries={
  improvementSummary:['inProgress','planned','realized','suggested','total','withBeforeAfter'],
  agendaSummary:['completed','next7Days','overdue','today']
 };
-const rows=['agenda','companySectors','extinguishers','improvements','missingRequiredTrainings','monthlyTrend','openNonConformities','pendingActions','recentActivities','recentInspections','safetyObservations','sectors','trainingRecords','workforceDetails'];
+const rows=['agenda','companySectors','extinguishers','improvements','missingRequiredTrainings','monthlyTrend','openNonConformities','pendingActions','recentActivities','recentInspections','safetyObservations','sectors','trainingRecords'];
 const count=x=>Number.isSafeInteger(x)&&x>=0;
 const percentage=x=>x===null||(typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=100);
-const privateKeys=/^(?:accessToken|syncKey|authToken|sessionToken|token|password|apiKey|cpf|nextExamDate|medicalStatus|medicalExams|medicalAlerts|medicalRegular|medicalDueSoon|medicalExpired|medicalNoDate|medicalAlertsEnabled)$/i;
+const privateKeys=/^(?:accessToken|syncKey|authToken|sessionToken|token|password|apiKey|cpf|nextExamDate|medicalStatus|medicalExams|medicalAlerts|medicalRegular|medicalDueSoon|medicalExpired|medicalNoDate|medicalAlertsEnabled|workforceDetails|credentials|notifications)$/i;
 function containsPrivate(value,depth=0){
  if(depth>20)return true;
  if(Array.isArray(value))return value.some(x=>containsPrivate(x,depth+1));
@@ -59,7 +59,7 @@ export function inspectManagementPayload(companyId,payload){
  }
  if(!own(payload,'updatedAt'))missing.push('updatedAt');
  else if(typeof payload.updatedAt!=='string'||!Number.isFinite(Date.parse(payload.updatedAt)))invalid.push('updatedAt');
- if(containsPrivate(payload))invalid.push('restricted_fields');
+ if(containsPrivate(payload)||object(payload.company)&&['email','phone','contactEmail','contactPhone'].some(k=>own(payload.company,k)))invalid.push('restricted_fields');
  return {ok:missing.length===0&&invalid.length===0,missing,invalid};
 }
 export function verifyOriginalTemplate(bytes){
@@ -81,4 +81,18 @@ export function renderOriginalManagementQa(bytes,companyId,payload){
  const serialized=serializeManagementData(payload);
  if(Buffer.byteLength(serialized,'utf8')>2*1024*1024)throw Error('management_payload_too_large');
  return html.replace(marker,()=>serialized);
+}
+
+// The old Apps Script saves a full snapshot produced by the app, then applies
+// publicPanelPayload_ and clientPortalSharePayload_. Preserve that boundary.
+// This projection is only for QA of a newly generated, authorized snapshot;
+// it never publishes, authenticates, migrates history or calculates indicators.
+export function projectManagementShareSnapshot(source){
+ if(!object(source))throw Error('invalid_management_snapshot');
+ const data=structuredClone(source);
+ for(const key of ['accessToken','syncKey','authToken','sessionToken','notifications','medicalExams','medicalAlerts','workforceDetails','apiKey','credentials'])delete data[key];
+ if(object(data.workforceSummary))for(const key of ['medicalRegular','medicalDueSoon','medicalExpired','medicalNoDate'])delete data.workforceSummary[key];
+ if(object(data.company))for(const key of ['email','phone','contactEmail','contactPhone','medicalAlertsEnabled'])delete data.company[key];
+ // No implicit coercion, count recomputation, or fallback to empty arrays.
+ return data;
 }
