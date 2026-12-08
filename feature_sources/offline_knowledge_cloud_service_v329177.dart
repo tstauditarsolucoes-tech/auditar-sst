@@ -201,7 +201,10 @@ class OfflineKnowledgeCloudService {
     final sent=neonRead==null?pending.take(20).toList():<Map<String,dynamic>>[];
     final cacheFile=await _file('offline_knowledge_cache');
     final oldCache=await _read(cacheFile);
-    final oldCursor=oldCache['nextCursor'];
+    // Cursors are specific to the data source; never skip Neon records
+    // because the old Apps Script library was on a later page.
+    final cursorKey=neonRead==null?'nextCursor':'neonNextCursor';
+    final oldCursor=oldCache[cursorKey];
     final cursor=oldCursor is int&&oldCursor>0&&oldCursor<=10000?oldCursor:0;
     final dynamic body;
     if(neonRead!=null) {
@@ -246,9 +249,12 @@ class OfflineKnowledgeCloudService {
         (b['updatedAt']??'').toString().compareTo((a['updatedAt']??'').toString()));
       final rawNext=body['nextCursor'];
       final next=rawNext is int&&rawNext>cursor&&rawNext<=10000?rawNext:0;
+      if(user!=_user||!AuthService.isSignedIn||!identical(neonRead,_neonRead)||
+        (neonRead!=null&&AuthService.currentUser?.id!=neonUser)) return;
       await _write(cacheFile,{
+        ...oldCache,
         'items':ordered.take(120).toList(),
-        'nextCursor':next,
+        cursorKey:next,
         'lastSuccess':DateTime.now().toUtc().toIso8601String()
       });
     });
