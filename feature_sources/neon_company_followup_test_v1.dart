@@ -55,4 +55,29 @@ void main(){
   expect((await auth.reviewCorrection(c,f,id,operationId:op,decision:'rejected',reason:'Incompleta',confirmed:true))['findingStatus'],'open');
   stale=true;await expectLater(auth.correctionPhoto(c,f,id,'after'),throwsA(isA<CentralSyncException>()));expect(auth.profile,isNull);
  });
+ test('action plan uses revision and rejects invalid dates, permissions and conflicts',()async{
+  const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',f='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',op='cccccccc-cccc-4ccc-cccc-cccccccccccc',epoch='sst-homologacao-20261207';
+  final claims=base64Url.encode(utf8.encode(jsonEncode({'sub':'qa','exp':DateTime.now().millisecondsSinceEpoch~/1000+3600}))).replaceAll('=','');
+  final token='qa.'+claims+'.qa';var writes=0;var conflict=false;
+  final auth=NeonDeviceAuth(origin:Uri.parse('https://qa.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+   if(uri.path.endsWith('device-login'))return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':token,'profile':{'ok':true,'account':'qa','name':'QA','role':'tecnico','requiresCompanyAssignment':false,'companies':[{'id':c,'name':'QA','role':'technician'}]}}));
+   expect(bearer,token);expect(uri.path,'/api/v1/companies/$c/findings/$f/action');
+   final p=<String,dynamic>{'ok':true,'companyId':c,'findingId':f,'revision':2,'status':'open','canEdit':true,'responsible':null,'action':null,'recommendation':'Instalar proteção','dueAt':null,'history':[]};
+   if(method=='PUT'){
+    writes++;final input=jsonDecode(body!);expect(input['baseRevision'],2);expect(input['operationId'],op);expect(input['confirmed'],true);
+    if(conflict)return const CentralResponse(409,'');
+    p.addAll({'revision':3,'responsible':input['responsible'],'action':input['action']});
+   }
+   return CentralResponse(200,jsonEncode(p));
+  });
+  await auth.login('qa@example.com','qa');
+  expect((await auth.findingAction(c,f))['revision'],2);
+  Future<Map<String,dynamic>> save({String company=c,String date='2026-12-30',bool confirm=true})=>auth.saveFindingAction(company,f,operationId:op,baseRevision:2,responsible:'Equipe QA',action:'Instalar proteção',dueDate:date,reason:'Revisão técnica',confirmed:confirm);
+  await expectLater(save(company:f),throwsA(isA<CentralSyncException>()));
+  await expectLater(save(date:'2026-02-30'),throwsA(isA<CentralSyncException>()));
+  await expectLater(save(confirm:false),throwsA(isA<CentralSyncException>()));
+  expect(writes,0);
+  expect((await save())['revision'],3);
+  conflict=true;await expectLater(save(),throwsA(isA<CentralSyncException>().having((e)=>e.code,'code','operation_conflict')));
+ });
 }
