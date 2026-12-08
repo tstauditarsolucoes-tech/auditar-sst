@@ -82,3 +82,41 @@ def adapt_photo_isolate(source):
         originalBytes, maxDimension:maxDimension, quality:quality, maxBytes:maxBytes));
     }
 '''+marker,1)
+
+def adapt_checklist_ai(source):
+    start='  static Future<AiAssistantReply> analyzeChecklistPhotos({'
+    end='  static Future<AiAssistantReply> analyzeSafetyObservationPhoto({'
+    if source.count(start)!=1 or source.count(end)!=1:
+        raise ValueError('Original checklist AI signature not recognized')
+    a=source.index(start);b=source.index(end,a)
+    method=source[a:b]
+    def one(old,new):
+        nonlocal method
+        if method.count(old)!=1: raise ValueError('Checklist AI marker: '+old)
+        method=method.replace(old,new,1)
+    one('    required List<String> photoPaths,',
+        '    required List<String> photoPaths,\n    List<Uint8List>? neonPhotoBytes,')
+    one('    if (photoPaths.isEmpty) {', '''    final useNeonBytes=neonOriginalQa && neonPhotoBytes!=null;
+    if (neonOriginalQa && !NeonOriginalSession.canAccess(inspection.companyId)) {
+      return const AiAssistantReply(success:false,message:'Vistoria sem empresa autorizada.');
+    }
+    if (useNeonBytes && (neonPhotoBytes!.isEmpty || neonPhotoBytes.length>4 ||
+        neonPhotoBytes.any((b)=>b.length<4||b.length>3145728))) {
+      return const AiAssistantReply(success:false,message:'Selecione de uma a quatro fotos válidas de até 3 MiB.');
+    }
+    if (!useNeonBytes && photoPaths.isEmpty) {''')
+    one('      final available = <File>[];', '''      final memoryPhotos=useNeonBytes
+          ? neonPhotoBytes!.map((b)=>Uint8List.fromList(b)).toList()
+          : <Uint8List>[];
+      final available = <File>[];''')
+    one('      for (final path in photoPaths.take(4)) {','      for (final path in (useNeonBytes ? const <String>[] : photoPaths.take(4))) {')
+    one('      if (available.isEmpty) {','      if (!useNeonBytes && available.isEmpty) {')
+    one('      for (var index = 0; index < available.length; index++) {',
+        '      final count=useNeonBytes ? memoryPhotos.length : available.length;\n      for (var index = 0; index < count; index++) {')
+    one('        final originalBytes = await available[index].readAsBytes();',
+        '        final originalBytes = useNeonBytes ? memoryPhotos[index] : await available[index].readAsBytes();')
+    one('        final single = available.length == 1;','        final single = count == 1;')
+    one("        'companyName': companyName,","        if(neonOriginalQa) 'companyId': inspection.companyId,\n        'companyName': companyName,")
+    # Avoid a second automatic provider charge on a failed request in Neon.
+    one('      if (fast.success) return fast;','      if (fast.success || neonOriginalQa) return fast;')
+    return source[:a]+method+source[b:]

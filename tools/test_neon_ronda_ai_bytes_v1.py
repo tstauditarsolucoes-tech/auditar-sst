@@ -37,3 +37,22 @@ from patch_neon_ronda_ai_bytes_v1 import adapt_photo_isolate
 helper=adapt_photo_isolate(literal('new_helpers'))
 assert 'neonFoundation.kIsWeb' in helper and 'return Isolate.run(' in helper
 print('ORIGINAL_RONDA_AI_BYTES_PATCH_OK (legacy and current async method)')
+
+from patch_neon_ronda_ai_bytes_v1 import adapt_checklist_ai
+checklist=literal('new_check')
+combined=prefix+checklist+modern+suffix
+changed=adapt_checklist_ai(combined)
+assert changed.startswith(prefix) and changed.endswith(modern+suffix)
+assert "if(neonOriginalQa) 'companyId': inspection.companyId," in changed
+assert 'NeonOriginalSession.canAccess(inspection.companyId)' in changed
+assert 'List<Uint8List>? neonPhotoBytes' in changed
+assert 'maxDimension: single ? 720 : (index == 0 ? 640 : 560)' in changed
+assert 'quality: single ? 55 : (index == 0 ? 52 : 48)' in changed
+assert 'photoPaths.take(4)' in changed and 'await available[index].readAsBytes()' in changed
+assert 'if (fast.success || neonOriginalQa) return fast;' in changed
+assert "'rondaDeferred': true" in changed
+try:
+    adapt_checklist_ai(combined.replace('final single = available.length == 1;','unknown'))
+except ValueError: pass
+else: raise AssertionError('Unknown checklist method must fail closed')
+print('ORIGINAL_CHECKLIST_AI_BYTES_AND_COMPANY_SCOPE_OK')
