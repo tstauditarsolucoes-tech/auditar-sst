@@ -153,7 +153,7 @@ ctx.nc29MountManagement({id:'company',name:'QA'},staffShell);
 assert.equal(staffShell.children[0].children[1].children[0].children[0].textContent,'Aguardando dados do aplicativo');
 assert.ok(css.includes('V30 — interactive'));
 const tabs=mgmt.children.find(n=>n.className==='nc30-tabs');
-assert.equal(tabs.children.length,5);
+assert.equal(tabs.children.length,6);
 const groups=mgmt.children.filter(n=>n.className.includes('nc30-group'));
 assert.equal(groups.filter(n=>!n.hidden).length,1);
 tabs.children[1].onclick();
@@ -247,4 +247,14 @@ assert not r.findall(".//s:f",ns)
 assert r.find(".//s:c[@r='G6']/s:is/s:t",ns).text=="<proteção>"
 `],{input:Buffer.from(v36Book)});
 assert.equal(v36Check.status,0,v36Check.stderr?.toString());
+assert.ok(css.includes('V37 — monthly service statement'));
+const v37Monthly=ctx.nc37Monthly(cv);v37Monthly.isConnected=true;
+const v37Controls=v37Monthly.children[1],v37Month=v37Controls.children[0].children[0];
+v37Month.value='2026-12';ctx.call=(method,args,done)=>{assert.equal(method,'clientPortalMonthlyServices');assert.deepEqual(Array.from(args),['session','company','2026-12']);done({ok:true,companyId:'company',period:'2026-12',counts:{inspection:3,external_pdf:1,finding:null},items:[{title:'Vistoria de dezembro',detail:'Inspeção publicada',at:'2026-12-08T10:00:00Z'}]});};
+v37Controls.children[1].onclick();
+assert.equal(v37Controls.children[2].disabled,false);
+assert.equal(v37Monthly.children[3].children[0].children.length,2);
+assert.equal(v37Monthly.children[3].children[0].children[0].children[1].textContent,'3');
+v37Month.value='2026-11';v37Month.onchange();assert.equal(v37Controls.children[2].disabled,true);
+assert.equal(v37Monthly.children[3].children.length,0);
 console.log('BUNDLED_CLIENT_RENDER_OK');
