@@ -6,10 +6,13 @@ import {checkNativeDatabase} from './native-preflight.mjs';
 import {createSstDatabase} from './native-infrastructure.mjs';
 import {createExternalReportObjectBridge} from './external-report-object-bridge-v1.mjs';
 import {createExternalPhotoObjectBridge} from './external-photo-object-bridge-v1.mjs';
+import {createInternalMediaObjectBridge} from './internal-correction-media-object-bridge-v1.mjs';
 const branch='br-noisy-mode-bess53yc';
 const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech';
 const objectRoute=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/external-reports\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/storage-check$/;
 const photoRoute=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/findings\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/external-photos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/storage-check$/;
+const internalRoute=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/inspections\/([A-Za-z0-9_-]{1,120})\/media\/(photo|pdf)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/storage-check$/;
+const correctionRoute=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/findings\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/correction-evidence\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(before|after)\/storage-check$/;
 const storageEndpoint='https://br-noisy-mode-bess53yc.storage.c-9.us-east-2.aws.neon.tech';
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
 const reply=(status,data)=>Response.json(data,{status,headers});
@@ -21,7 +24,7 @@ async function readConfirmation(request){
  return p!==null&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===1&&p.confirmedNewDataSource===true;
  }catch{return false;}finally{reader.releaseLock();}
 }
-export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore,makeAuth=createNeonAuthAdapter,makeObjectStorage=null,makeObjectBridge=createExternalReportObjectBridge,makePhotoBridge=createExternalPhotoObjectBridge,makeDatabase=createSstDatabase}){
+export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore,makeAuth=createNeonAuthAdapter,makeObjectStorage=null,makeObjectBridge=createExternalReportObjectBridge,makePhotoBridge=createExternalPhotoObjectBridge,makeInternalBridge=createInternalMediaObjectBridge,makeDatabase=createSstDatabase}){
  let auth;
  return async request=>{
   const u=new URL(request.url);
@@ -30,9 +33,10 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
   if(['/', '/api/health','/api/v1/health'].includes(u.pathname)&&!u.search&&request.method==='GET')return reply(200,{ok:true,service:'auditar-sst',environment:'homologacao',host:'neon-functions',revision:'native-qa-v1',configured:enabled,apiEnabled:false,storageEnabled:false});
   // The only write pilot is an explicitly enabled shadow-copy verification.
   const objectMatch=objectRoute.exec(u.pathname),photoMatch=photoRoute.exec(u.pathname);
-  const storageMatch=objectMatch??photoMatch;
+  const internalMatch=internalRoute.exec(u.pathname),correctionMatch=correctionRoute.exec(u.pathname);
+  const storageMatch=objectMatch??photoMatch??internalMatch??correctionMatch;
   if((u.pathname!=='/api/v1/device/session'&&!storageMatch)||u.search)return reply(404,{ok:false,error:'pilot_route_not_available'});
-  if(!enabled||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
+  if(!enabled||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true')||(internalMatch&&env.SST_INTERNAL_MEDIA_OBJECTS!=='true')||(correctionMatch&&env.SST_CORRECTION_MEDIA_OBJECTS!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
   if(request.method!==(storageMatch?'POST':'GET'))return reply(405,{ok:false,error:'method_not_allowed'});
   if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return reply(403,{ok:false,error:'invalid_origin'});
   if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(request.headers.get('authorization')??'')||(request.headers.get('authorization')??'').length>8200)return reply(401,{ok:false,error:'authentication_required'});
@@ -50,6 +54,11 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
     if(typeof makeObjectStorage!=='function'||env.AWS_ENDPOINT_URL_S3?.replace(/\/$/,'')!==storageEndpoint||env.AWS_REGION!=='us-east-2'||!env.AWS_ACCESS_KEY_ID||!env.AWS_SECRET_ACCESS_KEY)return reply(503,{ok:false,error:'storage_unavailable'});
     storage=makeObjectStorage({endpoint:storageEndpoint,region:'us-east-2',accessKeyId:env.AWS_ACCESS_KEY_ID,secretAccessKey:env.AWS_SECRET_ACCESS_KEY});
     const {transaction}=makeDatabase(pool);
+    if(internalMatch||correctionMatch){
+     const bridge=makeInternalBridge({transaction,storage,enabled:true});
+     const scope=internalMatch?{company:internalMatch[1],recordId:internalMatch[2],kind:internalMatch[3],assetId:internalMatch[4]}:{company:correctionMatch[1],findingId:correctionMatch[2],correctionId:correctionMatch[3],kind:correctionMatch[4]};
+     return reply(200,await bridge({subject,...scope,confirmedNewDataSource:true}));
+    }
     if(photoMatch){
      const bridge=makePhotoBridge({transaction,storage,enabled:true});
      return reply(200,await bridge({subject,company:photoMatch[1],findingId:photoMatch[2],assetId:photoMatch[3],confirmedNewDataSource:true}));
