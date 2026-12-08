@@ -1,5 +1,6 @@
 // First phase of Android/Windows migration: only the existing native protocol.
 import {createHmac} from 'node:crypto';
+import {createPanelRouter} from './panel-router.mjs';
 import {createNativeRouter} from './native-router.mjs';
 import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
 import {createSstDatabase} from './native-infrastructure.mjs';
@@ -8,17 +9,21 @@ import {checkNativeDatabase} from './native-preflight.mjs';
 const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech';
 const scope=/^\/api\/v1\/companies\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/sync\/(pull|push|publish-inspection)$/;
 const reply=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
-export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase,makeRouter=createNativeRouter}){
+export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase,makeRouter=createNativeRouter,makePanel=createPanelRouter}){
  return async request=>{
   const u=new URL(request.url),login=u.pathname==='/api/v1/auth/device-login',profile=u.pathname==='/api/v1/device/session',cap=u.pathname==='/api/v1/sync/capabilities',sync=scope.exec(u.pathname);
-  if(!login&&!profile&&!cap&&!sync)return null;
+  const admin=/^\/api\/v1\/panels\/admin\/(overview|business|supervision)$/.exec(u.pathname);
+  if(!login&&!profile&&!cap&&!sync&&!admin)return null;
   if(env.SST_DEVICE_TRANSITION_QA!=='true')return null;
   if(u.origin!==origin||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||env.SST_ENVIRONMENT!=='homologacao')return reply(403,'forbidden');
   if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return reply(403,'forbidden');
   if(sync&&sync[1]!=='pull')return reply(503,'write_transition_disabled');
   if(sync&&env.SST_DEVICE_PULL_QA!=='true')return reply(503,'pull_transition_disabled');
   if(request.method!==(login?'POST':'GET'))return reply(405,'method_not_allowed');
-  if(sync){
+  if(admin&&env.SST_DEVICE_ADMIN_READ_QA!=='true')return reply(503,'admin_read_transition_disabled');
+  if(admin?.[1]==='supervision'){
+   if([...u.searchParams.keys()].some(k=>!['days','limit'].includes(k))||['days','limit'].some(k=>u.searchParams.getAll(k).length>1))return reply(400,'invalid_query');
+  }else if(sync){
    if([...u.searchParams.keys()].some(k=>!['epoch','sinceVersion','limit'].includes(k))||['epoch','sinceVersion','limit'].some(k=>u.searchParams.getAll(k).length>1))return reply(400,'invalid_query');
   }else if(u.search)return reply(400,'invalid_query');
   if(!login&&!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(request.headers.get('authorization')??''))return reply(401,'authentication_required');
@@ -38,6 +43,7 @@ export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatab
     return await transaction('',async q=>(await q('SELECT auditar_sst.native_login_allow_v1($1,$2) AS allowed',[h('admin-qa-shared'),h('account\0'+email)])).rows[0]?.allowed)===true;
    };
    const verify=auth.verify;
+   if(admin)return await makePanel({verify,transaction})(request)??reply(404,'not_found');
    // Token issuance remains with the provider, and native profile requires an active identity.
    const native=makeRouter({verify,login:async(email,password)=>email===env.SST_ADMIN_QA_EMAIL?auth.login(email,password):null,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH});
    return await native(request)??reply(404,'not_found');
