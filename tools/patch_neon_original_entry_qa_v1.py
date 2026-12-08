@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""QA-only transition: use the original login, HomeScreen, database and AI UI.
+No publish, no credentials. Unknown assembled source fails closed. Legacy build
+with SST_NEON_ORIGINAL_QA=false keeps the original behavior.
+"""
+from pathlib import Path
+import argparse,re,shutil
+
+IMPORT="import '../neon_pilot/neon_original_session_v1.dart';"
+def inject(s,pat,code):
+    hits=list(re.finditer(pat,s,re.S|re.M))
+    if len(hits)!=1: raise ValueError('Unrecognized original method: '+pat)
+    i=hits[0].end()
+    return s[:i]+'\n'+code+'\n'+s[i:]
+
+def apply(root,sources):
+    lib=root/'lib'; svc=lib/'services'; pilot=lib/'neon_pilot'
+    if not (pilot/'neon_device_auth_v1.dart').exists(): raise ValueError('Prepare native sources first')
+    files={n:(svc/n).read_text(encoding='utf-8') for n in (
+        'auth_service.dart','ai_assistant_service.dart','apps_script_http.dart',
+        'sync_coordinator.dart','web_service_config.dart','offline_knowledge_cloud_service.dart')}
+    if any(IMPORT in s for s in files.values()): raise ValueError('Duplicate original QA patch')
+    a=files['auth_service.dart']
+    a=IMPORT+"\nimport '../neon_pilot/neon_original_library_binding_v1.dart';\n"+a
+    a=inject(a,r'static Future<AuditarUser> login\(\{[^{}]*required String username,[^{}]*required String password,[^{}]*\}\)\s*async\s*\{',r'''
+    if(neonOriginalQa) {
+      final p=await NeonOriginalSession.login(username.trim(),password);
+      // Technical scope only in this test candidate. Never grant all local companies
+      // based solely on a remote admin label.
+      final user=AuditarUser.fromMap({
+        'id':p.legacyUserId,'name':p.name,'email':username.trim(),
+        'role':'tecnico','active':true,'allCompanies':false,
+        'companyIds':[for(final c in p.companies)c.legacyId!],
+      });
+      try {
+        await AppDatabase.activateUser(user.id,migrateLegacy:false);
+        if(NeonOriginalSession.auth?.profile?.matchesLegacyUser(user.id)!=true) {
+          throw StateError('Sessão encerrada.');
+        }
+        _currentUser=user;
+        _sessionToken='';
+        await _writeIdentitySettings();
+        NeonOriginalLibraryBinding.bind(NeonOriginalSession.auth!);
+        return user;
+      }catch(_) {
+        NeonOriginalSession.close();
+        _currentUser=null;
+        _sessionToken='';
+        rethrow;
+      }
+    }
+''')
+    # Preserve original method implementations, including offline auth for legacy builds.
+    a=inject(a,r'static Future<void> initialize\([^)]*\)\s*async\s*\{', "    if(neonOriginalQa){NeonOriginalSession.close();_currentUser=null;_sessionToken='';return;}")
+    a=inject(a,r'static Future<void> activateSavedSession\(\)\s*async\s*\{',"    if(neonOriginalQa)return;")
+    a=inject(a,r'static Future<void> _persist\(\)\s*async\s*\{',"    if(neonOriginalQa)return;")
+    a=inject(a,r'static bool canAccessCompany\(String companyId\)\s*\{',"    if(neonOriginalQa)return NeonOriginalSession.canAccess(companyId);")
+    a=inject(a,r'static Future<bool> verifySession\(\)\s*async\s*\{',r'''
+    if(neonOriginalQa) {
+      final session=NeonOriginalSession.auth, id=_currentUser?.id;
+      if(session==null||id==null)return false;
+      try {
+        final p=await session.refreshProfile();
+        if(!p.matchesLegacyUser(id)||!identical(session,NeonOriginalSession.auth)){
+          await logout();return false;
+        }
+        // Refuse membership changes until the original local scope is reopened.
+        final previous=_currentUser!.companyIds.toSet();
+        final now=p.companies.map((c)=>c.legacyId).toSet();
+        if(previous.length!=now.length||!now.containsAll(previous)){
+          await logout();return false;
+        }
+        return true;
+      }catch(_){await logout();return false;}
+    }
+''')
+    a=inject(a,r'static Future<void> logout\(\)\s*async\s*\{',r'''
+    if(neonOriginalQa) {
+      NeonOriginalSession.close();
+      NeonOriginalLibraryBinding.unbind();
+      _currentUser=null;_sessionToken='';
+      await AppDatabase.deactivateUser();
+      return;
+    }
+''')
+    a=inject(a,r'static Future<Map<String,\s*dynamic>> _post\([^;]*?\)\s*async\s*\{',"    if(neonOriginalQa)throw StateError('Rota antiga desabilitada durante a homologação.');")
+    a=inject(a,r'static bool get isSignedIn\s*=>', "      neonOriginalQa ? (_currentUser != null && NeonOriginalSession.signedIn) :")
+    files['auth_service.dart']=a
+    a=files['ai_assistant_service.dart']
+    a=IMPORT+'\n'+a
+    a=inject(a,r'static Future<AiAssistantReply> _send\([^;]*?\)\s*async\s*\{',r'''
+    if(neonOriginalQa) {
+      try{
+        final d=await NeonOriginalSession.ai(payload);
+        if(d['ok']!=true)return AiAssistantReply(success:false,message:'\${d['message']??'Análise indisponível.'}');
+        return AiAssistantReply(success:true,message:'Sugestão preparada para sua revisão.',result:Map<String,dynamic>.from(d['result'] as Map));
+      }catch(_){
+        return const AiAssistantReply(success:false,message:'IA Neon indisponível ou empresa não autorizada. Registro preservado.');
+      }
+    }
+'''.replace(r'\$', '$'))
+    files['ai_assistant_service.dart']=a
+    # Native legacy transport is blocked at the actual public method, even if
+    # saved Apps Script URL/key are still present. No automatic old sync.
+    files['apps_script_http.dart']=IMPORT+'\n'+inject(files['apps_script_http.dart'],
+      r'static Future<[^>]+> postJson\([^;]*?\)\s*async\s*\{',
+      "    if(neonOriginalQa)throw StateError('Transporte antigo desabilitado nesta homologação.');")
+    files['sync_coordinator.dart']=IMPORT+'\n'+inject(files['sync_coordinator.dart'],
+      r'Future<void> _trySync\([^;]*?\)\s*async\s*\{',
+      "    if(neonOriginalQa)return; // Never drain existing queues.")
+    files['web_service_config.dart']=IMPORT+'\n'+inject(files['web_service_config.dart'],
+      r'static Future<void> applyEmbeddedConfiguration\(\)\s*async\s*\{',
+      "    if(neonOriginalQa)return;")
+    files['offline_knowledge_cloud_service.dart']=IMPORT+'\n'+inject(files['offline_knowledge_cloud_service.dart'],
+      r'static Future<void> _sync\(\)\s*async\s*\{',
+      "    if(neonOriginalQa&&_neonRead==null)return;")
+    main=(lib/'main.dart').read_text(encoding='utf-8')
+    if 'if (neonPilotEnabled)' not in main: raise ValueError('Original/pilot gate missing')
+    # QA build must enter the existing application, not the pilot shell.
+    main=main.replace('if (neonPilotEnabled)', 'if (neonPilotEnabled && !neonOriginalQa)',1)
+    main="import 'neon_pilot/neon_original_session_v1.dart';\n"+main
+    for name in ('neon_original_session_v1.dart','neon_original_library_binding_v1.dart'):
+        shutil.copyfile(sources/name,pilot/name)
+    for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
+    (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')
+    print('ORIGINAL_ENTRY_QA_PATCH_READY; full original screens; no release')
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('app',type=Path);a=p.parse_args()
+    apply(a.app,Path(__file__).resolve().parents[1]/'feature_sources')
