@@ -1,5 +1,6 @@
 // Composition root for the new SST native API. No deployment side effects.
 // A protected preview must supply a least-privilege pool, jose and platform IP.
+import {createCipaStaffRouter} from './cipa-staff-router.mjs';
 import {createOperationalDraftRouter} from './operational-draft-router.mjs';
 import {createPortalMediaRouter} from './portal-media-router.mjs';
 import {createNotificationsRouter} from './notifications-router.mjs';
@@ -25,5 +26,6 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
  const notifications=createNotificationsRouter({verify:auth.verify,transaction});
  const portalMedia=createPortalMediaRouter({verify:auth.verify,transaction});
  const operationalDrafts=createOperationalDraftRouter({verify:auth.verify,transaction});
- return async request=>await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
+ const cipaStaff=createCipaStaffRouter({verify:auth.verify,transaction});
+ return async request=>await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
 }

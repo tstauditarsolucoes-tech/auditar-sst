@@ -83,44 +83,7 @@ class NeonOperationalDrafts {
  // stable ID for THIS event, never infer one from the company or date.
  Map<String,dynamic> incidentSnapshot(String id,SstFieldDraft draft){
   if(draft.kind!=SstFieldReportKind.incident||draft.companyId!=company)_fail('scope_mismatch');
-  if(!RegExp(r'^[A-Za-z0-9_-]{5,80}(String method,Uri uri,String? token,String? body)async{
-  if(uri.scheme!='https'||token==null||uri.userInfo.isNotEmpty)throw const CentralSyncException('invalid_configuration');
-  final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
-  try{
-   return await (()async{
-    final req=await client.openUrl(method,uri);
-    req.followRedirects=false;
-    req.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
-    req.headers.set(HttpHeaders.acceptHeader,'application/json');
-    if(body!=null){
-     final bytes=utf8.encode(body);
-     if(bytes.length>420000)throw const CentralSyncException('invalid_draft');
-     req.headers.contentType=ContentType.json;
-     req.contentLength=bytes.length;
-     req.add(bytes);
-    }
-    final res=await req.close();
-    if(res.statusCode!=200&&res.statusCode!=409)return CentralResponse(res.statusCode,'');
-    final bytes=<int>[];
-    await for(final chunk in res){
-     if(bytes.length+chunk.length>450000)throw const CentralSyncException('invalid_response');
-     bytes.addAll(chunk);
-    }
-    return CentralResponse(res.statusCode,utf8.decode(bytes));
-   })().timeout(const Duration(seconds:25));
-  }finally{client.close(force:true);}
- }
- // Restoration is explicit: caller decides whether to replace a local draft.
- SstRiskDocDraft restoreRisk(SstRiskDocKind kind,NeonDraftRevision remote){
-  if(remote.conflict||remote.snapshot==null)_fail('draft_requires_review');
-  return SstRiskDocDraft.fromJson(jsonDecode(remote.snapshot!) as Map<String,dynamic>,companyId:company,kind:kind);
- }
- SstPetDraft restorePet(NeonDraftRevision remote){
-  if(remote.conflict||remote.snapshot==null)_fail('draft_requires_review');
-  return SstPetDraft.fromJson(jsonDecode(remote.snapshot!) as Map<String,dynamic>,expectedCompany:company,expectedUser:account);
- }
-}
-).hasMatch(id))_fail('invalid_draft');
+  if(!RegExp(r'^[A-Za-z0-9_-]{5,80}$').hasMatch(id))_fail('invalid_draft');
   final allowed=SstFieldTemplates.of(SstFieldReportKind.incident).questions.map((q)=>q.id).toSet();
   if(draft.answers.keys.any((k)=>!allowed.contains(k)))_fail('invalid_draft');
   return {'version':1,'id':id,'kind':'incident','companyId':company,
