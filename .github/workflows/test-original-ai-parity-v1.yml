@@ -18,3 +18,6 @@ jobs:
           persist-credentials: false
       - name: Testar contrato original sem credenciais ou chamadas reais
         run: node --test central_neon/original-ai-service-v1.test.mjs
+
+      - name: Testar rota autenticada da IA original sem chamadas reais
+        run: node --test central_neon/original-ai-router-v2.test.mjs
