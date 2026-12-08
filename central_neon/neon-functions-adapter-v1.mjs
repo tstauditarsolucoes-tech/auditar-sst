@@ -40,11 +40,17 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
   const storageMatch=objectMatch??photoMatch??internalMatch??correctionMatch;
   const legacyRead=u.pathname==='/api/legacy';
   const knowledgeRead=u.pathname==='/api/v1/knowledge/models';
+  const syncCaps=u.pathname==='/api/v1/sync/capabilities';
+  const syncMatch=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/sync\/(pull|push)$/.exec(u.pathname);
+  const syncQa=syncCaps||!!syncMatch;
+  const scopedQa=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(env.SST_SYNC_QA_COMPANY??'');
   const aiMatch=/^\/api\/v1\/companies\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/ai\/assistant$/.test(u.pathname);
-  if((u.pathname!=='/api/v1/device/session'&&!storageMatch&&!legacyRead&&!aiMatch&&!knowledgeRead)||(!knowledgeRead&&u.search))return reply(404,{ok:false,error:'pilot_route_not_available'});
+  if((u.pathname!=='/api/v1/device/session'&&!storageMatch&&!legacyRead&&!aiMatch&&!knowledgeRead&&!syncQa)||(!knowledgeRead&&!syncMatch&&u.search))return reply(404,{ok:false,error:'pilot_route_not_available'});
   if(knowledgeRead&&([...u.searchParams.keys()].some(k=>!['cursor','limit'].includes(k))||['cursor','limit'].some(k=>u.searchParams.getAll(k).length>1)))return reply(400,{ok:false,error:'invalid_pagination'});
+  if(syncQa&&(env.SST_SYNC_HOST_QA!=='true'||!scopedQa||(syncMatch&&syncMatch[1]!==env.SST_SYNC_QA_COMPANY)))return reply(503,{ok:false,error:'homologation_disabled'});
+  if(syncMatch&&([...u.searchParams.keys()].some(k=>!(syncMatch[2]==='pull'?['epoch','sinceVersion','limit']:['epoch']).includes(k))||[...new Set(u.searchParams.keys())].some(k=>u.searchParams.getAll(k).length!==1)))return reply(400,{ok:false,error:'invalid_sync_parameters'});
   if(!enabled||(knowledgeRead&&env.SST_KNOWLEDGE_READ_QA!=='true')||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true')||(internalMatch&&env.SST_INTERNAL_MEDIA_OBJECTS!=='true')||(correctionMatch&&env.SST_CORRECTION_MEDIA_OBJECTS!=='true')||(legacyRead&&env.SST_LEGACY_READ_QA!=='true')||(aiMatch&&env.SST_ORIGINAL_AI_QA!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
-  if(request.method!==((storageMatch||legacyRead||aiMatch)?'POST':'GET'))return reply(405,{ok:false,error:'method_not_allowed'});
+  if(request.method!==((storageMatch||legacyRead||aiMatch||syncMatch?.[2]==='push')?'POST':'GET'))return reply(405,{ok:false,error:'method_not_allowed'});
   if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return reply(403,{ok:false,error:'invalid_origin'});
   if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(request.headers.get('authorization')??'')||(request.headers.get('authorization')??'').length>8200)return reply(401,{ok:false,error:'authentication_required'});
   let pool,storage,subject;
@@ -57,6 +63,12 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
    const options=postgresOptions(env.SST_DATABASE_URL);
    if((await preflight({env,Pool})).ok!==true)return reply(503,{ok:false,error:'database_preflight_failed'});
    pool=new Pool({...options,max:1});
+   if(syncQa){
+    // Only an independently configured synthetic QA company is reachable.
+    // PostgreSQL checks the Web company gate again for Web writes.
+    const runtime=makeRuntime({env:{...env,SST_MANAGEMENT_DRAFT:'false',SST_MANAGEMENT_CHECK:'false',SST_PDF_TEXT_EXTRACTION:'false'},pool,jose,extractPdf:null,trustedClientIp:()=>null});
+    return await runtime(request)??reply(404,{ok:false,error:'not_found'});
+   }
    if(knowledgeRead){
     const {transaction}=makeDatabase(pool);
     // Existing read contract only; the SQL receives changes:[] and is forced read-only.
