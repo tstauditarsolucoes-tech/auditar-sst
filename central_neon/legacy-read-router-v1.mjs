@@ -2,6 +2,8 @@
  // This is not a replacement for the unrecovered original legacy.mjs or its login.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const routes=Object.freeze({
+ clientPortalTechnicianRoutine:{sql:'SELECT auditar_sst.original_technician_routine_v1() AS result',argc:0,techOnly:true},
+ clientPortalEmailQueueStatus:{sql:'SELECT auditar_sst.notification_queue_status() AS result',argc:0,admin:true},
  clientPortalGlobalAgenda:{sql:'SELECT auditar_sst.original_global_agenda_v1($1::date,$2::date) AS result',argc:2,dateRange:true,auditarAdmin:true},
  clientPortalStartData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,false) AS result',argc:0},
  clientPortalData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,true) AS result',argc:0},
@@ -67,7 +69,7 @@ export function createLegacyReadRouter({verify,transaction,enabled=false,tokenFo
    // Read-only transaction prevents a mapped legacy function from writing accidentally.
    await q('SET TRANSACTION READ ONLY',[]);
    const profile=(await q('SELECT auditar_sst.panel_session_v1() AS result',[])).rows[0]?.result;
-   if(profile?.ok!==true||!['admin','tecnico','cliente'].includes(profile.role)||(route.admin&&(profile.role!=='admin'||profile.globalAdmin!==true))||(route.auditarAdmin&&profile.role!=='admin')||(route.clientOnly&&profile.role!=='cliente'))return fail(403,'Acesso não autorizado.');
+   if(profile?.ok!==true||!['admin','tecnico','cliente'].includes(profile.role)||(route.admin&&(profile.role!=='admin'||profile.globalAdmin!==true))||(route.auditarAdmin&&profile.role!=='admin')||(route.clientOnly&&profile.role!=='cliente')||(route.techOnly&&profile.role!=='tecnico'))return fail(403,'Acesso não autorizado.');
    const data=(await q(route.sql,p.args)).rows[0]?.result;
    if(route.array?!Array.isArray(data):(!data||typeof data!=='object'||Array.isArray(data)))return fail(503,'Central indisponível.');
    const encoded=JSON.stringify(data);if(Buffer.byteLength(encoded)>8*1024*1024)return fail(503,'Resposta excede limite de homologação.');
