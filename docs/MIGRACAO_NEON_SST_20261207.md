@@ -75,3 +75,10 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 - `neon_pilot_binding_v1.dart`: vincula sessão individual, empresa, epoch, dispositivo e plataforma a banco privado fornecido pelo chamador. Recusa banco legado com dados, tabelas não revisadas ou vínculo de outra conta. Não abre banco do aplicativo instalado. Uma vinculação ativa por objeto Database no processo; o chamador ainda deve impedir abertura concorrente do mesmo arquivo por outros processos.
 - Usa adaptador das oito tabelas, gravação transacional e revalidação de autorização antes da sincronização. Bloqueia reutilização de transporte após troca de sessão. Não implementa login offline, provisionamento do arquivo, criptografia local nem UI operacional. Não substitui a tela original.
 - Novos testes de vínculo, bloqueio de histórico, fila preservada e revogação de acesso. CI ainda a conferir. Sem ativação, migração, publicação ou APK/EXE.
+
+
+## Validação do vínculo e contrato de mídia privada
+
+- Run 47957906902: Windows e Linux SUCCESS, incluindo ciclo de empresa/vistoria/resposta de checklist com servidor simulado. A falha anterior de teste era instância SQLite em memória compartilhada; corrigida no commit 16381da.
+- `central_neon/private-media.mjs`: contrato isolado de upload/download para fotos, assinaturas e PDF, autorização individual por empresa e registro em cada operação, SHA-256, identificação de formato por cabeçalho, limite inicial de 3 MiB, identificador imutável e retry idempotente. Não retorna URL pública. A verificação de cabeçalho não é sanitização de conteúdo ou antivírus.
+- O adaptador de armazenamento privado e a função de autorização SQL real ainda precisam ser implementados e ligados às rotas da API completa, com JWT verificado e limite de requisição antes de buffering. Testes usam storage em memória, sem dados reais. Para arquivos maiores, planejar upload segmentado/privado sem URL pública permanente. Não ativar nem migrar mídias antigas. Hostinger/Drive atuais intactos.
