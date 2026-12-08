@@ -314,6 +314,72 @@ class NeonDeviceAuth {
       rethrow;
     }
   }
+  // Manual homologation bridge. Never read local history or trigger sync itself.
+  // Only accepts a snapshot prepared and reviewed for the new central database.
+  Map<String,dynamic> prepareManagementSnapshot(String companyId,Map<String,dynamic> source){
+    final p=_profile;
+    if(p==null||!_companyUuid.hasMatch(companyId))_denied('forbidden');
+    final matches=p.companies.where((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(matches.length!=1)_denied('forbidden');
+    final original=source['company'];
+    if(original is! Map||original['id'] is! String)_denied('invalid_request');
+    final originalId=original['id'] as String;
+    final target=matches.single;
+    if(originalId!=companyId){
+      if(target.legacyId==null||target.legacyId!.isEmpty||target.legacyId!=originalId||
+         p.companies.where((c)=>c.legacyId==originalId||c.id==originalId).length!=1)_denied('invalid_request');
+    }
+    final Map<String,dynamic> copy;
+    try{
+      final raw=jsonEncode(source);
+      if(utf8.encode(raw).length>2097152)_denied('invalid_request');
+      copy=Map<String,dynamic>.from(jsonDecode(raw) as Map);
+    }on CentralSyncException{rethrow;}catch(_){_denied('invalid_request');}
+    for(final k in const ['accessToken','syncKey','authToken','sessionToken','notifications','medicalExams','medicalAlerts','workforceDetails','apiKey','credentials']){copy.remove(k);}
+    final company=copy['company'] as Map;
+    company['id']=companyId;
+    for(final k in const ['email','phone','contactEmail','contactPhone','medicalAlertsEnabled']){company.remove(k);}
+    final workforce=copy['workforceSummary'];
+    if(workforce is Map){for(final k in const ['medicalRegular','medicalDueSoon','medicalExpired','medicalNoDate']){workforce.remove(k);}}
+    if(_managementRestricted(copy))_denied('invalid_request');
+    return copy;
+  }
+  static bool _managementRestricted(dynamic x,[int depth=0]){
+    if(depth>20)return true;
+    if(x is List)return x.any((v)=>_managementRestricted(v,depth+1));
+    if(x is! Map)return false;
+    final restricted=RegExp(r'^(?:accessToken|syncKey|authToken|sessionToken|token|password|apiKey|cpf|nextExamDate|medicalStatus|medicalExams|medicalAlerts|medicalRegular|medicalDueSoon|medicalExpired|medicalNoDate|medicalAlertsEnabled|workforceDetails|credentials|notifications)$',caseSensitive:false);
+    return x.entries.any((e)=>restricted.hasMatch(e.key.toString())||_managementRestricted(e.value,depth+1));
+  }
+  Future<Map<String,dynamic>> managementDraftMetadata(String companyId)async{
+    final r=await _companyRead(companyId,'/management-snapshot/draft');
+    _validateManagementDraft(r,companyId);
+    if(r['revision']==0?r['sha256']!=null:r['sha256'] is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(r['sha256'] as String))_denied('invalid_response');
+    if(r.containsKey('snapshot'))_denied('invalid_response');
+    return r;
+  }
+  void _validateManagementDraft(Map<String,dynamic> r,String c){
+    if(r['companyId']!=c||r['published']!=false||r['revision'] is! int||(r['revision'] as int)<0||(r['revision'] as int)>9007199254740991)_denied('invalid_response');
+  }
+  Future<Map<String,dynamic>> saveManagementDraft(String companyId,{required Map<String,dynamic> snapshot,required int baseRevision,required bool confirmed,required bool reviewedForPrivacy,required bool newOperationalDataOnly})async{
+    final t=_token,p=_profile,g=_generation;
+    bool allowed(DeviceProfile? x)=>x!=null&&const ['admin','tecnico'].contains(x.role)&&x.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role));
+    if(t==null||p==null||!_companyUuid.hasMatch(companyId)||!allowed(p))_denied('forbidden');
+    if(!confirmed||!reviewedForPrivacy||!newOperationalDataOnly||baseRevision<0||baseRevision>=9007199254740991||snapshot['company'] is! Map||snapshot['company']['id']!=companyId||_managementRestricted(snapshot))_denied('invalid_request');
+    final body=jsonEncode({'snapshot':snapshot,'baseRevision':baseRevision,'confirmed':true,'reviewedForPrivacy':true});
+    if(utf8.encode(body).length>2097152)_denied('invalid_request');
+    try{
+      _claims(t);
+      final r=await _request('PUT','/api/v1/companies/'+companyId+'/management-snapshot/draft',t,body,external:true);
+      if(g!=_generation||_profile?.account!=p.account||!allowed(_profile))_denied('session_closed');
+      _validateManagementDraft(r,companyId);
+      if(r['stored']!=true||r['validation']!='minimum_contract_only'||(r['revision'] as int)<1||r['sha256'] is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(r['sha256'] as String)||r['size'] is! int||(r['size'] as int)<2||(r['size'] as int)>2097152||r.containsKey('snapshot'))_denied('invalid_response');
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
   Future<Map<String,dynamic>> adminOverview()async{
     final d=await _adminRead('overview');
     const keys=['users','activeUsers','companies','pendingCorrections','inspections','verifiedDocuments','syncRecords'];
