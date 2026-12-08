@@ -9,6 +9,7 @@ import {createExternalReportObjectBridge} from './external-report-object-bridge-
 import {createExternalPhotoObjectBridge} from './external-photo-object-bridge-v1.mjs';
 import {createInternalMediaObjectBridge} from './internal-correction-media-object-bridge-v1.mjs';
 import {createLegacyReadRouter} from './legacy-read-router-v1.mjs';
+import {createKnowledgeReportsRouter} from './knowledge-reports-router.mjs';
 const branch='br-noisy-mode-bess53yc';
 const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech';
 const objectRoute=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/external-reports\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/storage-check$/;
@@ -26,7 +27,7 @@ async function readConfirmation(request){
  return p!==null&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===1&&p.confirmedNewDataSource===true;
  }catch{return false;}finally{reader.releaseLock();}
 }
-export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore,makeAuth=createNeonAuthAdapter,makeObjectStorage=null,makeObjectBridge=createExternalReportObjectBridge,makePhotoBridge=createExternalPhotoObjectBridge,makeInternalBridge=createInternalMediaObjectBridge,makeDatabase=createSstDatabase,makeLegacyRead=createLegacyReadRouter,aiPrivacyPolicy=null,aiPgrResolver=null,makeAiHost=createOriginalAiHost}){
+export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore,makeAuth=createNeonAuthAdapter,makeObjectStorage=null,makeObjectBridge=createExternalReportObjectBridge,makePhotoBridge=createExternalPhotoObjectBridge,makeInternalBridge=createInternalMediaObjectBridge,makeDatabase=createSstDatabase,makeLegacyRead=createLegacyReadRouter,aiPrivacyPolicy=null,aiPgrResolver=null,makeAiHost=createOriginalAiHost,makeKnowledge=createKnowledgeReportsRouter}){
  let auth;
  return async request=>{
   const u=new URL(request.url);
@@ -38,9 +39,11 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
   const internalMatch=internalRoute.exec(u.pathname),correctionMatch=correctionRoute.exec(u.pathname);
   const storageMatch=objectMatch??photoMatch??internalMatch??correctionMatch;
   const legacyRead=u.pathname==='/api/legacy';
+  const knowledgeRead=u.pathname==='/api/v1/knowledge/models';
   const aiMatch=/^\/api\/v1\/companies\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/ai\/assistant$/.test(u.pathname);
-  if((u.pathname!=='/api/v1/device/session'&&!storageMatch&&!legacyRead&&!aiMatch)||u.search)return reply(404,{ok:false,error:'pilot_route_not_available'});
-  if(!enabled||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true')||(internalMatch&&env.SST_INTERNAL_MEDIA_OBJECTS!=='true')||(correctionMatch&&env.SST_CORRECTION_MEDIA_OBJECTS!=='true')||(legacyRead&&env.SST_LEGACY_READ_QA!=='true')||(aiMatch&&env.SST_ORIGINAL_AI_QA!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
+  if((u.pathname!=='/api/v1/device/session'&&!storageMatch&&!legacyRead&&!aiMatch&&!knowledgeRead)||(!knowledgeRead&&u.search))return reply(404,{ok:false,error:'pilot_route_not_available'});
+  if(knowledgeRead&&([...u.searchParams.keys()].some(k=>!['cursor','limit'].includes(k))||['cursor','limit'].some(k=>u.searchParams.getAll(k).length>1)))return reply(400,{ok:false,error:'invalid_pagination'});
+  if(!enabled||(knowledgeRead&&env.SST_KNOWLEDGE_READ_QA!=='true')||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true')||(internalMatch&&env.SST_INTERNAL_MEDIA_OBJECTS!=='true')||(correctionMatch&&env.SST_CORRECTION_MEDIA_OBJECTS!=='true')||(legacyRead&&env.SST_LEGACY_READ_QA!=='true')||(aiMatch&&env.SST_ORIGINAL_AI_QA!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
   if(request.method!==((storageMatch||legacyRead||aiMatch)?'POST':'GET'))return reply(405,{ok:false,error:'method_not_allowed'});
   if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return reply(403,{ok:false,error:'invalid_origin'});
   if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(request.headers.get('authorization')??'')||(request.headers.get('authorization')??'').length>8200)return reply(401,{ok:false,error:'authentication_required'});
@@ -54,6 +57,12 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
    const options=postgresOptions(env.SST_DATABASE_URL);
    if((await preflight({env,Pool})).ok!==true)return reply(503,{ok:false,error:'database_preflight_failed'});
    pool=new Pool({...options,max:1});
+   if(knowledgeRead){
+    const {transaction}=makeDatabase(pool);
+    // Existing read contract only; the SQL receives changes:[] and is forced read-only.
+    const readonly=async(s,fn)=>transaction(s,async q=>{await q('SET TRANSACTION READ ONLY',[]);return fn(q);});
+    return await makeKnowledge({verify:async token=>{if(token!==request.headers.get('authorization').slice(7))throw Error('token mismatch');return subject;},transaction:readonly})(request);
+   }
    if(legacyRead){
     const {transaction}=makeDatabase(pool);
     return await makeLegacyRead({verify:async token=>{if(token!==request.headers.get('authorization').slice(7))throw Error('token mismatch');return subject;},transaction,enabled:true})(request);
