@@ -1,3 +1,5 @@
+> **Alternativa arquivada em 08/12/2026.** A decisão atual é manter Vercel e Neon. Consulte INFRAESTRUTURA_VERCEL_NEON_SST.md. Não executar este plano sem nova decisão.
+
 # Migração Auditar SST para Cloudflare — homologação
 
 Decisão: usar conta Cloudflare da Auditar para Workers (API e ativos web originais), R2 Standard (arquivos privados) e Hyperdrive (conexão ao Neon existente). Não criar site paralelo, importar históricos antigos ou mudar alias Vercel nesta etapa.
