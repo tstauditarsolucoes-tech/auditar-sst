@@ -46,3 +46,25 @@ test('professional layer patches navigation only and preserves form IDs and roll
  assert.equal(base(new Request(origin+'/panel-professional-v15.css')),null);
  assert.equal(pro(new Request(origin+'/panel-professional-v15.css',{method:'POST'})).status,405);
 });
+
+test('navigation routes admin and client views independently',async()=>{
+ const raw=await readFile(resolve(directory,'src/public/cliente-original.js'),'utf8');
+ const code=patchOriginalNavigation(raw).replace(/\r\n/g,'\n');
+ const start=code.indexOf('function vSectionJump(key){');
+ const end=code.indexOf("document.querySelectorAll('[data-portal-nav]')",start);
+ assert.ok(start>=0&&end>start);
+ const sandbox={v53AdminUser:{},current:{user:{role:'admin'}},v53AdminView:'groups',activePortalView:'groups',portalMode:'individual'};
+ const calls=[];
+ sandbox.v53AdminOpen=k=>calls.push(['admin',k]);sandbox.setMessage=()=>{};
+ sandbox.vApplyView=k=>calls.push(['view',k]);sandbox.loadGroup=()=>calls.push(['group']);
+ sandbox.sessionStorage={setItem:()=>{}};
+ new Script(code.slice(start,end)).runInNewContext(sandbox);
+ sandbox.vSectionJump('overview');sandbox.vSectionJump('documents');
+ assert.deepEqual(calls.splice(0),[['admin','overview'],['admin','companies']]);
+ sandbox.v53AdminView='company';
+ for(const key of ['overview','actions','photoEvidence','documents','requests'])sandbox.vSectionJump(key);
+ assert.deepEqual(calls.splice(0),['overview','actions','photoEvidence','documents','requests'].map(k=>['view',k]));
+ sandbox.vSectionJump('groups');assert.deepEqual(calls.splice(0),[['admin','groups']]);
+ sandbox.v53AdminUser=null;sandbox.current={user:{role:'cliente'}};
+ sandbox.vSectionJump('actions');assert.deepEqual(calls.splice(0),[['view','actions']]);
+});
