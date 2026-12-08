@@ -15,8 +15,8 @@ class NeonOriginalSaveBridge {
  final bool Function() authorized;
  final NeonCoreSqliteAdapter _adapter;
  bool _ready=false,_closed=false;
- NeonOriginalSaveBridge({required this.mapping,required this.outbox,required this.authorized,required bool isolatedQaCopy})
- :_adapter=NeonCoreSqliteAdapter(mapping.centralCompanyId,originalCompanyId:mapping.localCompanyId){
+ NeonOriginalSaveBridge({required this.mapping,required this.outbox,required this.authorized,required bool isolatedQaCopy,bool allowRonda=false})
+ :_adapter=NeonCoreSqliteAdapter(mapping.centralCompanyId,originalCompanyId:mapping.localCompanyId,allowRonda:allowRonda){
   if(!isolatedQaCopy||outbox.account!=mapping.account||outbox.companyId!=mapping.centralCompanyId)_fail('qa_scope_required');
  }
  void _check(){if(_closed||!authorized())_fail('session_closed');}
