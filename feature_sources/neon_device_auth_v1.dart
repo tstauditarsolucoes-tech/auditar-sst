@@ -285,7 +285,14 @@ class NeonDeviceAuth {
   }
   Future<Map<String,dynamic>> updateVisitStatus(String companyId,String taskId,{required String status,required String reason,required bool confirmed})async{
     if(!_companyUuid.hasMatch(taskId)||!const ['in_progress','blocked','done','cancelled'].contains(status)||reason.length>500||(const ['blocked','done'].contains(status)&&reason.trim().length<5)||!confirmed)_denied('invalid_request');
-    if(status=='cancelled'&&_profile?.role!='admin')_denied('forbidden');
+    if(status=='cancelled'&&_profile?.globalAdmin!=true)_denied('forbidden');
+    final generation=_generation;
+    final current=await companyAgenda(companyId);
+    if(generation!=_generation)_denied('session_closed');
+    final matches=(current['tasks'] as List).where((x)=>x['id']==taskId);
+    if(matches.length!=1)_denied('forbidden');
+    final prior=matches.single['status'];
+    if(!const ['planned','in_progress','blocked'].contains(prior)||prior==status)_denied('invalid_request');
     final d=await _agendaRequest(companyId,data:{'operation':'status','taskId':taskId,'status':status,'reason':reason.trim()},adminOnly:status=='cancelled');
     final task=d['task'];
     if(!_agendaTaskValid(task,companyId)||task['id']!=taskId||task['status']!=status)_denied('invalid_response');
