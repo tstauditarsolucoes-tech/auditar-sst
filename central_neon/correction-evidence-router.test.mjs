@@ -43,3 +43,29 @@ test('refuse cross-company response and map conflict',async()=>{
  const conflict=createCorrectionEvidenceRouter({verify:async()=> 'qa',transaction:async()=>{throw Object.assign(Error(),{code:'23514'});}});
  assert.equal((await conflict(req('','POST',submission))).status,409);
 });
+
+test('technical review checks role, company and finding before writing',async()=>{
+ let role='tecnico',scope=f,denied=false,reviewCalls=0,hashes=[];
+ const h=createCorrectionEvidenceRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role}}]};
+  if(sql.includes('finding_correction_evidence_v1')){
+   assert.deepEqual(args,[c,f,'list',null]);
+   return {rows:[{result:{ok:true,companyId:c,findingId:scope,items:[{id}]}}]};
+  }
+  assert.match(sql,/review_correction/);reviewCalls++;
+  assert.deepEqual(args.slice(0,2),[c,id]);assert.equal(args[4],other);assert.match(args[5],/^[a-f0-9]{64}$/);hashes.push(args[5]);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{correction_id:id,finding_status:args[2]==='approved'?'resolved':'open'}}]};
+ })});
+ const suffix='/'+id+'/review',payload={operationId:other,decision:'approved',reason:'Conferido',confirmed:true};
+ assert.equal((await h(req(suffix,'POST',payload,false))).status,401);
+ assert.equal((await h(req(suffix,'POST',{...payload,confirmed:false}))).status,400);
+ assert.equal((await h(req(suffix,'POST',{...payload,decision:'rejected',reason:' '}))).status,400);
+ role='cliente';assert.equal((await h(req(suffix,'POST',payload))).status,403);
+ role='tecnico';scope=other;assert.equal((await h(req(suffix,'POST',payload))).status,404);
+ assert.equal(reviewCalls,0);scope=f;
+ let r=await h(req(suffix,'POST',payload));assert.equal(r.status,200);assert.equal((await r.json()).findingStatus,'resolved');
+ r=await h(req(suffix,'POST',payload));assert.equal(r.status,200);assert.equal(hashes[0],hashes[1]);
+ r=await h(req(suffix,'POST',{...payload,decision:'rejected',reason:'Proteção incompleta'}));assert.equal((await r.json()).findingStatus,'open');assert.notEqual(hashes[1],hashes[2]);
+ denied=true;assert.equal((await h(req(suffix,'POST',payload))).status,403);
+});
