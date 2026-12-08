@@ -175,3 +175,19 @@ test('member profile mapping needs explicit confirmation and scoped technical ac
  assert.equal((await h(req(path+'/'+member,'PUT',data))).status,200);
  denied=true;assert.equal((await h(req(path+'/'+member,'PUT',data))).status,403);
 });
+
+test('minutes publication uses authenticated read, explicit privacy review and private PDF',async()=>{
+ const meeting='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',path='/api/v1/companies/'+c+'/cipa/meetings/'+meeting+'/minutes-publication';
+ let denied=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_minutes_publication_v1/);assert.equal(args[0],c);assert.equal(args[1],meeting);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{ok:true,companyId:c,meetingId:meeting,companyName:'QA',mandateTitle:'QA',title:'QA',startsAt:'2026-12-08T09:00:00-03:00',endsAt:'2026-12-08T10:00:00-03:00',format:'online',kind:'ordinary',content:'QA decision',participants:[{name:'QA',role:'Titular',status:'present',participation:'online'}],revision:2,validatedBy:'QA',validatedAt:'2026-12-08T10:01:00-03:00',attendanceFingerprint:'a'.repeat(64),certifiedSignature:false,attendanceNotesOmitted:true}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path+'/share','PUT',{baseVersion:0,shared:true}))).status,400);
+ assert.equal((await h(req(path+'/share','PUT',{baseVersion:0,shared:true,confirmedPrivacyReview:true}))).status,200);
+ const r=await h(req(path+'/pdf'));assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/pdf');assert.match(r.headers.get('cache-control'),/no-store/);assert.match(await r.text(),/^%PDF/);
+ denied=true;assert.equal((await h(req(path+'/pdf'))).status,403);
+});
