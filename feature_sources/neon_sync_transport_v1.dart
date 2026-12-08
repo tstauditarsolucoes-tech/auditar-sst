@@ -91,16 +91,17 @@ class NeonSyncTransport {
   final Uri origin;
   final String expectedEpoch;
   final String expectedAccount;
+  final String? expectedCompany;
   final SessionToken token;
   final CentralSender _send;
   NeonSyncTransport({required this.origin,required this.expectedEpoch,
-    required this.expectedAccount,required this.token,CentralSender? sender})
+    required this.expectedAccount,this.expectedCompany,required this.token,CentralSender? sender})
     : _send = sender ?? _https {
     if (origin.scheme != 'https' || origin.host.isEmpty ||
         origin.userInfo.isNotEmpty || origin.hasQuery || origin.hasFragment ||
         (origin.path.isNotEmpty && origin.path != '/') ||
         !_epoch.hasMatch(expectedEpoch) || expectedAccount.trim().isEmpty ||
-        expectedAccount.length>512) _bad('invalid_configuration');
+        expectedAccount.length>512 || (expectedCompany!=null && !_uuid.hasMatch(expectedCompany!))) _bad('invalid_configuration');
   }
 
   Future<Map<String,dynamic>> _request(String method,String path,
@@ -147,6 +148,7 @@ class NeonSyncTransport {
 
   Future<Map<String,dynamic>> push(CentralBatch batch) async {
     if (batch.epoch != expectedEpoch) _bad('epoch_mismatch');
+    if(expectedCompany!=null && batch.companyId!=expectedCompany) _bad('scope_mismatch');
     await verifyEpoch();
     final r = await _request('POST','/api/v1/companies/${batch.companyId}/sync/push',
         query:{'epoch':expectedEpoch},body:batch.body);
@@ -170,6 +172,7 @@ class NeonSyncTransport {
   }
 
   Future<Map<String,dynamic>> pull(String companyId,int since,{int limit=100}) async {
+    if(expectedCompany!=null && companyId!=expectedCompany) _bad('scope_mismatch');
     if (!_uuid.hasMatch(companyId) || !_version(since) || limit<1 || limit>500) _bad('invalid_cursor');
     await verifyEpoch();
     final r = await _request('GET','/api/v1/companies/$companyId/sync/pull',
