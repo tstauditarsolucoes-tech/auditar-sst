@@ -121,3 +121,9 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 
 - Run 47960376870 SUCCESS. Neon Auth da branch sst-api-homologacao confirmado: better_auth, banco neondb, base e JWKS disponíveis. `neon-auth-adapter.mjs` implementa o fluxo REST sign-in/email, token JWT ou troca da sessão via /token, verificação jose de assinatura/issuer/audience/alg/exp/iat/sub e comparação com usuário autenticado; sem persistir cookie ou senha. Referências: https://neon.com/docs/auth/authentication-flow e https://better-auth.com/docs/plugins/jwt. Testes simulam provedor e biblioteca jose; ainda validar login real, cookie, issuer/audience/alg e configuração de origem permitida com usuário de teste autorizado.
 - `native-runtime.mjs` compõe autenticação, pool, rate limiter, roteador e mídia. Exige SST_NATIVE_ENABLED=true e SST_ENVIRONMENT=homologacao. Template sem segredos. Ainda não há entrypoint Vercel, dependências instaladas, pool real, configuração protegida ou implantação. Não usar banco de produção; não expor credenciais nem ativar contas importadas automaticamente.
+
+
+## Pacote Vercel de homologação desativado
+
+- Run 47960685094 SUCCESS (Neon Auth simulado). `central_neon` agora contém package.json, vercel.json, api/native.mjs, api/health.mjs e página mínima de homologação; Node 22, pg/jose com versões fixadas. O primeiro build é bloqueado por releaseEnabled=false independente de variáveis herdadas; ambiente production também bloqueado. Conexão futura exige host da branch sst-api-homologacao, papel auditar_sst_api, banco neondb e TLS validado. Sem credenciais no GitHub.
+- O pacote é somente API nativa de homologação, não substitui painel original e não contém todas as rotas da v0.16.0. Preview isolado sem ativação, sem uso de banco real. Testes de montagem e rotas ainda precisam ser conferidos. Vercel: https://vercel.com/docs/functions/runtimes/node-js e https://vercel.com/docs/headers/request-headers.

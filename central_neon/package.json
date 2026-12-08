@@ -1,0 +1,12 @@
+{
+  "name": "auditar-sst-native-homologacao",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "pg": "8.23.1",
+    "jose": "6.2.19"
+  }
+}
