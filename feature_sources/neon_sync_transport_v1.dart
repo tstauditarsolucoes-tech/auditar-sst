@@ -53,7 +53,7 @@ class CentralBatch {
   }) {
     if (!_uuid.hasMatch(companyId) || !_epoch.hasMatch(epoch) ||
         !_uuid.hasMatch(operationId) || !_id(deviceId) ||
-        !const ['android','windows'].contains(platform) ||
+        (!const ['android','windows'].contains(platform) && !(platform=='web' && epoch.startsWith('sst-qa-'))) ||
         changes.isEmpty || changes.length > 250) _bad('invalid_batch');
     final versions = <String,int>{};
     for (final row in changes) {
