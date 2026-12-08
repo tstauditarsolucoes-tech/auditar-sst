@@ -10,6 +10,7 @@ import 'neon_browser_transport_v1.dart';
 import 'neon_media_queue_v1.dart';
 import 'neon_original_ronda_photos_v1.dart';
 import 'neon_original_ronda_codec_v1.dart';
+import 'neon_ronda_report_evidence_v1.dart';
 import 'neon_sync_transport_v1.dart';
 
 class NeonBrowserQaRonda {
@@ -79,6 +80,12 @@ class NeonBrowserQaRonda {
       result[row['slot'] as int]=Uint8List.fromList(bytes);
     }
     return Map.unmodifiable(result);
+  }
+  // Explicit QA binding to the original renderer input; no global store.
+  RondaReportEvidence reportEvidence(){
+    _check();
+    return RondaReportEvidence(companyId:companyId,authorized:()=>!_closed,
+      reader:(record,manifest)=>evidence(recordId:record,manifest:manifest));
   }
   Future<int> pendingCount(){_check();return _queue.pendingCount();}
   // Explicit QA action only. Server must have accepted the corresponding

@@ -105,6 +105,10 @@ Future<void> rondaProbe()async{
    check(local.length==2&&local[1]!.last==217&&local[2]!.last==2&&reads==0,'local evidence restored without network');
    local[1]![0]=0;
    check((await q.evidence(recordId:record,manifest:manifest))[1]![0]==255,'read copy immutable');
+   final report=q.reportEvidence();
+   final payload={'roundType':'RONDA_EXPRESSA','photoAssets':manifest};
+   final reportPhotos=await report.read(company,record,payload);
+   check(reportPhotos.length==2&&reportPhotos.first.last==217&&reportPhotos.last.last==2&&reads==0,'original report evidence supplied offline');
    mode='bad_ack';await fails(()async{await q.sendOnce();},'invalid_media_ack');
    check(await q.pendingCount()==2,'bad receipt preserves both');
    mode='ok';check(await q.sendOnce(),'first confirmed');
@@ -114,6 +118,11 @@ Future<void> rondaProbe()async{
    check(calls==4,'bounded attempts');
    final remote=await q.evidence(recordId:record,manifest:manifest);
    check(remote.length==2&&remote[1]!.last==217&&remote[2]!.last==2&&reads==2,'confirmed evidence restored privately');
+   final confirmedReport=await report.read(company,record,payload);
+   check(confirmedReport.length==2&&reads==4,'same report reader after confirmation');
    mode='bad_read';await fails(()async{await q.evidence(recordId:record,manifest:manifest);},'media_integrity_error');
+   await fails(()async{await report.read(company,record,payload);},'media_integrity_error');
+   await q.close();
+   await fails(()async{await report.read(company,record,payload);},'forbidden');
  }finally{await q.close();a.logout();}
 }

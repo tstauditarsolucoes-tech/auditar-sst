@@ -9,6 +9,7 @@ on:
       - 'feature_sources/neon_media_queue_v1.dart'
       - 'feature_sources/neon_original_ronda_photos_v1.dart'
       - 'feature_sources/neon_original_ronda_codec_v1.dart'
+      - 'feature_sources/neon_ronda_report_evidence_v1.dart'
       - '.github/workflows/test-neon-browser-storage-v1.yml'
   workflow_dispatch:
 permissions:
@@ -28,7 +29,7 @@ jobs:
       - name: Montar banco de teste separado sem dados reais
         run: |
           mkdir -p .qa_web_storage/web
-          cp feature_sources/neon_{browser_qa_store,browser_qa_store_probe,browser_qa_ronda,browser_transport,device_auth,media_queue,original_ronda_photos,original_ronda_codec,sync_transport,sync_inbox,sync_outbox}_v1.dart .qa_web_storage/web/
+          cp feature_sources/neon_{browser_qa_store,browser_qa_store_probe,browser_qa_ronda,browser_transport,device_auth,media_queue,original_ronda_photos,original_ronda_codec,ronda_report_evidence,sync_transport,sync_inbox,sync_outbox}_v1.dart .qa_web_storage/web/
           cat > .qa_web_storage/pubspec.yaml <<'EOF'
           name: sst_browser_storage_qa
           publish_to: none
