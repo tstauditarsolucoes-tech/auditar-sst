@@ -32,6 +32,17 @@ assert.equal(home.view,'overview');assert.equal(center.view,'safety');
 const cards=home.children.find(n=>n.className==='nc20-grid');
 assert.equal(cards.children.length,4);
 assert.equal(cards.children[0].children[1].textContent,'1');
+const hero=home.children.find(n=>n.className==='nc23-hero');
+assert.equal(hero.children[1].children[1].textContent,'50%');
+const stats=home.children.find(n=>n.className==='nc23-stats');
+assert.equal(stats.children.length,4);
+assert.equal(stats.children[1].children[1].textContent,'1');
+assert.equal(stats.children[2].children[1].textContent,'0');
+assert.equal(stats.children[3].children[1].textContent,'1');
+const quick=home.children.find(n=>n.className==='nc23-quick');
+assert.equal(quick.children[1].children.length,2);
+assert.ok(css.includes('V23 — executive overview'));
+
 cards.children[0].onclick();assert.equal(ctx.view,'safety');
 const list=center.children.find(n=>n.className==='nc20-list');assert.equal(list.children.length,1);
 assert.equal(list.children[0].children[1].textContent,'Proteção de máquina');
