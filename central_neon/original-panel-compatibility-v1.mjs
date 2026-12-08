@@ -5,17 +5,18 @@ import {createSstDatabase} from './native-infrastructure.mjs';
 import {postgresOptions} from './native-hosting.mjs';
 import {checkNativeDatabase} from './native-preflight.mjs';
 import {createLegacyReadRouter} from './legacy-read-router-v1.mjs';
+import {isReportExtension,runReportExtension} from './original-report-extension-v1.mjs';
 const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech';
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
 const reply=(status,data)=>Response.json(data,{status,headers});
 const fail=(status,message)=>reply(status,{ok:false,message});
 const hash=value=>createHash('sha256').update(value).digest('hex');
-async function read(req){
+async function read(req,maxBytes=4096){
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!req.body||(req.headers.has('content-encoding')&&req.headers.get('content-encoding')!=='identity'))return null;
  const reader=req.body.getReader(),chunks=[];let n=0;
- try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>4096){await reader.cancel();return null;}chunks.push(Buffer.from(value));}
+ try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>maxBytes){await reader.cancel();return null;}chunks.push(Buffer.from(value));}
  const p=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,n)));
- return p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===2&&typeof p.method==='string'&&Array.isArray(p.args)?p:null;
+ return p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===2&&typeof p.method==='string'&&Array.isArray(p.args)&&(n<=4096||isReportExtension(p.method))?p:null;
  }catch{return null;}finally{reader.releaseLock();}
 }
 export function createOriginalPanelCompatibility({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase}){
@@ -24,7 +25,7 @@ export function createOriginalPanelCompatibility({env,Pool,jose,preflight=checkN
   if(env.SST_ORIGINAL_PANEL_QA!=='true')return null;
   if(u.origin!==origin||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||env.SST_ENVIRONMENT!=='homologacao'||request.headers.get('origin')!==origin)return fail(403,'Acesso não autorizado.');
   if(request.method!=='POST'||u.search)return fail(405,'Solicitação inválida.');
-  const p=await read(request);if(!p)return fail(400,'Solicitação inválida.');
+  const p=await read(request,/^Bearer [0-9a-f]{64}$/.test(request.headers.get('authorization')??'')?2900000:4096);if(!p)return fail(400,'Solicitação inválida.');
   const login=p.method==='agUnifiedLogin',logout=['agLogout','clientPortalLogout'].includes(p.method);
   const token=/^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('authorization')??'')?.[1];
   if(login){
@@ -52,6 +53,7 @@ export function createOriginalPanelCompatibility({env,Pool,jose,preflight=checkN
    }
    if(logout){if((await session('','revoke',hash(token)))?.ok!==true)return fail(503,'Central indisponível.');return reply(200,{ok:true});}
    const verify=async t=>{if(t!==token)throw Error('invalid token');const s=await session('','resolve',hash(t));if(s?.ok!==true||typeof s.subject!=='string'||!s.subject)throw Error('invalid session');return s.subject;};
+   if(isReportExtension(p.method)){let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}return await runReportExtension({payload:p,subject,transaction});}
    const router=createLegacyReadRouter({verify,transaction,enabled:true,tokenFormat:'opaque'});
    return await router(new Request(u.href,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(p)}));
   }catch(e){return fail(e?.code==='42501'?403:e?.code==='54000'?429:503,e?.code==='42501'?'Acesso não autorizado.':e?.code==='54000'?'Limite de sessões atingido.':'Central indisponível.');}
