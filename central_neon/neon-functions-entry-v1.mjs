@@ -4,7 +4,7 @@ import {createNeonFunctionsHandler} from './neon-functions-adapter-v1.mjs';
 import {createHostedProbe} from './neon-hosted-probe-v1.mjs';
 import {checkNativeDatabase} from './native-preflight.mjs';
 import {makeProbeStorage} from './neon-probe-storage-v1.mjs';
-const handler=createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose});
+const handler=createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose,makeObjectStorage:makeProbeStorage});
 const probe=createHostedProbe({env:process.env,Pool:pg.Pool,preflight:checkNativeDatabase,makeStorage:makeProbeStorage});
 export default {async fetch(request){
  const u=new URL(request.url);
