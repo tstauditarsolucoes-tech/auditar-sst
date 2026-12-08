@@ -36,3 +36,31 @@ test('signed-looking invalid JWT never reaches preflight or database',async()=>{
  assert.equal((await h(req('/api/v1/device/session'))).status,401);
  assert.equal(touched,0);
 });
+
+const objectPath='/api/v1/companies/00000000-0000-4000-8000-000000000001/external-reports/00000000-0000-4000-8000-000000000002/storage-check';
+const objectEnv={...env,SST_EXTERNAL_REPORT_OBJECTS:'true',AWS_ENDPOINT_URL_S3:'https://br-noisy-mode-bess53yc.storage.c-9.us-east-2.aws.neon.tech',AWS_REGION:'us-east-2',AWS_ACCESS_KEY_ID:'fake',AWS_SECRET_ACCESS_KEY:'fake'};
+const objectReq=(body='{"confirmedNewDataSource":true}',token='a.b.c')=>new Request(origin+objectPath,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body});
+test('object copy route requires separate opt-in and explicit confirmation',async()=>{
+ let touches=0;
+ const opts={Pool:class{constructor(){touches++;}},makeAuth,preflight:async()=>{touches++;return {ok:true};}};
+ assert.equal((await createNeonFunctionsHandler({...opts,env})(objectReq())).status,503);
+ const handler=createNeonFunctionsHandler({...opts,env:objectEnv});
+ assert.equal((await handler(objectReq('{"confirmedNewDataSource":false}'))).status,400);
+ assert.equal((await handler(objectReq('{"confirmedNewDataSource":true,"key":"elsewhere"}'))).status,400);
+ assert.equal((await handler(objectReq('x'.repeat(257)))).status,400);
+ assert.equal(touches,0);
+});
+test('authorized object check uses server-derived scope and closes resources',async()=>{
+ let dbClosed=0,storageClosed=0,calls=0;
+ const handler=createNeonFunctionsHandler({env:objectEnv,Pool:class{async end(){dbClosed++;}},makeAuth,preflight:async()=>({ok:true}),
+  makeDatabase:()=>({transaction:async()=>{}}),
+  makeObjectStorage:opts=>{assert.equal(opts.endpoint,objectEnv.AWS_ENDPOINT_URL_S3);return {close(){storageClosed++;}};},
+  makeObjectBridge:({enabled})=>async args=>{calls++;assert.equal(enabled,true);assert.equal(args.subject,'synthetic-subject');assert.equal(args.company,'00000000-0000-4000-8000-000000000001');assert.equal(args.reportId,'00000000-0000-4000-8000-000000000002');assert.equal(args.confirmedNewDataSource,true);return {ok:true,shadowVerified:true};}
+ });
+ const r=await handler(objectReq());assert.equal(r.status,200);assert.equal((await r.json()).shadowVerified,true);assert.deepEqual([calls,dbClosed,storageClosed],[1,1,1]);
+});
+test('invalid JWT for PDF copy never opens database or storage',async()=>{
+ let touched=0;
+ const h=createNeonFunctionsHandler({env:objectEnv,Pool:class{constructor(){touched++;}},makeAuth:()=>({verify:async()=>{throw Error('invalid signature');}}),preflight:async()=>{touched++;return {ok:true};},makeObjectStorage:()=>{touched++;}});
+ assert.equal((await h(objectReq())).status,401);assert.equal(touched,0);
+});
