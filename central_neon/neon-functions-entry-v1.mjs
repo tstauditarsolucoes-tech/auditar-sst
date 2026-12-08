@@ -15,7 +15,9 @@ const originalPanel=createOriginalPanelCompatibility({env:process.env,Pool:pg.Po
 import {createDeviceTransition} from './device-transition-v1.mjs';
 const deviceTransition=createDeviceTransition({env:process.env,Pool:pg.Pool,jose});
 const adminLogin=createAdminLoginPilot({env:process.env,Pool:pg.Pool,jose});
-const handler=createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose,makeObjectStorage:makeProbeStorage});
+import {createOriginalAiSyntheticPolicy} from './original-ai-synthetic-policy-v1.mjs';
+const aiQaPolicy=createOriginalAiSyntheticPolicy(process.env);
+const handler=createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose,makeObjectStorage:makeProbeStorage,aiPrivacyPolicy:aiQaPolicy?.approvePayload??null,aiPgrResolver:aiQaPolicy?.resolvePgr??null});
 const probe=createHostedProbe({env:process.env,Pool:pg.Pool,preflight:checkNativeDatabase,makeStorage:makeProbeStorage});
 export default {async fetch(request){
  const admin=await adminLogin(request);if(admin)return admin;
