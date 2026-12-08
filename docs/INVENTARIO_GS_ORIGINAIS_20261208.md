@@ -76,6 +76,20 @@ Duplicatas normalizadas: WorksiteFollowupCloud.gs → WorksiteFollowupCloud.txt;
 - [ ] `test_notifications`
 - [ ] `worksite_followup_sync_v1`
 
+## Rotas delegadas de autenticação (multiuser.txt)
+
+Além das 24 ações tratadas diretamente em `doPost`, `handleAuthAction_` recebe sete ações adicionais. Total: 31 ações de entrada identificadas, sem contar métodos HTML via `google.script.run`.
+
+- [ ] `auth_status`
+- [ ] `auth_bootstrap_admin`
+- [ ] `auth_login`
+- [ ] `auth_session`
+- [ ] `auth_logout`
+- [ ] `auth_users_list`
+- [ ] `auth_user_save`
+
+A migração deve preservar o comportamento e as permissões dos usuários, substituindo os mecanismos de autenticação antigos por autenticação central segura; não copiar a chave compartilhada para clientes nem reativar bootstrap público. A presença de uma rota correspondente não comprova paridade. O roteador de notificações atual configura preferências, mas explicitamente não envia e-mails nem executa tarefas agendadas. Validar envio de relatório individual, alertas e relatórios semanais/mensais antes de retirar o Apps Script. Não alterar produção nesta auditoria.
+
 ## Checklist por declaração
 
 ### WorksiteFollowupCloud.txt (2)
