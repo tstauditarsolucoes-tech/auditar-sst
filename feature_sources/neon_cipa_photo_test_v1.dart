@@ -12,5 +12,14 @@ void main(){
   expect(decoded.width,1600);expect(decoded.height,800);
   expect(decoded.exif.isEmpty,true);
  });
+ test('profile photo is bounded to 480 pixels and 256 KiB',(){
+  final source=img.Image(width:900,height:600);
+  img.fill(source,color:img.ColorRgb8(40,80,120));
+  final bytes=prepareCipaProfilePhoto(img.encodePng(source));
+  expect(bytes.length,lessThanOrEqualTo(262144));
+  final decoded=img.decodeJpg(bytes)!;
+  expect(decoded.width,480);expect(decoded.height,320);
+  expect(decoded.exif.isEmpty,true);
+ });
  test('invalid image rejected',()=>expect(()=>prepareCipaPhoto(Uint8List(32)),throwsStateError));
 }

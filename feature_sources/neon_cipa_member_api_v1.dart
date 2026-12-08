@@ -305,4 +305,30 @@ class NeonCipaMemberApi {
   if(bytes.length<16||crypto.sha256.convert(bytes).toString()!=res.headers['x-content-sha256'])_fail('Integridade da foto não conferida.');
   return Uint8List.fromList(bytes);
  }
+
+ String get _profilePhotoPath{
+  if(!hasSession)_fail('Entre novamente.');
+  return _mandate+'/members/'+_profile!.memberId+'/profile-photo';
+ }
+ Future<({int revision,Uint8List? bytes})> readProfilePhoto()async{
+  final r=await _call('GET',_profilePhotoPath,token:_token);
+  if(r['memberId']!=_profile?.memberId||r['revision'] is! int||r['hasPhoto'] is! bool||r['canEdit']!=true)_fail('Foto de perfil inválida.');
+  Uint8List? bytes;
+  if(r['hasPhoto']==true){
+   final encoded=r['base64'];
+   if(encoded is! String||encoded.length>349528)_fail('Foto de perfil inválida.');
+   bytes=base64Decode(encoded);
+   if(bytes.length<16||bytes.length>262144||crypto.sha256.convert(bytes).toString()!=r['sha256'])_fail('Integridade da foto não conferida.');
+  }
+  return (revision:r['revision'] as int,bytes:bytes);
+ }
+ Future<void> saveProfilePhoto(int revision,Uint8List bytes)async{
+  if(revision<0||bytes.length<16||bytes.length>262144)_fail('Foto de perfil deve ter até 256 KB.');
+  final r=await _call('PUT',_profilePhotoPath,token:_token,data:{'baseVersion':revision,'base64':base64Encode(bytes),'confirmed':true});
+  if(r['memberId']!=_profile?.memberId||r['hasPhoto']!=true)_fail('Salvamento não confirmado.');
+ }
+ Future<void> removeProfilePhoto(int revision)async{
+  final r=await _call('POST',_profilePhotoPath+'/remove',token:_token,data:{'baseVersion':revision,'confirmed':true});
+  if(r['memberId']!=_profile?.memberId||r['hasPhoto']!=false)_fail('Remoção não confirmada.');
+ }
 }

@@ -26,6 +26,7 @@ yaml=yaml.replace(anchor,anchor+"  http: ^1.3.0\n  file_picker: 10.3.10\n  image
 pubspec.write_text(yaml,encoding="utf-8")
 
 pairs={
+    "feature_sources/neon_cipa_profile_photo_v1.dart": "lib/screens/neon_cipa_profile_photo.dart",
     "feature_sources/neon_cipa_photo_v1.dart": "lib/services/neon_cipa_photo.dart",
     "feature_sources/neon_cipa_correction_editor_v1.dart": "lib/screens/neon_cipa_correction_editor.dart",
     "feature_sources/neon_cipa_photo_test_v1.dart": "test/neon_cipa_photo_test.dart",

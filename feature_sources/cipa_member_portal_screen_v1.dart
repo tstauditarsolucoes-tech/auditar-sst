@@ -12,11 +12,12 @@ class CipaMemberPortalScreen extends StatefulWidget {
     this.view, this.sessionVerified=false,
     this.onRefresh, this.onLogout, this.onAcknowledgeMeeting,
     this.onReportProgress, this.onRequestSupport, this.onObserve,
-    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,this.documentDetails,this.correctionDetails,
+    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,this.documentDetails,this.correctionDetails,this.profilePhoto,
   });
   final String companyName,mandateLabel;
   final CipaMemberView? view;
   final bool sessionVerified,neonPilot;
+  final Widget? profilePhoto;
   final Widget Function(CipaMemberItem item)? meetingDetails,documentDetails,correctionDetails;
   final Future<void> Function()? onRefresh,onLogout;
   final Future<void> Function(String id)? onAcknowledgeMeeting;
@@ -321,7 +322,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
             icon:const Icon(Icons.text_increase),
             label:Text(largerLetters?'Letras normais':'Letras maiores')),
         ]),
-        CipaMemberAccessHeader(profile:profile,
+        CipaMemberAccessHeader(profile:profile,profilePhoto:widget.profilePhoto,
           companyName:widget.companyName,mandateLabel:widget.mandateLabel),
         Card(child:Padding(padding:const EdgeInsets.all(16),
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[

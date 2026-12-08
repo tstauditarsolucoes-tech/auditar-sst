@@ -11,11 +11,13 @@ class CipaMemberAccessHeader extends StatelessWidget {
     required this.profile,
     required this.companyName,
     required this.mandateLabel,
+    this.profilePhoto,
   });
 
   final CipaMemberAccessProfile profile;
   final String companyName;
   final String mandateLabel;
+  final Widget? profilePhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +39,7 @@ class CipaMemberAccessHeader extends StatelessWidget {
                 ),
               ],
             ),
+            if(profilePhoto!=null) ...[const SizedBox(height:10),profilePhoto!],
             const SizedBox(height: 10),
             Text(
               profile.displayName,

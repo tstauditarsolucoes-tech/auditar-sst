@@ -229,3 +229,20 @@ test('private correction photo pair requires consent, scoped access and verified
  corrupt=true;assert.equal((await h(req(path+'/before'))).status,503);
  denied=true;assert.equal((await h(req(path+'/before'))).status,403);
 });
+
+test('private profile photo uses scoped operations and explicit confirmation',async()=>{
+ const m='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',id='cccccccc-cccc-4ccc-cccc-cccccccccccc',path='/api/v1/companies/'+c+'/cipa/mandates/'+m+'/members/'+id+'/profile-photo';
+ let denied=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_profile_photo_v1/);assert.deepEqual(args.slice(0,3),[c,m,id]);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{ok:true,memberId:id,revision:1,hasPhoto:args[3]==='save',canEdit:true}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ assert.equal((await h(req(path))).status,200);
+ const data={baseVersion:0,base64:Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9','hex').toString('base64'),confirmed:true};
+ assert.equal((await h(req(path,'PUT',{...data,confirmed:false}))).status,400);
+ assert.equal((await h(req(path,'PUT',data))).status,200);
+ assert.equal((await h(req(path+'/remove','POST',{baseVersion:1,confirmed:true}))).status,200);
+ denied=true;assert.equal((await h(req(path))).status,403);
+});
