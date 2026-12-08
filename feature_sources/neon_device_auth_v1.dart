@@ -32,14 +32,15 @@ class NeonDeviceAuth {
   final String epoch;
   final DeviceAuthSender _send;
   final DeviceAuthSender _aiSend;
+  final CentralSender? _syncSend;
   final Future<Uint8List> Function(Uri,String) _photoSend;
   String? _token;
   DeviceProfile? _profile;
   int _generation=0;
   bool _busy=false;
   bool _refreshBusy=false;
-  NeonDeviceAuth({required this.origin,required this.epoch,DeviceAuthSender? sender,DeviceAuthSender? aiSender,Future<Uint8List> Function(Uri,String)? photoSender})
-    : _send=sender??_https, _aiSend=aiSender??sender??_httpsAi, _photoSend=photoSender??_httpsPhoto {
+  NeonDeviceAuth({required this.origin,required this.epoch,DeviceAuthSender? sender,DeviceAuthSender? aiSender,Future<Uint8List> Function(Uri,String)? photoSender,CentralSender? syncSender})
+    : _send=sender??_https, _aiSend=aiSender??sender??_httpsAi, _photoSend=photoSender??_httpsPhoto, _syncSend=syncSender {
     if(origin.scheme!='https'||origin.host.isEmpty||origin.userInfo.isNotEmpty||
        origin.hasQuery||origin.hasFragment||(origin.path.isNotEmpty&&origin.path!='/')||
        !RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch)) _denied('invalid_configuration');
@@ -528,7 +529,7 @@ class NeonDeviceAuth {
   NeonSyncTransport transportFor(String companyId,{CentralSender? sender}){
     final p=_profile,generation=_generation;
     if(p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');
-    return NeonSyncTransport(origin:origin,expectedEpoch:epoch,expectedAccount:p.account,expectedCompany:companyId,sender:sender,
+    return NeonSyncTransport(origin:origin,expectedEpoch:epoch,expectedAccount:p.account,expectedCompany:companyId,sender:sender??_syncSend,
       token:()async{
         final t=_token,now=_profile;
         if(generation!=_generation||t==null||now==null||

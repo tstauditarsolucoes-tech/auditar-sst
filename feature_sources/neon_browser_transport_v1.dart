@@ -163,7 +163,7 @@ class NeonBrowserTransport {
     if((r.status==200||r.status==201)&&r.headers['content-type']?.split(';').first.trim()!='application/json')_fail('invalid_response');
     return CentralResponse(r.status,utf8.decode(r.bytes));
   }
-  NeonDeviceAuth auth(String epoch)=>NeonDeviceAuth(origin:origin,epoch:epoch,sender:request,aiSender:ai,photoSender:photo);
+  NeonDeviceAuth auth(String epoch)=>NeonDeviceAuth(origin:origin,epoch:epoch,sender:request,aiSender:ai,photoSender:photo,syncSender:sync);
   NeonSyncTransport forCompany(NeonDeviceAuth session,String id){
     if(session.origin.origin!=origin.origin)_fail('invalid_configuration');
     return session.transportFor(id,sender:sync);

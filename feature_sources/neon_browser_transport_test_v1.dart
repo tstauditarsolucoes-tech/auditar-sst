@@ -31,12 +31,18 @@ void main(){
     return http.Response(jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':jwt,'profile':{'ok':true,'account':'qa','legacyUserId':'old-qa','name':'QA','role':'tecnico','companies':[{'id':company,'name':'QA','role':'technician','legacyId':'old-company'}],'requiresCompanyAssignment':false}}),200,headers:{'content-type':'application/json'});
    }
    expect(r.headers['authorization'],'Bearer $jwt');
+   if(r.url.path=='/api/v1/sync/capabilities')return http.Response(jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch}),200,headers:{'content-type':'application/json'});
    expect(r.url.path,'/api/v1/knowledge/models');
    return http.Response('{"ok":true,"data":{"ok":true,"items":[],"accepted":[],"conflicts":[],"nextCursor":null}}',200,headers:{'content-type':'application/json'});
   }));
   final auth=b.auth(epoch);final p=await auth.login('qa@example.com','qa-password');
   expect(p.legacyUserId,'old-qa');await auth.knowledgeModelsForLegacyUser('old-qa');
-  expect(calls,2);expect(b.forCompany(auth,company).expectedCompany,company);auth.logout();
+  expect(calls,2);expect(b.forCompany(auth,company).expectedCompany,company);
+  // Original session callers use auth.transportFor directly: this must not
+  // fall back to dart:io when executing in the browser.
+  await auth.transportFor(company).verifyEpoch();expect(calls,3);
+  auth.logout();
+  await expectLater(auth.refreshProfile(),throwsA(isA<CentralSyncException>()));
  });
  test('unsafe requests rejected before network',()async{
   var calls=0;final b=NeonBrowserTransport(documentUri:Uri.parse(root),client:(){calls++;return MockClient((_)async=>http.Response('',500));});

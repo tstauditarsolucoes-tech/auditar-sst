@@ -6,6 +6,7 @@ on:
       - 'feature_sources/neon_browser_transport*_v1.dart'
       - 'feature_sources/neon_device_auth_v1.dart'
       - 'feature_sources/neon_original_session_v1.dart'
+      - 'feature_sources/neon_original_auth*_v1.dart'
       - 'feature_sources/neon_ronda_capture*_v1.dart'
       - 'central_neon/private-media.mjs'
       - 'central_neon/private-media.test.mjs'
@@ -30,7 +31,7 @@ jobs:
       - name: Montar contratos existentes para navegador
         run: |
           mkdir -p .qa_web/test
-          cp feature_sources/neon_{device_auth,sync_transport,browser_transport,browser_transport_test,original_session}_v1.dart .qa_web/test/
+          cp feature_sources/neon_{device_auth,sync_transport,browser_transport,browser_transport_test,original_session,original_auth_native,original_auth_web}_v1.dart .qa_web/test/
           mv .qa_web/test/neon_browser_transport_test_v1.dart .qa_web/test/browser_transport_test.dart
           cp feature_sources/neon_ronda_capture_v1.dart .qa_web/test/
           cp feature_sources/neon_ronda_capture_test_v1.dart .qa_web/test/ronda_capture_test.dart
