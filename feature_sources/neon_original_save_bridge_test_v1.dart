@@ -1,0 +1,60 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'neon_original_save_bridge_v1.dart';
+import 'neon_original_company_map_v1.dart';
+import 'neon_device_auth_v1.dart';
+import 'neon_sync_outbox_v1.dart';
+import 'neon_sync_transport_v1.dart';
+import 'dart:convert';
+const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+const old='original-company';
+int seq=0;
+String op()=> '00000000-0000-4000-8000-'+(++seq).toString().padLeft(12,'0');
+void check(bool b,String m){if(!b)throw StateError(m);}
+Future<void> fails(Future<void> Function() f,String code)async{
+ try{await f();}on CentralSyncException catch(e){check(e.code==code,'expected '+code+' got '+e.code);return;}
+ throw StateError('expected '+code);
+}
+Future<void> main()async{
+ sqfliteFfiInit();
+ final db=await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+ try{
+  for(final ddl in [
+   'CREATE TABLE companies(id TEXT PRIMARY KEY,name TEXT NOT NULL,logo_path TEXT)',
+   'CREATE TABLE worksites(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,name TEXT NOT NULL,type TEXT NOT NULL)',
+   'CREATE TABLE sectors(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,name TEXT NOT NULL)',
+   'CREATE TABLE workers(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,name TEXT NOT NULL,aso_path TEXT)',
+   'CREATE TABLE inspections(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,area TEXT NOT NULL,checklist_type TEXT NOT NULL,date TEXT NOT NULL,status TEXT NOT NULL,technician_signature_path TEXT)',
+   'CREATE TABLE answers(id TEXT PRIMARY KEY,inspection_id TEXT NOT NULL,question_id TEXT NOT NULL,status TEXT NOT NULL)',
+   'CREATE TABLE non_conformities(id TEXT PRIMARY KEY,inspection_id TEXT NOT NULL,answer_id TEXT NOT NULL,code TEXT NOT NULL,description TEXT NOT NULL,created_at TEXT NOT NULL)',
+   'CREATE TABLE action_plans(id TEXT PRIMARY KEY,inspection_id TEXT NOT NULL,answer_id TEXT NOT NULL,non_conformity TEXT NOT NULL,corrective_action TEXT NOT NULL,priority TEXT NOT NULL,status TEXT NOT NULL)',
+   'CREATE TABLE device_sync_changes(id TEXT PRIMARY KEY)'
+  ]){await db.execute(ddl);}
+  await db.insert('companies',{'id':old,'name':'Original'});
+  await db.insert('device_sync_changes',{'id':'old-queue'});
+  Map<String,Object?> inspection(String id)=>{'id':id,'company_id':old,'area':'QA','checklist_type':'QA','date':'2026-12-08','status':'Rascunho','technician_signature_path':'local-only'};
+  await db.insert('inspections',inspection('historical'));
+  final p=DeviceProfile('qa','QA','tecnico',[const DeviceCompany(c,'QA','technician',old)],legacyUserId:'old-user');
+  final map=NeonOriginalCompanyMap.fromProfile(p,'old-user',old);
+  final out=NeonOutbox(db,account:'qa',companyId:c,epoch:'sst-qa-original-save',deviceId:'qa',platform:'windows',newOperationId:op);
+  bool allowed=true;
+  final bridge=NeonOriginalSaveBridge(mapping:map,outbox:out,authorized:()=>allowed,isolatedQaCopy:true);
+  await bridge.initialize();
+  await fails(()=>bridge.save(table:'inspections',id:'historical',write:(tx)async{throw StateError('must not run');}),'historical_record_requires_review');
+  await bridge.save(table:'inspections',id:'new',write:(tx)async{await tx.insert('inspections',inspection('new'));});
+  final queued=await out.pending();
+  check(queued.length==1,'new record only');
+  final payload=jsonDecode(queued.single['change_json'] as String)['payload'];
+  check(payload['company_id']==c&&!payload.containsKey('technician_signature_path'),'canonical company, no private path');
+  await bridge.save(table:'inspections',id:'new',write:(tx)async{await tx.update('inspections',{'status':'Finalizada'},where:'id=?',whereArgs:['new']);});
+  check((await out.pending()).single['local_version']==2,'version advances');
+  await fails(()=>bridge.save(table:'inspections',id:'failed',write:(tx)async{await tx.insert('inspections',{...inspection('failed'),'company_id':'other'});}), 'scope_mismatch');
+  check((await db.query('inspections',where:'id=?',whereArgs:['failed'])).isEmpty,'bad form transaction rolled back');
+  await fails(()=>bridge.save(table:'inspections',id:'closed',write:(tx)async{await tx.insert('inspections',inspection('closed'));allowed=false;}),'session_closed');
+  check((await db.query('inspections',where:'id=?',whereArgs:['closed'])).isEmpty,'session loss rolls back');
+  check((await db.query('inspections',where:'id=?',whereArgs:['new'])).single['technician_signature_path']=='local-only','local signature retained');
+  check((await db.query('device_sync_changes')).single['id']=='old-queue','legacy queue untouched');
+  check((await out.pending()).length==1,'no failed edit queued');
+  bridge.close();
+  print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
+ }finally{await db.close();}
+}
