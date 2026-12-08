@@ -146,3 +146,12 @@ test('monthly statement accepts validated month only and binds company and month
  assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_monthly_services_v1($1::uuid,$2::text) AS result',[company,'2026-12']]);
  for(const invalid of ['2026-13','GERAL','2026-1',company])assert.equal((await h(req('clientPortalMonthlyServices',[company,invalid]))).status,400);
 });
+
+test('global agenda read-only for admin with two validated date parameters',async()=>{
+ const f=fixture('admin',false),h=createLegacyReadRouter({...f,enabled:true}),args=['2026-12-01','2027-01-01'];
+ assert.equal((await h(req('clientPortalGlobalAgenda',args))).status,200);
+ assert.equal(f.calls[0][0],'SET TRANSACTION READ ONLY');
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_global_agenda_v1($1::date,$2::date) AS result',args]);
+ for(const role of ['cliente','tecnico'])assert.equal((await createLegacyReadRouter({...fixture(role,false),enabled:true})(req('clientPortalGlobalAgenda',args))).status,403);
+ for(const bad of ['GERAL',company,'2026-13-01'])assert.equal((await h(req('clientPortalGlobalAgenda',[bad,args[1]]))).status,400);
+});
