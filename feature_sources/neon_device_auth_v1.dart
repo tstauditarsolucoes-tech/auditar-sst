@@ -105,7 +105,7 @@ class NeonDeviceAuth {
   NeonSyncTransport transportFor(String companyId,{CentralSender? sender}){
     final p=_profile,generation=_generation;
     if(p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');
-    return NeonSyncTransport(origin:origin,expectedEpoch:epoch,expectedAccount:p.account,sender:sender,
+    return NeonSyncTransport(origin:origin,expectedEpoch:epoch,expectedAccount:p.account,expectedCompany:companyId,sender:sender,
       token:()async{
         final t=_token,now=_profile;
         if(generation!=_generation||t==null||now==null||
