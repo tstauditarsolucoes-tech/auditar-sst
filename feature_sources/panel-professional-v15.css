@@ -604,3 +604,45 @@
 .nc44-cancelled{background:#f2f3f5;border-color:#d2d5db;color:#545b65}
 @media(max-width:1050px){.nc44-days{grid-template-columns:repeat(3,minmax(0,1fr))}.nc44-blank{display:none}}
 @media(max-width:600px){.nc44-days{grid-template-columns:1fr}.nc44-day{min-height:70px}.nc44-event{font-size:14px}}
+
+/* V45 — final portal refinement: hierarchy, profile navigation and accessible controls. */
+@media screen{
+ .nc32-unavailable{display:none!important}
+ body.nc45-management-mode .nc24-nav-label,body.nc45-management-mode .v51-mobile-nav,body.v57-admin-central .v51-mobile-nav{display:none!important}
+ #dashboard .nc45-quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:16px 0}
+ #dashboard button.nc45-shortcut{display:grid;grid-template-columns:1fr auto;gap:4px 12px;text-align:left;align-items:center;padding:14px;min-height:76px;color:#102f4f;background:#fff;border:1px solid #dce4ec;border-radius:12px}
+ #dashboard .nc45-shortcut b{font-size:14px}
+ #dashboard .nc45-shortcut small{grid-column:1;color:#52677a;font-size:12px;font-weight:400}
+ #dashboard .nc45-shortcut span{grid-column:2;grid-row:1/3;font-size:22px;color:#176b54}
+ #dashboard button.nc45-shortcut:hover{background:#f0f8f5;border-color:#21816b}
+ #dashboard .v53-hero{background:linear-gradient(115deg,#102f4f,#165d62);padding:22px 24px}
+ #dashboard .v53-hero-actions{flex-wrap:wrap}
+ #dashboard .v53-company-actions{display:flex;flex-wrap:wrap;gap:8px}
+ #dashboard .v53-company-actions button{min-height:40px;white-space:normal}
+ #dashboard .nc29-header{flex-wrap:wrap}
+ #dashboard .nc44-event.nc45-conflict{border:2px solid #a91e2d;background:#fff0f1;color:#922333}
+ #dashboard .nc44-day h4{font-weight:700;color:#102f4f}
+ #dashboard .nc35-alert-row button{white-space:normal}
+ #dashboard .nc35-alert-row>div{flex:1}
+ #dashboard :is(.nc20-meta,.nc20-count,.nc29-row span,.nc35-alert-row span){line-height:1.55}
+ #dashboard .nc31-editor :is(input,textarea,select),#dashboard .nc20-field :is(input,select){font-size:14px;min-height:42px}
+ #dashboard button:disabled{cursor:not-allowed;opacity:.65}
+ #dashboard .nc32-plan-table th{position:sticky;top:0;z-index:1}
+ @media(max-width:760px){
+  #dashboard .welcome-strip{padding:14px}
+  #dashboard .welcome-strip h1{font-size:22px}
+  #dashboard .nc45-quick{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dashboard button.nc45-shortcut{padding:12px;min-height:78px}
+  #dashboard .nc32-client-toolbar{flex-wrap:wrap}
+  #dashboard .v53-company-actions button{flex:1 1 145px;min-height:44px}
+  #dashboard .v53-hero{padding:16px}
+  #dashboard .v53-hero-actions button{min-height:44px}
+  #dashboard .nc44-agenda .nc32-attention-head button{min-height:44px}
+  #dashboard .nc31-editor :is(input,textarea,select){font-size:16px}
+  body:has(#dashboard:not(.hidden)) .v51-mobile-nav{overflow-x:auto;padding-bottom:env(safe-area-inset-bottom,0px);gap:4px}
+  body:has(#dashboard:not(.hidden)) .v51-mobile-nav button{flex:1 0 auto;min-height:48px;min-width:54px;font-size:10px}
+  body.nc32-client-mode .v51-mobile-nav{justify-content:space-between}
+ }
+ @media(max-width:380px){#dashboard .nc45-quick{grid-template-columns:1fr}#dashboard .nc30-client-tiles{grid-template-columns:1fr}}
+ @media(prefers-reduced-motion:reduce){#dashboard *,#dashboard *::before,#dashboard *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+}
