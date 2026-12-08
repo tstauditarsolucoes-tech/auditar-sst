@@ -3,10 +3,11 @@
 // never rewritten in the installed database. Explicit edits only.
 import 'dart:convert';
 import 'neon_device_auth_v1.dart';
+import 'neon_original_ronda_codec_v1.dart';
 import 'neon_sync_transport_v1.dart';
 
-const _supported=<String>{'companies','worksites','sectors','workers','inspections','answers','non_conformities','action_plans'};
-const _direct=<String>{'worksites','sectors','workers','inspections'};
+const _supported=<String>{'companies','worksites','sectors','workers','inspections','answers','non_conformities','action_plans','sst_records'};
+const _direct=<String>{'worksites','sectors','workers','inspections','sst_records'};
 const _private=<String,Set<String>>{
  'companies':{'logo_path'},
  'workers':{'aso_path'},
@@ -48,6 +49,10 @@ class NeonOriginalCompanyMap {
   for(final key in _private[table]??const <String>{}){
    if(!outbound&&values[key]!=null&&values[key]!='')_fail('private_file_requires_upload');
    values.remove(key);
+  }
+  if(table=='sst_records'){
+   if(values['type']!='OBSERVACAO_SEGURANCA')_fail('unsupported_original_record');
+   values['payload']=outbound?NeonOriginalRondaCodec.outbound(values['payload']):NeonOriginalRondaCodec.mergeRemote(values['payload'],null);
   }
   // No implicit tombstones, binary fields, unknown nested data or local path fields.
   for(final e in values.entries){
