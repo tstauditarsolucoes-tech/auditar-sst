@@ -6,7 +6,8 @@ const methods=Object.freeze({
  clientPortalExternalReportFile:{mode:'file',argc:2},
  clientPortalExternalReportUpload:{mode:'upload',argc:3,write:true},
  clientPortalExternalReportPublish:{mode:'publish',argc:3,write:true},
- clientPortalFollowupOverview:{mode:'followup',argc:1}
+ clientPortalFollowupOverview:{mode:'followup',argc:1},
+ clientPortalRecordAccess:{mode:'access',argc:1,write:true}
 });
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
 const reply=(status,data)=>Response.json(data,{status,headers});
@@ -16,17 +17,17 @@ export async function runReportExtension({payload,subject,transaction}){
  const route=methods[payload.method];if(!route)return fail(404,'Função não habilitada.');
  const args=payload.args;
  if(args.length!==route.argc||typeof args[0]!=='string'||!uuid.test(args[0])||(route.argc>=2&&(typeof args[1]!=='string'||!uuid.test(args[1]))))return fail(400,'Parâmetros inválidos.');
- if(route.write&&(!args[2]||typeof args[2]!=='object'||Array.isArray(args[2])))return fail(400,'Dados inválidos.');
+ if(route.write&&route.mode!=='access'&&(!args[2]||typeof args[2]!=='object'||Array.isArray(args[2])))return fail(400,'Dados inválidos.');
  if(route.mode==='upload'&&JSON.stringify(args[2]).length>2800000)return fail(400,'PDF acima do limite de 2 MiB.');
  if(route.mode==='publish'&&Buffer.byteLength(JSON.stringify(args[2]))>400000)return fail(400,'Revisão acima do limite.');
  try{return await transaction(subject,async q=>{
   if(!route.write)await q('SET TRANSACTION READ ONLY',[]);
   const profile=(await q('SELECT auditar_sst.panel_session_v1() AS result',[])).rows[0]?.result;
-  if(profile?.ok!==true||!['admin','tecnico','cliente'].includes(profile.role)||(route.mode!=='followup'&&!['admin','tecnico'].includes(profile.role)))return fail(403,'Acesso não autorizado.');
+  if(profile?.ok!==true||!['admin','tecnico','cliente'].includes(profile.role)||(route.mode==='access'?profile.role!=='cliente':route.mode!=='followup'&&!['admin','tecnico'].includes(profile.role)))return fail(403,'Acesso não autorizado.');
   const scope=(await q('SELECT auditar_sst.original_visible_catalog_v1($1::uuid,false) AS result',[args[0]])).rows[0]?.result;
   if(scope?.ok!==true||scope.company?.id!==args[0])return fail(403,'Empresa indisponível.');
-  const sql=route.mode==='followup'?'SELECT auditar_sst.company_followup_v1($1::uuid,jsonb_build_object(\'limit\',200)) AS result':'SELECT auditar_sst.external_report_v1($1::uuid,$2::uuid,$3::text,$4::jsonb) AS result';
-  const params=route.mode==='followup'?[args[0]]:[args[0],args[1]??null,route.mode,route.write?JSON.stringify(args[2]):null];
+  const sql=route.mode==='access'?'SELECT auditar_sst.original_record_client_access_v1($1::uuid) AS result':route.mode==='followup'?'SELECT auditar_sst.company_followup_v1($1::uuid,jsonb_build_object(\'limit\',200)) AS result':'SELECT auditar_sst.external_report_v1($1::uuid,$2::uuid,$3::text,$4::jsonb) AS result';
+  const params=['access','followup'].includes(route.mode)?[args[0]]:[args[0],args[1]??null,route.mode,route.write?JSON.stringify(args[2]):null];
   const data=(await q(sql,params)).rows[0]?.result;
   if(!data||typeof data!=='object'||Array.isArray(data)||Buffer.byteLength(JSON.stringify(data))>8*1024*1024)return fail(503,'Consulta indisponível.');
   return reply(200,data);
