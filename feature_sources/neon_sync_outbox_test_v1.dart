@@ -69,8 +69,8 @@ Future<void> main() async {
     check((await q.pending()).length==1,'accepted current edit cleared');
     await fails(()async{await q.enqueue(change('a',3,base:0));},'unknown_base_version');
     await q.enqueue(change('a',3,base:4));
-    final t=NeonSyncTransport(origin:Uri.parse('https://central.example'),expectedEpoch:epoch,
-      token:()async=>'qa.jwt.token',sender:(_,__,___,____)async=>const CentralResponse(503,''));
+    final t=NeonSyncTransport(origin:Uri.parse('https://central.example'),expectedEpoch:epoch,expectedAccount:'qa1',
+      token:()async=>'qa.${base64Url.encode(utf8.encode(jsonEncode({'sub':'qa1'}))).replaceAll('=','')}.token',sender:(_,__,___,____)async=>const CentralResponse(503,''));
     final saved=(await q.prepare())!.body;
     await fails(()async{await q.sendOnce(t);},'central_not_ready');
     check((await q.prepare())!.body==saved,'offline failure leaves frozen batch');
