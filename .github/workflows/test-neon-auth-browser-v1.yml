@@ -1,0 +1,27 @@
+name: SST - recuperacao pelo navegador
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-neon-auth-browser-v1.yml']
+permissions:
+  contents: read
+jobs:
+  cors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Validar preflight sem senha nem e-mail
+        run: |
+          python3 - <<'PY'
+          import urllib.request
+          origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
+          base='https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth'
+          for path in ('/email-otp/request-password-reset','/email-otp/reset-password','/email-otp/send-verification-otp','/email-otp/verify-email'):
+              req=urllib.request.Request(base+path,method='OPTIONS',headers={'Origin':origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'})
+              with urllib.request.urlopen(req,timeout=20) as r:
+                  assert r.status in (200,204)
+                  assert r.headers.get('Access-Control-Allow-Origin') in (origin,'*')
+                  assert 'post' in r.headers.get('Access-Control-Allow-Methods','').lower()
+                  assert 'content-type' in r.headers.get('Access-Control-Allow-Headers','').lower() or r.headers.get('Access-Control-Allow-Headers')=='*'
+                  print('RECOVERY_CORS_OK',path)
+          PY
