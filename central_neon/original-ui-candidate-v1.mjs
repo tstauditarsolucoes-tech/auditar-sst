@@ -4,6 +4,7 @@ import {readFile,realpath} from 'node:fs/promises';
 import {resolve,relative,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import {patchOriginalNavigation} from './original-panel-navigation-fix-v1.mjs';
+import {patchOriginalPriority} from './original-panel-priority-v1.mjs';
 const assets=Object.freeze({
  '/index.html':['src/public/index.html','6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196','text/html; charset=utf-8'],
  '/cliente-original.js':['src/public/cliente-original.js','4deba2d7356c37320bf30ff9f04c6939c497855f','text/javascript; charset=utf-8'],
@@ -23,7 +24,7 @@ export async function loadOriginalUiCandidate({directory,compatibilityReady=fals
  return serveVerified(files);
 }
 // Embedded assets are produced by CI from the verified reference, not a new layout.
-export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environment,professional=false,navigationFix=professional}){
+export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environment,professional=false,navigationFix=professional,priorityCenter=false}){
  if(compatibilityReady!==true||environment!=='homologacao')throw Error('candidate_disabled');
  const files=new Map();
  for(const [route,[name,sha1,mime]] of Object.entries(assets)){
@@ -36,6 +37,10 @@ export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environm
   // The original bytes were verified above; only the homologation candidate is patched.
   const script=files.get('/cliente-original.js');
   files.set('/cliente-original.js',{...script,data:Buffer.from(patchOriginalNavigation(script.data.toString('utf8')))});
+ }
+ if(priorityCenter){
+  const script=files.get('/cliente-original.js');
+  files.set('/cliente-original.js',{...script,data:Buffer.from(patchOriginalPriority(script.data.toString('utf8')))});
  }
  if(professional){
   if(typeof source.professionalCss!=='string')throw Error('professional_css_missing');
