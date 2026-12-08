@@ -12,12 +12,12 @@ class CipaMemberPortalScreen extends StatefulWidget {
     this.view, this.sessionVerified=false,
     this.onRefresh, this.onLogout, this.onAcknowledgeMeeting,
     this.onReportProgress, this.onRequestSupport, this.onObserve,
-    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,
+    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,this.documentDetails,
   });
   final String companyName,mandateLabel;
   final CipaMemberView? view;
   final bool sessionVerified,neonPilot;
-  final Widget Function(CipaMemberItem item)? meetingDetails;
+  final Widget Function(CipaMemberItem item)? meetingDetails,documentDetails;
   final Future<void> Function()? onRefresh,onLogout;
   final Future<void> Function(String id)? onAcknowledgeMeeting;
   final Future<void> Function(String id,String note)? onReportProgress,onRequestSupport;
@@ -455,7 +455,8 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
                 label:const Text('Avisar uma situação')))),
         _section('Avisos',Icons.notifications_none_outlined,view.notices),
         _section('Meu treinamento',Icons.school_outlined,view.trainings),
-        _section('Documentos liberados',Icons.folder_open_outlined,view.documents),
+        _section('Documentos liberados',Icons.folder_open_outlined,view.documents,
+          actions:widget.neonPilot?(item)=>item.canExport&&widget.documentDetails!=null?widget.documentDetails!(item):const SizedBox.shrink():null),
         _section('Outras observações',Icons.visibility_outlined,
           otherObservations,actions:_feedbackReadAction),
         _section('Lembretes',Icons.alarm_outlined,view.reminders),

@@ -6,15 +6,16 @@ import 'package:auditar_cipa_membro/services/neon_cipa_member_api.dart';
 const u='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',c='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',m='cccccccc-cccc-4ccc-cccc-cccccccccccc',l='dddddddd-dddd-4ddd-dddd-dddddddddddd',id='eeeeeeee-eeee-4eee-eeee-eeeeeeeeeeee',other='ffffffff-ffff-4fff-ffff-ffffffffffff';
 const profile={'userId':u,'companyId':c,'mandateId':m,'memberId':l,'workerId':'worker','fullName':'QA','cipaRole':'Titular','representation':'Empregados','profileReady':true};
 Map<String,dynamic> row(String member)=>{'id':id,'companyId':c,'mandateId':m,'assignedMemberId':member,'title':'Vistoria: Panificação','status':'Programada','revision':1};
+http.Response qaJson(Map<String,dynamic> data)=>http.Response.bytes(utf8.encode(jsonEncode(data)),200,headers:{'content-type':'application/json; charset=utf-8'});
 void main(){
  test('Neon member preserves original DTO, scoped rows, explicit revision and logout',()async{
   var sent=0,revoked=false;
   final api=NeonCipaMemberApi(endpoint:'https://qa.example',client:MockClient((req)async{
    expect(req.followRedirects,false);
-   if(req.url.path.endsWith('/login'))return http.Response(jsonEncode({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'}),200);
+   if(req.url.path.endsWith('/login'))return qaJson({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'});
    expect(req.headers['Authorization'],'Bearer qa.qa.qa');
    if(revoked)return http.Response('{}',403);
-   if(req.url.path.endsWith('/dashboard'))return http.Response(jsonEncode({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'companyName':'QA','mandateTitle':'QA','meetings':[],'actions':[],'documents':[],'observations':[],'scheduledInspections':[row(l),row(other)]}),200);
+   if(req.url.path.endsWith('/dashboard'))return qaJson({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'companyName':'QA','mandateTitle':'QA','meetings':[],'actions':[],'documents':[],'observations':[],'scheduledInspections':[row(l),row(other)]});
    expect(req.url.path,'/api/v1/companies/'+c+'/cipa/mandates/'+m+'/inspection-schedules/'+id+'/submit');
    expect(jsonDecode(req.body)['baseVersion'],1);sent++;return http.Response('{"ok":true}',200);
   }));
@@ -28,7 +29,7 @@ void main(){
   expect(api.hasSession,false);api.dispose();
  });
  test('incomplete confirmed profile fails closed',()async{
-  final api=NeonCipaMemberApi(endpoint:'https://qa.example',client:MockClient((req)async=>http.Response(jsonEncode({'ok':true,'protocol':'cipa-member-v2','profile':{...profile,'profileReady':false},'token':'qa.qa.qa'}),200)));
+  final api=NeonCipaMemberApi(endpoint:'https://qa.example',client:MockClient((req)async=>qaJson({'ok':true,'protocol':'cipa-member-v2','profile':{...profile,'profileReady':false},'token':'qa.qa.qa'})));
   await expectLater(api.login('qa@example.com','qa'),throwsStateError);expect(api.hasSession,false);api.dispose();
  });
 
@@ -36,8 +37,8 @@ void main(){
   final calls=<String>[];
   final api=NeonCipaMemberApi(endpoint:'https://qa.example',client:MockClient((req)async{
    final path=req.url.path;
-   if(path.endsWith('/login'))return http.Response(jsonEncode({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'}),200);
-   if(path.endsWith('/dashboard'))return http.Response(jsonEncode({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'meetings':[{...row(l),'canValidate':true,'title':'QA meeting'}],'actions':[],'documents':[],'observations':[],'scheduledInspections':[]}),200);
+   if(path.endsWith('/login'))return qaJson({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'});
+   if(path.endsWith('/dashboard'))return qaJson({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'meetings':[{...row(l),'canValidate':true,'title':'QA meeting'}],'actions':[],'documents':[],'observations':[],'scheduledInspections':[]});
    calls.add(path);
    final data=jsonDecode(req.body) as Map;
    if(path.endsWith('/confirm-held'))expect(data,{'confirmed':true});

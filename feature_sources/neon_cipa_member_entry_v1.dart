@@ -3,6 +3,7 @@ import 'services/neon_cipa_member_api.dart';
 import 'services/cipa_member_portal_policy.dart';
 import 'screens/cipa_member_portal_screen.dart';
 import 'screens/neon_cipa_meeting_editor.dart';
+import 'screens/neon_cipa_minutes_publication.dart';
 
 /// Opt-in preview. The original email-code entry remains the default.
 class NeonCipaMemberEntry extends StatefulWidget {
@@ -49,7 +50,7 @@ class _NeonCipaMemberEntryState extends State<NeonCipaMemberEntry> with WidgetsB
    companyName:v.companyLabel,mandateLabel:v.mandateLabel,view:v,sessionVerified:true,
    onRefresh:refresh,onLogout:logout,onReportProgress:api.progress,
    onObserveScheduled:api.observeScheduled,onAcknowledgeFeedback:api.acknowledgeFeedback,
-   neonPilot:true,meetingDetails:(item)=>NeonCipaMeetingEditor(key:ValueKey(item.id),api:api,meetingId:item.id));
+   neonPilot:true,documentDetails:(item)=>NeonCipaMinutesPublication(key:ValueKey(item.id),api:api,meetingId:item.id),meetingDetails:(item)=>NeonCipaMeetingEditor(key:ValueKey(item.id),api:api,meetingId:item.id));
   return Scaffold(appBar:AppBar(title:const Text('Minha CIPA • Auditar')),
    body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(20),
     child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'cipa_member_identity.dart';
 import 'cipa_member_portal_policy.dart';
@@ -110,6 +111,7 @@ class NeonCipaMemberApi {
     rows.add(CipaMemberItem(id:id,companyId:p.companyId,mandateId:p.mandateId,
      assignedMemberId:p.memberId,type:section.value,title:title,description:description,status:status,
      canValidate:section.key=='meetings'&&raw['canValidate']==true,
+     canExport:section.key=='documents'&&raw['canExport']==true,
      feedback:_str(raw['feedback']),reviewId:_str(raw['reviewId']),feedbackRead:raw['feedbackRead']==true,
      date:DateTime.tryParse(_str(raw['date'])),dueDate:DateTime.tryParse(_str(raw['dueDate']))));
    }
@@ -183,5 +185,48 @@ class NeonCipaMemberApi {
   if(base<1||!RegExp(r'^[a-f0-9]{64}$').hasMatch(fingerprint))_fail('Atualize e confira a ata.');
   await _call('POST',_meetingPath(id)+'/minutes/validate',token:_token,
    data:{'baseVersion':base,'attendanceFingerprint':fingerprint,'confirmed':true});
+ }
+
+ String _publicationPath(String id){
+  final r=_row('documents/'+id);
+  if(r['canExport']!=true||!_uuid.hasMatch(id))_fail('Ata ainda não liberada.');
+  return _company+'/meetings/'+id+'/minutes-publication';
+ }
+ Future<Map<String,dynamic>> readPublication(String id)async{
+  final r=await _call('GET',_publicationPath(id),token:_token);
+  if(r['meetingId']!=id||r['companyId']!=_profile?.companyId||r['mandateId']!=_profile?.mandateId||
+    r['revision'] is! int||r['content'] is! String||r['participants'] is! List||r['attendanceNotesOmitted']!=true)_fail('Ata inválida.');
+  return r;
+ }
+ Future<void> sharePublication(String id,int base,bool shared)async{
+  if(_row('documents/'+id)['canManageShare']!=true)_fail('Compartilhamento não autorizado.');
+  await _call('PUT',_publicationPath(id)+'/share',token:_token,data:{'baseVersion':base,'shared':shared,'confirmedPrivacyReview':shared});
+ }
+ Future<Map<String,dynamic>> publicationReceipt(String id)async{
+  final r=await _call('GET',_publicationPath(id)+'/receipt',token:_token);
+  if(r['meetingId']!=id||r['revision'] is! int||r['documentFingerprint'] is! String||r['acknowledged'] is! bool)_fail('Ciência inválida.');
+  return r;
+ }
+ Future<void> acknowledgePublication(String id,int revision,String fingerprint)async{
+  await _call('POST',_publicationPath(id)+'/ack',token:_token,data:{'revision':revision,'documentFingerprint':fingerprint,'confirmed':true});
+ }
+ Future<Uint8List> downloadPublication(String id)async{
+  final path=_publicationPath(id),token=_token,generation=_generation;
+  if(token==null||!configured)_fail('Entre novamente.');
+  final req=http.Request('GET',_origin!.replace(path:path+'/pdf'))
+   ..followRedirects=false
+   ..headers['Authorization']='Bearer '+token
+   ..headers['Accept']='application/pdf';
+  final res=await _client.send(req).timeout(const Duration(seconds:25));
+  if(res.statusCode==401||res.statusCode==403){logout();onSessionRevoked?.call();_fail('Acesso revogado.');}
+  if(res.statusCode!=200||res.headers['content-type']?.split(';').first!='application/pdf')_fail('PDF não disponível.');
+  final bytes=<int>[];
+  await for(final chunk in res.stream.timeout(const Duration(seconds:25))){
+   if(bytes.length+chunk.length>8*1024*1024)_fail('PDF muito grande.');
+   bytes.addAll(chunk);
+  }
+  if(generation!=_generation||!hasSession)_fail('Sessão encerrada.');
+  if(bytes.length<5||ascii.decode(bytes.take(5).toList(),allowInvalid:true)!='%PDF-')_fail('PDF inválido.');
+  return Uint8List.fromList(bytes);
  }
 }
