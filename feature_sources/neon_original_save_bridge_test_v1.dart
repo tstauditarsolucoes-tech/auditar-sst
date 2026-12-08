@@ -27,6 +27,7 @@ Future<void> main()async{
    'CREATE TABLE answers(id TEXT PRIMARY KEY,inspection_id TEXT NOT NULL,question_id TEXT NOT NULL,status TEXT NOT NULL)',
    'CREATE TABLE non_conformities(id TEXT PRIMARY KEY,inspection_id TEXT NOT NULL,answer_id TEXT NOT NULL,code TEXT NOT NULL,description TEXT NOT NULL,created_at TEXT NOT NULL)',
    'CREATE TABLE action_plans(id TEXT PRIMARY KEY,inspection_id TEXT NOT NULL,answer_id TEXT NOT NULL,non_conformity TEXT NOT NULL,corrective_action TEXT NOT NULL,priority TEXT NOT NULL,status TEXT NOT NULL)',
+   'CREATE TABLE sst_records(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,type TEXT NOT NULL,title TEXT NOT NULL,date TEXT NOT NULL,status TEXT NOT NULL,priority TEXT NOT NULL,payload TEXT NOT NULL)',
    'CREATE TABLE device_sync_changes(id TEXT PRIMARY KEY)'
   ]){await db.execute(ddl);}
   await db.insert('companies',{'id':old,'name':'Original'});
@@ -37,7 +38,7 @@ Future<void> main()async{
   final map=NeonOriginalCompanyMap.fromProfile(p,'old-user',old);
   final out=NeonOutbox(db,account:'qa',companyId:c,epoch:'sst-qa-original-save',deviceId:'qa',platform:'windows',newOperationId:op);
   bool allowed=true;
-  final bridge=NeonOriginalSaveBridge(mapping:map,outbox:out,authorized:()=>allowed,isolatedQaCopy:true);
+  final bridge=NeonOriginalSaveBridge(mapping:map,outbox:out,authorized:()=>allowed,isolatedQaCopy:true,allowRonda:true);
   await bridge.initialize();
   await fails(()=>bridge.save(table:'inspections',id:'historical',write:(tx)async{throw StateError('must not run');}),'historical_record_requires_review');
   await bridge.save(table:'inspections',id:'new',write:(tx)async{await tx.insert('inspections',inspection('new'));});
@@ -54,6 +55,30 @@ Future<void> main()async{
   check((await db.query('inspections',where:'id=?',whereArgs:['new'])).single['technician_signature_path']=='local-only','local signature retained');
   check((await db.query('device_sync_changes')).single['id']=='old-queue','legacy queue untouched');
   check((await out.pending()).length==1,'no failed edit queued');
+  allowed=true;
+  const ronda='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+  const broken='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  Map<String,Object?> row(String id)=>{'id':id,'company_id':old,'type':'OBSERVACAO_SEGURANCA','title':'QA Ronda','date':'2026-12-08','status':'Rascunho','priority':'Média','payload':jsonEncode({'roundType':'RONDA_EXPRESSA','roundId':'qa-round','description':'Original note','photoPath':'/home/qa/private.jpg','photoPath2':'/home/qa/private2.jpg'})};
+  final photos=[
+   {'slot':1,'assetId':'dddddddd-dddd-8ddd-8ddd-dddddddddddd','sha256':List.filled(64,'a').join(),'mime':'image/jpeg','size':100},
+   {'slot':2,'assetId':'eeeeeeee-eeee-8eee-8eee-eeeeeeeeeeee','sha256':List.filled(64,'b').join(),'mime':'image/png','size':200}
+  ];
+  var stages=0;
+  await bridge.saveNewRonda(id:ronda,originalRow:row(ronda),stagePhotos:()async{stages++;return photos;});
+  final saved=(await db.query('sst_records',where:'id=?',whereArgs:[ronda])).single;
+  final rondaPayload=jsonDecode(saved['payload'] as String) as Map;
+  check(rondaPayload['description']=='Original note'&&!rondaPayload.containsKey('photoPath')&&rondaPayload['photoAssets'].length==2,'two photo manifest in original row');
+  final pending=(await out.pending()).map((r)=>jsonDecode(r['change_json'] as String) as Map).singleWhere((r)=>r['id']==ronda);
+  check(pending['payload']['company_id']==c,'ronda mapped company');
+  check(!jsonEncode(pending).contains('/home/qa/'),'no local paths');
+  await fails(()=>bridge.saveNewRonda(id:ronda,originalRow:row(ronda),stagePhotos:()async{stages++;return photos;}),'record_conflict');
+  check(stages==1,'existing record blocked before stage');
+  await fails(()=>bridge.saveNewRonda(id:broken,originalRow:row(broken),stagePhotos:()async=>[{'slot':3}]),'invalid_ronda_payload');
+  check((await db.query('sst_records',where:'id=?',whereArgs:[broken])).isEmpty,'invalid manifest rolled back');
+  await fails(()=>bridge.saveNewRonda(id:broken,originalRow:row(broken),stagePhotos:()async{allowed=false;return photos;}),'session_closed');
+  check((await db.query('sst_records',where:'id=?',whereArgs:[broken])).isEmpty,'logout rolled back ronda');
+  allowed=true;
+  check((await out.pending()).length==2,'only valid rows queued');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}

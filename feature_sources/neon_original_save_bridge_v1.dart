@@ -1,7 +1,9 @@
 // Transactional seam for the existing forms, not a replacement UI.
 // QA database copies only until all original form call sites are reviewed.
 // Old Apps Script queue and historical records are never scanned or drained.
+import 'dart:convert';
 import 'package:sqflite_common/sqlite_api.dart';
+import 'neon_original_ronda_codec_v1.dart';
 import 'neon_original_company_map_v1.dart';
 import 'neon_core_sqlite_adapter_v1.dart';
 import 'neon_sync_outbox_v1.dart';
@@ -53,6 +55,39 @@ class NeonOriginalSaveBridge {
     'baseServerVersion':base,'localVersion':version,'payload':Map<String,dynamic>.from(after)});
    await outbox.enqueueInTransaction(tx,row);
    _check();
+  });
+ }
+ /// Bind a newly created original Ronda record to its already staged photo
+ /// manifest. The caller's staging service must persist private bytes before
+ /// returning the manifest, and must not send them until the server accepts
+ /// the record. No filesystem paths or photo bytes enter the structured queue.
+ /// On rollback keep staged bytes available for retry; never delete evidence.
+ Future<void> saveNewRonda({
+  required String id,required Map<String,Object?> originalRow,
+  required Future<List<Map<String,dynamic>>> Function() stagePhotos,
+ })async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(!_adapter.allowRonda||!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(id)||
+     originalRow['id']!=id||originalRow['company_id']!=mapping.localCompanyId||
+     originalRow['type']!='OBSERVACAO_SEGURANCA')_fail('scope_mismatch');
+  // Freeze original form fields before staging.
+  final row=Map<String,Object?>.of(originalRow);
+  final raw=row['payload'];
+  final sanitized=NeonOriginalRondaCodec.outbound(raw);
+  final payload=jsonDecode(sanitized) as Map<String,dynamic>;
+  if(payload.containsKey('photoAssets'))_fail('invalid_ronda_payload');
+  await save(table:'sst_records',id:id,write:(tx)async{
+   // This seam is for new records only. Existing edits need a separate
+   // manifest replacement policy; do not enroll historical photos.
+   if((await tx.query('sst_records',where:'id=?',whereArgs:[id],limit:1)).isNotEmpty)_fail('record_conflict');
+   _check();
+   final manifest=await stagePhotos();
+   _check();
+   if(manifest.isEmpty||manifest.length>2)_fail('invalid_ronda_payload');
+   final encoded=NeonOriginalRondaCodec.outbound(jsonEncode({...payload,'photoAssets':manifest}));
+   // The original schema remains authoritative; save and outbox share
+   // the same SQLite transaction, retaining all original non-media fields.
+   await tx.insert('sst_records',{...row,'payload':encoded});
   });
  }
  void close(){_closed=true;}
