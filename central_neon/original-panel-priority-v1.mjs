@@ -57,6 +57,7 @@ export function patchOriginalPriority(source){
  const crlf=source.includes('\r\n');const eol=s=>crlf?s.replace(/\n/g,'\r\n'):s;
  const patch=(a,b)=>{a=eol(a);if(source.split(a).length!==2)throw Error('original_priority_anchor_mismatch');source=source.replace(a,()=>eol(b));};
  patch('function renderCompany(company){',[ncPriority,ncStatus,ncFiltered,renderNcCenter].map(f=>f.toString()).join('\n')+'\nfunction renderCompany(company){');
+ patch(" const order=v54Order(c),buttons=[...document.querySelectorAll('.portal-nav nav [data-portal-nav]')],nav=buttons[0]&&buttons[0].parentElement;"," const safetyLabel=document.querySelector('#navSafety span');if(safetyLabel)safetyLabel.textContent=c.permissions&&c.permissions.naoConformidades===true?'Não conformidades':'Segurança observada';\n const order=v54Order(c),buttons=[...document.querySelectorAll('.portal-nav nav [data-portal-nav]')],nav=buttons[0]&&buttons[0].parentElement;");
  patch(' shell.append(v56HomeDashboard(company));',' renderNcCenter(company,shell);\n shell.append(v56HomeDashboard(company));');
  patch(" const priority=v=>/cr[ií]tic|imediat/.test(v)?0:/alta/.test(v)?1:/m[eé]dia/.test(v)?2:3;"," const priority=v=>['critical','high','medium','low','unknown'].indexOf(ncPriority(v));");
  patch("row.append(vNode('span','severity '+(high?'high':''),high?'ALTA':'ATENÇÃO'));","row.append(vNode('span','severity nc20-'+ncPriority(r.priority),({critical:'IMEDIATA',high:'ALTA',medium:'MÉDIA',low:'BAIXA',unknown:'NÃO CLASSIFICADA'})[ncPriority(r.priority)]));");
