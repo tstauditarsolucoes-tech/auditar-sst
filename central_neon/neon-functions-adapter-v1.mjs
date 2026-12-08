@@ -1,12 +1,14 @@
 // Neon hosting adapter: default closed, no injected owner credentials.
 import {createNativeRuntimeCore} from './native-runtime-core.mjs';
+import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
 import {postgresOptions} from './native-hosting.mjs';
 import {checkNativeDatabase} from './native-preflight.mjs';
 const branch='br-noisy-mode-bess53yc';
 const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech';
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
 const reply=(status,data)=>Response.json(data,{status,headers});
-export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore}){
+export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore,makeAuth=createNeonAuthAdapter}){
+ let auth;
  return async request=>{
   const u=new URL(request.url);
   if(u.origin!==origin)return reply(403,{ok:false,error:'invalid_origin'});
@@ -21,6 +23,9 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
   if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(request.headers.get('authorization')??'')||(request.headers.get('authorization')??'').length>8200)return reply(401,{ok:false,error:'authentication_required'});
   let pool;
   try{
+   // Reject invalid JWT before touching any database connection.
+   if(!auth)auth=makeAuth({baseUrl:env.SST_AUTH_BASE_URL,jwksUrl:env.SST_AUTH_JWKS_URL,issuer:env.SST_AUTH_ISSUER,audience:env.SST_AUTH_AUDIENCE,algorithms:env.SST_AUTH_ALGORITHMS?.split(',').map(x=>x.trim()),origin:env.SST_AUTH_ORIGIN,jose});
+   try{const subject=await auth.verify(request.headers.get('authorization').slice(7));if(typeof subject!=='string'||!subject.trim()||subject.length>512)throw Error('invalid subject');}catch{return reply(401,{ok:false,error:'authentication_required'});}
    // Explicit SST_DATABASE_URL only; never DATABASE_URL provided as neondb_owner.
    const options=postgresOptions(env.SST_DATABASE_URL);
    if((await preflight({env,Pool})).ok!==true)return reply(503,{ok:false,error:'database_preflight_failed'});
