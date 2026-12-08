@@ -42,3 +42,11 @@ test('original UI receives users envelope and opaque bearer is restricted to exp
  assert.equal((await h(req('clientPortalAdminUsers'))).status,401);
  const r=await h(req('clientPortalAdminUsers',[],'a'.repeat(64)));assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,users:[]});
 });
+
+test('pending validation list and evidence queue retain permissions and exact SQL scope',async()=>{
+ const f=fixture(),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await h(req('clientPortalAdminPendingValidations'))).status,200);
+ assert.equal((await h(req('clientPortalEvidenceQueue',[company]))).status,200);
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_evidence_queue_v1($1::uuid) AS result',[company]]);
+ const c=fixture('cliente',false);assert.equal((await createLegacyReadRouter({...c,enabled:true})(req('clientPortalAdminPendingValidations'))).status,403);
+});
