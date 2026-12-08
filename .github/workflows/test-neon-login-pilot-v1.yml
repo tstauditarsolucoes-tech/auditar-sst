@@ -51,6 +51,7 @@ jobs:
             file_picker: 10.3.10
             uuid: 4.5.1
             image: 4.5.4
+            crypto: 3.0.6
           dev_dependencies:
             flutter_test:
               sdk: flutter
