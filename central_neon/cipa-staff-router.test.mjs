@@ -61,3 +61,20 @@ test('meeting list/save with scoped mandate and safe URL handled by SQL',async()
  assert.equal((await h(req(path+'/'+id,'PUT',{...data,presentIds:[]}))).status,400);
  conflict=true;const r=await h(req(path+'/'+id,'PUT',data));assert.equal(r.status,409);assert.equal((await r.json()).error,'meeting_conflict');
 });
+
+test('manual attendance scope, explicit status and optimistic revision',async()=>{
+ const meeting='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',member='cccccccc-cccc-4ccc-cccc-cccccccccccc';
+ const path='/api/v1/companies/'+c+'/cipa/meetings/'+meeting+'/attendance';
+ let conflict=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_attendance_v1/);assert.equal(args[0],c);assert.equal(args[1],meeting);
+  if(conflict)throw Object.assign(Error(),{code:'23514'});
+  return {rows:[{result:args[2]==='list'?{ok:true,roster:[],recorded:[],automaticAttendance:false}:{ok:true,item:{member_id:args[3],revision:1}}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ const data={baseVersion:0,status:'present',participation:'online'};
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path+'/'+member,'PUT',data))).status,200);
+ assert.equal((await h(req(path+'/'+member,'PUT',{...data,automaticAttendance:true}))).status,400);
+ conflict=true;const r=await h(req(path+'/'+member,'PUT',data));assert.equal(r.status,409);assert.equal((await r.json()).error,'attendance_conflict');
+});
