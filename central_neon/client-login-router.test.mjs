@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createClientLoginRouter} from './client-login-router.mjs';
-import {ClientPanelSession,filterFindings} from './public/cliente/session.mjs';
+import {ClientPanelSession,filterFindings} from './client-panel-session.mjs';
 const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
 const catalog={ok:true,protocol:'client-panel-v1',profile:{role:'cliente',name:'QA'},companies:[{id,name:'QA'}]};
 test('login only accepts verified client and same-origin requests',async()=>{
