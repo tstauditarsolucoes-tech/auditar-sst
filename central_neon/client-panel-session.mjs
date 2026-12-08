@@ -2,18 +2,18 @@
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 export class ClientPanelSession{
- #token=null;#epoch=0;#selection=0;#companies=new Set();#active=new Set();#fetch;#revoked;
+ #token=null;#epoch=0;#selection=0;#companies=new Map();#company=null;#followupSequence=0;#active=new Set();#fetch;#revoked;
  constructor(fetcher=fetch,onRevoked=()=>{}){this.#fetch=fetcher;this.#revoked=onRevoked;}
  get signedIn(){return this.#token!==null;}
- logout(){this.#epoch++;this.#selection++;this.#token=null;this.#companies.clear();for(const c of this.#active)c.abort();this.#active.clear();}
- async #call(path,{data,token=this.#token}={}){
+ logout(){this.#epoch++;this.#selection++;this.#token=null;this.#companies.clear();this.#company=null;this.#followupSequence++;for(const c of this.#active)c.abort();this.#active.clear();}
+ async #call(path,{data,token=this.#token,protocol='client-panel-v1',scope='panel'}={}){
   const epoch=this.#epoch,controller=new AbortController();this.#active.add(controller);
   const timer=setTimeout(()=>controller.abort(),25000);
   try{
    const headers={Accept:'application/json'};
    if(token)headers.Authorization='Bearer '+token;
    if(data)headers['Content-Type']='application/json';
-   const r=await this.#fetch('/api/v1/panels/client/'+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal});
+   const r=await this.#fetch((scope==='company'?'/api/v1/companies/':'/api/v1/panels/client/')+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal});
    if(epoch!==this.#epoch)throw Error('Sessão encerrada.');
    if(r.status===401||r.status===403){this.logout();this.#revoked();throw Error('Acesso não autorizado. Confira suas credenciais ou permissões.');}
    if(r.status===429)throw Error('Muitas tentativas. Tente novamente mais tarde.');
@@ -25,13 +25,13 @@ export class ClientPanelSession{
     text+=decoder.decode();
    }finally{reader.releaseLock();}
    if(epoch!==this.#epoch)throw Error('Sessão encerrada.');
-   const d=JSON.parse(text);if(d?.ok!==true||d.protocol!=='client-panel-v1')throw Error('Resposta inválida.');
+   const d=JSON.parse(text);if(d?.ok!==true||(protocol!==null&&d.protocol!==protocol))throw Error('Resposta inválida.');
    return d;
   }finally{clearTimeout(timer);this.#active.delete(controller);}
  }
  #catalog(d){
   if(d.profile?.role!=='cliente'||!Array.isArray(d.companies)||d.companies.length>200||d.companies.some(c=>!UUID.test(c?.id??'')||typeof c.name!=='string'))throw Error('Vínculos inválidos.');
-  this.#companies=new Set(d.companies.map(c=>c.id));return d;
+  this.#companies=new Map(d.companies.map(c=>[c.id,c]));this.#selection++;this.#company=null;this.#followupSequence++;return d;
  }
  async login(email,password){
   this.logout();const epoch=this.#epoch;
@@ -45,13 +45,71 @@ export class ClientPanelSession{
  }
  async company(id){
   if(!this.signedIn||!UUID.test(id)||!this.#companies.has(id))throw Error('Empresa não autorizada.');
-  const selected=++this.#selection;
+  const selected=++this.#selection;this.#company=null;this.#followupSequence++;
   const d=await this.#call('companies/'+id);
   if(selected!==this.#selection||!this.#companies.has(id))throw Error('Seleção alterada.');
   if(d.company?.id!==id||d.source!=='published_only'||!d.company.permissions)throw Error('Empresa inválida.');
-  return d.company;
+  this.#company={id,permissions:{...d.company.permissions}};return d.company;
+ }
+ #scope(id,...permissions){
+  if(!this.signedIn||!UUID.test(id)||!this.#companies.has(id)||this.#company?.id!==id||permissions.some(k=>this.#company.permissions[k]!==true))throw Error('Acesso não autorizado.');
+  return this.#selection;
+ }
+ #check(id,selected){
+  if(selected!==this.#selection||!this.signedIn||this.#company?.id!==id||!this.#companies.has(id))throw Error('Seleção alterada.');
+ }
+ async followup(id,filters={}){
+  const selected=this.#scope(id,'naoConformidades'),seq=++this.#followupSequence;
+  const q=new URLSearchParams(),keys=['from','to','site','classification','status','source','limit','offset'];
+  for(const [k,v] of Object.entries(filters)){
+   if(!keys.includes(k)||!['string','number'].includes(typeof v))throw Error('Filtro inválido.');
+   if(v===''||v===null)continue;
+   if(String(v).length>(k==='site'?500:80))throw Error('Filtro inválido.');
+   q.set(k,String(v));
+  }
+  const d=await this.#call(id+'/followup?'+q.toString(),{scope:'company',protocol:'company-followup-v1'});
+  this.#check(id,selected);
+  if(seq!==this.#followupSequence)throw Error('Filtro alterado.');
+  if(d.companyId!==id||!Array.isArray(d.items)||d.items.length>200||!Number.isSafeInteger(d.total)||d.total<0||d.items.some(x=>!UUID.test(x?.id??'')||typeof x.title!=='string'))throw Error('Acompanhamento inválido.');
+  if(this.#company.permissions.indicadores!==true)d.summary=null;
+  return d;
+ }
+ async action(id,finding){
+  const selected=this.#scope(id,'naoConformidades','acoesCorretivas');
+  if(!UUID.test(finding))throw Error('Ocorrência inválida.');
+  const d=await this.#call(id+'/findings/'+finding+'/action',{scope:'company',protocol:null});
+  this.#check(id,selected);
+  if(d.companyId!==id||d.findingId!==finding||d.canEdit!==false||!Array.isArray(d.history)||d.history.length>30)throw Error('Plano inválido.');
+  return d;
+ }
+ async timeline(id,topic){
+  const selected=this.#scope(id,'tratativas',...(topic==='GERAL'?[]:['naoConformidades']));
+  if(topic!=='GERAL'&&!UUID.test(topic))throw Error('Ocorrência inválida.');
+  const r=await this.#call(id+'/treatments/'+topic+'/events',{scope:'company',protocol:null});
+  this.#check(id,selected);
+  const d=r.data;
+  if(d?.ok!==true||d.companyId!==id||d.topicId!==topic||!Array.isArray(d.events)||d.events.length>150)throw Error('Histórico inválido.');
+  return d;
+ }
+ async sendTreatment(id,topic,{type='mensagem',message,requestId,dueDate}={}){
+  const selected=this.#scope(id,'tratativas',...(topic==='GERAL'?[]:['naoConformidades']));
+  if(topic!=='GERAL'&&!UUID.test(topic))throw Error('Ocorrência inválida.');
+  if(!['mensagem','esclarecimento','proposta_prazo','pedido_apoio','informar_correcao'].includes(type)||typeof message!=='string'||!message.trim()||message.length>1600||typeof requestId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/.test(requestId)||(type==='pedido_apoio'&&topic!=='GERAL')||(type==='informar_correcao'&&topic==='GERAL')||(dueDate!==undefined&&(type!=='proposta_prazo'||typeof dueDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))))throw Error('Mensagem inválida.');
+  const r=await this.#call(id+'/treatments/'+topic+'/events',{scope:'company',protocol:null,data:{type,message,requestId,...(dueDate===undefined?{}:{dueDate})}});
+  this.#check(id,selected);
+  if(r.data?.ok!==true||r.data.id!=='treat_'+requestId)throw Error('Envio não confirmado. Confira o histórico antes de repetir.');
+  return r.data;
+ }
+ async photoList(id,finding){
+  const selected=this.#scope(id,'naoConformidades');
+  if(!UUID.test(finding))throw Error('Ocorrência inválida.');
+  const r=await this.#call(id+'/findings/'+finding+'/external-photos',{scope:'company',protocol:null});
+  this.#check(id,selected);
+  if(r.findingId!==finding||r.canManage!==false||!Array.isArray(r.items)||r.items.length>5||r.items.some(x=>!UUID.test(x?.assetId??'')||x.shared!==true))throw Error('Evidências inválidas.');
+  return r.items;
  }
 }
+
 export const permitted=(company,key)=>company?.permissions?.[key]===true;
 export function filterFindings(company,{search='',status='',priority=''}={}){
  if(!permitted(company,'naoConformidades')||!Array.isArray(company.findings))return [];

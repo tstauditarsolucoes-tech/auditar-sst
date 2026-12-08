@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ClientPanelSession} from './client-panel-session.mjs';
+const a='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',f='cccccccc-cccc-4ccc-cccc-cccccccccccc';
+const perms={naoConformidades:true,indicadores:true,acoesCorretivas:true,tratativas:true};
+function fixture(){
+ let permissions={...perms},blocked=false,hold=null,wrong=false;
+ const calls=[];
+ const session=new ClientPanelSession(async(path,opts)=>{
+  calls.push({path,opts});
+  assert.match(path,/^\/api\/v1\//);assert.equal(opts.redirect,'error');assert.equal(opts.cache,'no-store');
+  if(path.endsWith('/login'))return Response.json({ok:true,protocol:'client-panel-v1',token:'qa.qa.qa',profile:{role:'cliente'},companies:[{id:a,name:'A'},{id:b,name:'B'}]});
+  assert.equal(opts.headers.Authorization,'Bearer qa.qa.qa');
+  if(blocked)return Response.json({ok:false},{status:403});
+  if(path.includes('/panels/client/companies/'))return Response.json({ok:true,protocol:'client-panel-v1',source:'published_only',company:{id:path.split('/').at(-1),permissions}});
+  if(path.includes('/followup?')){
+   if(hold)await hold;
+   return Response.json({ok:true,protocol:'company-followup-v1',companyId:wrong?b:a,items:[{id:f,title:'QA'}],total:1,summary:{open:1}});
+  }
+  if(path.endsWith('/action'))return Response.json({ok:true,companyId:a,findingId:f,canEdit:false,history:[]});
+  if(path.endsWith('/events')){
+   if(opts.method==='POST'){const p=JSON.parse(opts.body);return Response.json({ok:true,data:{ok:true,id:'treat_'+p.requestId}});}
+   return Response.json({ok:true,data:{ok:true,companyId:a,topicId:f,events:[]}});
+  }
+  if(path.endsWith('/external-photos'))return Response.json({ok:true,findingId:f,canManage:false,items:[{assetId:b,shared:true}]});
+  throw Error('unexpected request');
+ });
+ return {session,calls,deny:()=>blocked=true,permissions:p=>permissions=p,hold:p=>hold=p,wrong:()=>wrong=true};
+}
+test('client follows selected company, filters, read-only actions, shared evidence and treatment',async()=>{
+ const x=fixture(),s=x.session;
+ const catalog=await s.login('qa@example.com','qa');assert.equal(catalog.token,undefined);
+ await assert.rejects(s.followup(a));
+ await s.company(a);
+ assert.equal((await s.followup(a,{classification:'Média',site:'Obra A',source:'external_report'})).total,1);
+ assert.match(x.calls.at(-1).path,/classification=M%C3%A9dia/);
+ assert.equal((await s.action(a,f)).canEdit,false);
+ assert.deepEqual((await s.timeline(a,f)).events,[]);
+ assert.equal((await s.sendTreatment(a,f,{message:'QA',requestId:'qa-request-1'})).id,'treat_qa-request-1');
+ assert.equal((await s.photoList(a,f)).length,1);
+ await assert.rejects(s.sendTreatment(a,f,{type:'revisao_tecnica',message:'QA',requestId:'qa-request-2'}));
+ await assert.rejects(s.followup(b));
+ x.permissions({...perms,acoesCorretivas:false,tratativas:false,indicadores:false});
+ await s.company(a);
+ await assert.rejects(s.action(a,f));await assert.rejects(s.timeline(a,f));
+ assert.equal((await s.followup(a)).summary,null);
+ x.deny();await assert.rejects(s.followup(a));assert.equal(s.signedIn,false);
+});
+test('stale company selection cannot display previous company response',async()=>{
+ const x=fixture(),s=x.session;await s.login('qa@example.com','qa');await s.company(a);
+ let release;const p=new Promise(r=>release=r);x.hold(p);
+ const pending=s.followup(a);await s.company(b);release();
+ await assert.rejects(pending,/Seleção alterada/);
+});
