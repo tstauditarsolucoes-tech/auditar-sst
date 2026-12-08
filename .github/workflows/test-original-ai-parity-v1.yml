@@ -19,5 +19,9 @@ jobs:
       - name: Testar contrato original sem credenciais ou chamadas reais
         run: node --test central_neon/original-ai-service-v1.test.mjs
 
+      - name: Conferir integridade do módulo integral portado
+        run: echo "dfb5b32a8c39d5ec256c1ea8953ce29fc0a9f9641b8bc1cdc1b4bbd39832ae58  central_neon/original-ai-service-v2.mjs" | sha256sum --check
+      - name: Testar os 16 modos atuais e contingências originais
+        run: node --test central_neon/original-ai-service-v2.test.mjs
       - name: Testar rota autenticada da IA original sem chamadas reais
         run: node --test central_neon/original-ai-router-v2.test.mjs
