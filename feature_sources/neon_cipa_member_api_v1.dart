@@ -5,18 +5,21 @@ import 'cipa_member_portal_policy.dart';
 
 /// Separate opt-in member session. No technical credentials or legacy token.
 class NeonCipaMemberApi {
- NeonCipaMemberApi({required String endpoint,http.Client? client})
+ NeonCipaMemberApi({required String endpoint,http.Client? client,this.onSessionRevoked})
   :_origin=Uri.tryParse(endpoint.trim()),_client=client??http.Client();
  final Uri? _origin;
  final http.Client _client;
+ final void Function()? onSessionRevoked;
  String? _token;
  CipaMemberAccessProfile? _profile;
  Map<String,Map<String,dynamic>> _rows={};
  int _generation=0;
  bool _busy=false;
- bool get configured=>_origin!=null&&_origin!.scheme=='https'&&
-  _origin!.host.isNotEmpty&&_origin!.userInfo.isEmpty&&!_origin!.hasQuery&&
-  !_origin!.hasFragment&&(_origin!.path.isEmpty||_origin!.path=='/');
+ bool get configured{
+  final origin=_origin;
+  return origin!=null&&origin.scheme=='https'&&origin.host.isNotEmpty&&origin.userInfo.isEmpty&&
+   !origin.hasQuery&&!origin.hasFragment&&(origin.path.isEmpty||origin.path=='/');
+ }
  bool get hasSession=>_token!=null&&_profile!=null;
  void logout(){_generation++;_token=null;_profile=null;_rows={};}
  void dispose(){logout();_client.close();}
@@ -39,7 +42,7 @@ class NeonCipaMemberApi {
    bytes.addAll(chunk);
   }
   if(generation!=_generation)_fail('Sessão encerrada.');
-  if(response.statusCode==401||response.statusCode==403){logout();_fail('Acesso não autorizado. Confira o vínculo ou entre novamente.');}
+  if(response.statusCode==401||response.statusCode==403){logout();onSessionRevoked?.call();_fail('Acesso não autorizado. Confira o vínculo ou entre novamente.');}
   if(response.statusCode==409){_rows={};_fail('Registro alterado. Atualize antes de reenviar.');}
   if(response.statusCode!=200)_fail('Central indisponível ou operação não concluída.');
   final result=jsonDecode(utf8.decode(bytes));
@@ -106,6 +109,7 @@ class NeonCipaMemberApi {
     }
     rows.add(CipaMemberItem(id:id,companyId:p.companyId,mandateId:p.mandateId,
      assignedMemberId:p.memberId,type:section.value,title:title,description:description,status:status,
+     canValidate:section.key=='meetings'&&raw['canValidate']==true,
      feedback:_str(raw['feedback']),reviewId:_str(raw['reviewId']),feedbackRead:raw['feedbackRead']==true,
      date:DateTime.tryParse(_str(raw['date'])),dueDate:DateTime.tryParse(_str(raw['dueDate']))));
    }
@@ -141,5 +145,43 @@ class NeonCipaMemberApi {
   if(r['hasScheduledRecommendation']!=true||r['reviewId']!=reviewId||r['status']!='Orientado'||!_uuid.hasMatch(reviewId))_fail('Orientação não disponível neste fluxo.');
   await _call('POST',_company+'/observations/'+id+'/recommendation/ack',token:_token,data:{'reviewId':reviewId});
   _rows={};
+ }
+
+ String _meetingPath(String id){
+  final r=_row('meetings/'+id);
+  if(r['canValidate']!=true||!_uuid.hasMatch(id))_fail('Somente o membro designado pode validar esta reunião.');
+  return _company+'/meetings/'+id;
+ }
+ Future<Map<String,dynamic>> meetingAttendance(String id)async{
+  final r=await _call('GET',_meetingPath(id)+'/attendance',token:_token);
+  if(r['meetingId']!=id||r['mandateId']!=_profile?.mandateId||r['canValidate']!=true||
+    r['roster'] is! List||r['recorded'] is! List||(r['roster'] as List).length>200||(r['recorded'] as List).length>200)_fail('Lista de presença não autorizada.');
+  return r;
+ }
+ Future<Map<String,dynamic>> meetingMinutes(String id)async{
+  final r=await _call('GET',_meetingPath(id)+'/minutes',token:_token);
+  if(r['meetingId']!=id||r['revision'] is! int||r['attendanceFingerprint'] is! String||
+    (r['item']!=null&&r['item'] is! Map))_fail('Ata inválida.');
+  return r;
+ }
+ Future<void> confirmMeetingHeld(String id)async{
+  await _call('POST',_meetingPath(id)+'/attendance-validator/confirm-held',token:_token,data:{'confirmed':true});
+ }
+ Future<void> saveAttendance(String id,String member,int base,String status,String participation,String note)async{
+  if(!_uuid.hasMatch(member)||base<0||!['present','absent','justified'].contains(status)||
+   !['in_person','online','none'].contains(participation)||note.length>1000||
+   (status=='present'&&participation=='none')||(status!='present'&&participation!='none')||
+   (status=='justified'&&note.trim().isEmpty))_fail('Confira a presença e a justificativa.');
+  await _call('PUT',_meetingPath(id)+'/attendance/'+member,token:_token,
+   data:{'baseVersion':base,'status':status,'participation':participation,'note':note.trim()});
+ }
+ Future<void> saveMinutes(String id,int base,String content)async{
+  if(base<0||content.trim().isEmpty||content.length>20000)_fail('Preencha o conteúdo da ata.');
+  await _call('PUT',_meetingPath(id)+'/minutes',token:_token,data:{'baseVersion':base,'content':content});
+ }
+ Future<void> validateMinutes(String id,int base,String fingerprint)async{
+  if(base<1||!RegExp(r'^[a-f0-9]{64}$').hasMatch(fingerprint))_fail('Atualize e confira a ata.');
+  await _call('POST',_meetingPath(id)+'/minutes/validate',token:_token,
+   data:{'baseVersion':base,'attendanceFingerprint':fingerprint,'confirmed':true});
  }
 }

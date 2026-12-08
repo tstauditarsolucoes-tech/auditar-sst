@@ -31,4 +31,25 @@ void main(){
   final api=NeonCipaMemberApi(endpoint:'https://qa.example',client:MockClient((req)async=>http.Response(jsonEncode({'ok':true,'protocol':'cipa-member-v2','profile':{...profile,'profileReady':false},'token':'qa.qa.qa'}),200)));
   await expectLater(api.login('qa@example.com','qa'),throwsStateError);expect(api.hasSession,false);api.dispose();
  });
+
+ test('designated member meeting endpoints preserve revision and fingerprint',()async{
+  final calls=<String>[];
+  final api=NeonCipaMemberApi(endpoint:'https://qa.example',client:MockClient((req)async{
+   final path=req.url.path;
+   if(path.endsWith('/login'))return http.Response(jsonEncode({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'}),200);
+   if(path.endsWith('/dashboard'))return http.Response(jsonEncode({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'meetings':[{...row(l),'canValidate':true,'title':'QA meeting'}],'actions':[],'documents':[],'observations':[],'scheduledInspections':[]}),200);
+   calls.add(path);
+   final data=jsonDecode(req.body) as Map;
+   if(path.endsWith('/confirm-held'))expect(data,{'confirmed':true});
+   if(path.contains('/attendance/'))expect(data['baseVersion'],0);
+   if(path.endsWith('/minutes/validate')){expect(data['baseVersion'],1);expect(data['attendanceFingerprint'],'a'*64);expect(data['confirmed'],true);}
+   return http.Response('{"ok":true}',200);
+  }));
+  await api.login('qa@example.com','qa');
+  await api.confirmMeetingHeld(id);
+  await api.saveAttendance(id,l,0,'present','online','');
+  await api.saveMinutes(id,0,'QA decisions');
+  await api.validateMinutes(id,1,'a'*64);
+  expect(calls.length,4);api.dispose();
+ });
 }

@@ -26,6 +26,8 @@ yaml=yaml.replace(anchor,anchor+"  http: ^1.3.0\n",1)
 pubspec.write_text(yaml,encoding="utf-8")
 
 pairs={
+    "feature_sources/neon_cipa_meeting_editor_v1.dart":
+      "lib/screens/neon_cipa_meeting_editor.dart",
     "feature_sources/neon_cipa_member_api_v1.dart":
       "lib/services/neon_cipa_member_api.dart",
     "feature_sources/neon_cipa_member_entry_v1.dart":

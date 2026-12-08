@@ -20,10 +20,13 @@ class CipaMemberApi {
   String? _token;
 
   bool get hasSession=>_token!=null;
-  bool get configured=>_endpoint!=null &&
-    _endpoint!.scheme=='https' && _endpoint!.host=='script.google.com' &&
-    _endpoint!.path.startsWith('/macros/s/') &&
-    _endpoint!.path.endsWith('/exec');
+  bool get configured {
+    final endpoint=_endpoint;
+    return endpoint!=null && endpoint.scheme=='https' &&
+      endpoint.host=='script.google.com' &&
+      endpoint.path.startsWith('/macros/s/') &&
+      endpoint.path.endsWith('/exec');
+  }
 
   Future<Map<String,dynamic>> _call(String action,
       [Map<String,dynamic> fields=const {}]) async {

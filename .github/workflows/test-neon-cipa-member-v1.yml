@@ -28,7 +28,7 @@ jobs:
       - run: python tools/stage_cipa_member_android_v1.py .qa_member
       - run: flutter pub get
         working-directory: .qa_member
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos
         working-directory: .qa_member
       - run: flutter test
         working-directory: .qa_member

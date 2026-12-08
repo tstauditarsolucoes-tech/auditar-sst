@@ -12,11 +12,12 @@ class CipaMemberPortalScreen extends StatefulWidget {
     this.view, this.sessionVerified=false,
     this.onRefresh, this.onLogout, this.onAcknowledgeMeeting,
     this.onReportProgress, this.onRequestSupport, this.onObserve,
-    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,
+    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,
   });
   final String companyName,mandateLabel;
   final CipaMemberView? view;
   final bool sessionVerified,neonPilot;
+  final Widget Function(CipaMemberItem item)? meetingDetails;
   final Future<void> Function()? onRefresh,onLogout;
   final Future<void> Function(String id)? onAcknowledgeMeeting;
   final Future<void> Function(String id,String note)? onReportProgress,onRequestSupport;
@@ -375,7 +376,8 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
         KeyedSubtree(key:_meetingsSection,
           child:_section('Convocações e reuniões',Icons.event_outlined,view.meetings,
           empty:'Nenhuma convocação liberada para você.',
-          actions:(item)=>Align(alignment:Alignment.centerRight,
+          actions:(item)=>widget.neonPilot&&item.canValidate&&widget.meetingDetails!=null
+            ?widget.meetingDetails!(item):Align(alignment:Alignment.centerRight,
             child:widget.onAcknowledgeMeeting!=null &&
                  CipaMemberPortalRules.canAcknowledge(profile,item)
               ?TextButton.icon(
