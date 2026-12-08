@@ -25,6 +25,7 @@ test('private PDF upload, retry and authenticated download',async()=>{
  const r=await f.service.download({subject:'tech1',scope});
  assert.equal(r.status,200);assert.deepEqual(r.bytes,bytes);
  assert.equal(r.headers['Cache-Control'],'private, no-store');
+ assert.equal(r.headers['X-Content-SHA256'],sum(bytes));
  assert.match(r.headers['Content-Disposition'],/^attachment/);
 });
 test('cross-company, foreign record and revoked access do not reach storage',async()=>{

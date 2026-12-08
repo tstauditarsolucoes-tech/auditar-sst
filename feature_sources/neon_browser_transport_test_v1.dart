@@ -70,4 +70,35 @@ void main(){
   await expectLater(get(),throwsA(isA<CentralSyncException>()));
   expect(calls,3);
  });
+
+ test('private inspection signatures and PDFs, exact ack and hash',()async{
+  const record='inspection-qa',asset='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+  for(final kind in ['signature','pdf']){
+   final mime=kind=='pdf'?'application/pdf':'image/png';
+   final bytes=Uint8List.fromList(kind=='pdf'?utf8.encode('%PDF-1.7 QA only'):[137,80,78,71,13,10,26,10,0]);
+   final checksum=sha256.convert(bytes).toString();
+   var calls=0,badAck=false,badHash=false,denied=false;
+   final b=NeonBrowserTransport(documentUri:Uri.parse(root),client:()=>MockClient((r)async{
+    calls++;expect(r.url.path,'/api/v1/companies/$company/media/$kind/$record/$asset');
+    expect(r.url.queryParameters['epoch'],epoch);expect(r.followRedirects,false);
+    if(denied)return http.Response('',403);
+    if(r.method=='PUT'){
+     expect(r.bodyBytes,bytes);expect(r.headers['x-content-sha256'],checksum);
+     return http.Response(jsonEncode({'ok':true,'asset':{'companyId':company,'recordId':record,'assetId':asset,'kind':kind,'mime':mime,'size':bytes.length,'sha256':badAck?'wrong':checksum}}),201,headers:{'content-type':'application/json'});
+    }
+    return http.Response.bytes(bytes,200,headers:{'content-type':mime,'content-length':bytes.length.toString(),'x-content-sha256':badHash?'wrong':checksum});
+   }));
+   Future<void> put({String id=record,String? type})=>b.uploadInspectionMedia(token,companyId:company,recordId:id,assetId:asset,epoch:epoch,kind:kind,mime:type??mime,checksum:checksum,bytes:bytes);
+   Future<Uint8List> get()=>b.inspectionMedia(token,companyId:company,recordId:record,assetId:asset,epoch:epoch,kind:kind,mime:mime,checksum:checksum,size:bytes.length);
+   await put();expect(await get(),bytes);
+   badAck=true;await expectLater(put(),throwsA(isA<CentralSyncException>()));
+   badHash=true;await expectLater(get(),throwsA(isA<CentralSyncException>()));
+   denied=true;await expectLater(get(),throwsA(isA<CentralSyncException>()));
+   final before=calls;
+   await expectLater(put(id:'../private'),throwsA(isA<CentralSyncException>()));
+   await expectLater(put(id:'ronda-$asset'),throwsA(isA<CentralSyncException>()));
+   await expectLater(put(type:'text/html'),throwsA(isA<CentralSyncException>()));
+   expect(calls,before);
+  }
+ });
 }

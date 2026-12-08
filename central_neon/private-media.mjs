@@ -86,6 +86,7 @@ export function privateMediaService({authorize,storage}){
     if(!validStored(s,row))return err(503,'storage_integrity_error');
     return {status:200,bytes:Buffer.from(row.bytes),headers:{...headers,
      'Content-Type':row.meta.mime,'Content-Length':String(row.meta.size),
+     'X-Content-SHA256':row.meta.sha256,
      'Content-Disposition':'attachment; filename="auditar-media.'+({
       'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'
      })[row.meta.mime]+'"'}};

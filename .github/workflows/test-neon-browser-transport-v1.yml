@@ -5,6 +5,8 @@ on:
     paths:
       - 'feature_sources/neon_browser_transport*_v1.dart'
       - 'feature_sources/neon_device_auth_v1.dart'
+      - 'central_neon/private-media.mjs'
+      - 'central_neon/private-media.test.mjs'
       - 'feature_sources/neon_sync_transport_v1.dart'
       - '.github/workflows/test-neon-browser-transport-v1.yml'
   workflow_dispatch:
@@ -18,6 +20,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - run: node --test central_neon/private-media.test.mjs
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.29.3'
