@@ -1,0 +1,32 @@
+name: SST - painel original publicado em homologacao
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-original-panel-live-v1.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verifica integridade da interface publicada e protecao das consultas
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,hashlib,json
+          base='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
+          for path,sha in [('/','6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196'),('/?utm_source=chatgpt.com','6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196'),('/cliente-original.js','4deba2d7356c37320bf30ff9f04c6939c497855f'),('/auditar-transport.js','fc3d1ada58669e570a930956246eb38b5071d9e9')]:
+              with urllib.request.urlopen(base+path,timeout=30) as r:
+                  assert r.status==200 and hashlib.sha1(r.read()).hexdigest()==sha
+                  assert 'no-store' in r.headers['Cache-Control']
+          for method,args,code in [('clientPortalStartData',[],401),('agUnifiedLogin',[],400),('agUnifiedLogin',['unknown@example.test','not-a-real-password'],401)]:
+              req=urllib.request.Request(base+'/api/legacy',data=json.dumps({'method':method,'args':args}).encode(),method='POST',headers={'Origin':base,'Content-Type':'application/json'})
+              try:
+                  urllib.request.urlopen(req,timeout=30)
+                  raise AssertionError('unauthorized request accepted')
+              except urllib.error.HTTPError as e:
+                  assert e.code==code
+          with urllib.request.urlopen(base+'/api/health',timeout=30) as r:
+              d=json.load(r);assert d['configured'] is False and d['apiEnabled'] is False
+          print('ORIGINAL_PANEL_LIVE_OK')
+          PY
