@@ -1,4 +1,4 @@
-name: SST - transferir V45 refinamento homologado
+name: SST - transferir V46 pendencias homologadas
 on:
   push:
     branches: ['feature/neon-central-integracao-20261207']
@@ -21,8 +21,8 @@ jobs:
     steps:
       - name: Retrieve previously published public CI artifact
         run: |
-          gh run download 48189507202 -n auditar-sst-neon-functions-qa -D /tmp/verified
-          echo '8efc277ae60051ebe32ea14f44118923b67b6a38f7aa61f85c790d9c109638c5  /tmp/verified/function.zip' | sha256sum -c -
+          gh run download 48191061548 -n auditar-sst-neon-functions-qa -D /tmp/verified
+          echo '1cae797995fbf0e9b76e02e0ed9c12218a4ca76defde0140051f2a74597771dd  /tmp/verified/function.zip' | sha256sum -c -
       - name: Transfer verified bundle segment
         run: |
           python3 - <<'PY'
@@ -31,6 +31,6 @@ jobs:
           i=int(os.environ['PART'])
           part=b[i*84000:(i+1)*84000]
           for j in range(0,len(part),1000):
-              print(f'NEONV45:{i}:{j:06d}:{part[j:j+1000]}')
-          print(f'NEONV45END:{i}:{len(part)}')
+              print(f'NEONV46:{i}:{j:06d}:{part[j:j+1000]}')
+          print(f'NEONV46END:{i}:{len(part)}')
           PY
