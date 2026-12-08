@@ -100,6 +100,24 @@ Future<void> main()async{
   check(!await bridge.rondaAssetAccepted({...meta,'companyId':'other'}),'wrong company blocked');
   allowed=false;
   await fails(()async{await bridge.rondaAssetAccepted(meta);},'session_closed');
+  allowed=true;
+  final head=inspection('group-inspection');
+  final answer=<String,Object?>{'id':'group-answer','inspection_id':'group-inspection','question_id':'question','status':'NC'};
+  final finding=<String,Object?>{'id':'group-finding','inspection_id':'group-inspection','answer_id':'group-answer','code':'NC01','description':'QA finding','created_at':'2026-12-08'};
+  final plan=<String,Object?>{'id':'group-plan','inspection_id':'group-inspection','answer_id':'group-answer','non_conformity':'QA finding','corrective_action':'QA correction','priority':'Alta','status':'Aberto'};
+  await fails(()=>bridge.saveInspectionGroup(inspection:head,answers:[answer],findings:[{...finding,'answer_id':'missing'}],plans:[plan]),'missing_parent');
+  check((await db.query('inspections',where:'id=?',whereArgs:['group-inspection'])).isEmpty,'whole group rolled back');
+  check((await db.query('answers')).isEmpty&& (await out.pending()).isEmpty,'no partial answers or outbox entries');
+  await bridge.saveInspectionGroup(inspection:head,answers:[answer],findings:[finding],plans:[plan]);
+  check((await out.pending()).length==4,'inspection and three children queued together');
+  check((await db.query('action_plans')).single['corrective_action']=='QA correction','original plan saved');
+  await fails(()=>bridge.saveInspectionGroup(inspection:head,answers:[answer,answer]),'invalid_edit_group');
+  await fails(()=>bridge.saveInspectionGroup(inspection:head,answers:[{...answer,'inspection_id':'new'}]),'scope_mismatch');
+  await fails(()=>bridge.saveInspectionGroup(inspection:inspection('historical')),'historical_record_requires_review');
+  await bridge.saveInspectionGroup(inspection:{...head,'status':'Finalizada'},answers:[{...answer,'status':'Conforme'}]);
+  check((await db.query('answers')).single['status']=='Conforme','explicit group edit');
+  check((await db.query('non_conformities')).single['id']=='group-finding','omitted records not deleted');
+  check((await db.query('device_sync_changes')).single['id']=='old-queue','legacy queue remains untouched');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}

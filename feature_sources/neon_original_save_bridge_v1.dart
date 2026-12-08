@@ -33,7 +33,9 @@ class NeonOriginalSaveBridge {
  /// record without a verified server version is never silently enrolled.
  Future<void> save({required String table,required String id,required OriginalFormWrite write})async{
   _check();if(!_ready)_fail('not_initialized');
-  await outbox.db.transaction((tx)async{
+  await outbox.db.transaction((tx)=>_saveInTransaction(tx,table,id,write));
+ }
+ Future<void> _saveInTransaction(Transaction tx,String table,String id,OriginalFormWrite write)async{
    _check();
    final before=await _adapter.readForSync(tx,table,id);
    final centralId=table=='companies'?mapping.centralCompanyId:id;
@@ -54,6 +56,52 @@ class NeonOriginalSaveBridge {
    final row=mapping.toCentral({'table':table,'id':id,'companyId':mapping.localCompanyId,'deleted':false,
     'baseServerVersion':base,'localVersion':version,'payload':Map<String,dynamic>.from(after)});
    await outbox.enqueueInTransaction(tx,row);
+   _check();
+ }
+ /// One explicit original inspection submission: parent and selected children
+ /// commit together locally with their outbox entries. No scan, no deletion,
+ /// no historical enrollment. Server acknowledgement remains per batch/row.
+ Future<void> saveInspectionGroup({
+  required Map<String,Object?> inspection,
+  List<Map<String,Object?>> answers=const [],
+  List<Map<String,Object?>> findings=const [],
+  List<Map<String,Object?>> plans=const [],
+ })async{
+  _check();if(!_ready)_fail('not_initialized');
+  final id=inspection['id'];
+  if(id is! String||id.trim().isEmpty||inspection['company_id']!=mapping.localCompanyId)_fail('scope_mismatch');
+  if(1+answers.length+findings.length+plans.length>250)_fail('invalid_edit_group');
+  final groups=<String,List<Map<String,Object?>>>{
+   'inspections':[inspection],'answers':answers,'non_conformities':findings,'action_plans':plans,
+  };
+  final rows=<String,List<Map<String,Object?>>>{};
+  for(final group in groups.entries){
+   final seen=<String>{};
+   rows[group.key]=group.value.map((raw){
+    final copy=Map<String,Object?>.of(raw),rid=raw['id'];
+    if(rid is! String||rid.trim().isEmpty||rid.length>200||!seen.add(rid))_fail('invalid_edit_group');
+    if(group.key!='inspections'&&copy['inspection_id']!=id)_fail('scope_mismatch');
+    if(copy.values.any((v)=>v!=null&&v is! String&&v is! num))_fail('invalid_payload');
+    return copy;
+   }).toList();
+  }
+  await outbox.db.transaction((tx)async{
+   for(final group in rows.entries){
+    final table=group.key;
+    for(final row in group.value){
+     final rid=row['id'] as String;
+     await _saveInTransaction(tx,table,rid,(transaction)async{
+      final previous=await _adapter.readForSync(transaction,table,rid);
+      if(previous!=null&&table!='inspections'&&previous['inspection_id']!=id)_fail('scope_mismatch');
+      if(previous==null){
+       await transaction.insert(table,row);
+      }else{
+       final count=await transaction.update(table,row,where:'id=?',whereArgs:[rid]);
+       if(count!=1)_fail('record_conflict');
+      }
+     });
+    }
+   }
    _check();
   });
  }
