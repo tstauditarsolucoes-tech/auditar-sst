@@ -17,6 +17,12 @@ export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatab
   if(env.SST_DEVICE_TRANSITION_QA!=='true')return null;
   if(u.origin!==origin||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||env.SST_ENVIRONMENT!=='homologacao')return reply(403,'forbidden');
   if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return reply(403,'forbidden');
+  // Forward only the explicitly isolated QA company to the hosted sync
+  // adapter, which independently revalidates origin, token and scope.
+  // Publication and every other company's sync remain blocked.
+  const qaCompany=env.SST_SYNC_QA_COMPANY??'';
+  if(env.SST_SYNC_HOST_QA==='true'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(qaCompany)&&
+     sync&&['pull','push'].includes(sync[1])&&u.pathname==='/api/v1/companies/'+qaCompany+'/sync/'+sync[1])return null;
   if(sync&&sync[1]!=='pull'&&writeEnabled!==true)return reply(503,'write_transition_disabled');
   if(sync&&sync[1]==='pull'&&env.SST_DEVICE_PULL_QA!=='true'&&writeEnabled!==true)return reply(503,'pull_transition_disabled');
   if(request.method!==((login||(sync&&sync[1]!=='pull'))?'POST':'GET'))return reply(405,'method_not_allowed');
