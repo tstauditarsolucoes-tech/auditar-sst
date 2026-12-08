@@ -39,10 +39,10 @@ class NeonMediaQueue {
  final NeonDeviceAuth _auth;
  final NeonSyncTransport _transport;
  final NeonMediaSender _sender;
- final String _scope,companyId;
+ final String companyId;
  bool _closed=false;
  Future<void>? _active;
- NeonMediaQueue._(this._db,this._auth,this._transport,this._sender,this._scope,this.companyId);
+ NeonMediaQueue._(this._db,this._auth,this._transport,this._sender,this.companyId);
 
  static Future<NeonMediaQueue> attach({required Database db,required NeonDeviceAuth auth,
   required String companyId,required NeonMediaSender sender})async{
@@ -51,7 +51,7 @@ class NeonMediaQueue {
    if(!_uuid.hasMatch(companyId))_fail('invalid_scope');
    final transport=auth.transportFor(companyId);
    final scope=jsonEncode([transport.expectedAccount,companyId,transport.expectedEpoch]);
-   final q=NeonMediaQueue._(db,auth,transport,sender,scope,companyId);
+   final q=NeonMediaQueue._(db,auth,transport,sender,companyId);
    await q._token();
    await db.transaction((tx)async{
     final names=(await tx.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"))
