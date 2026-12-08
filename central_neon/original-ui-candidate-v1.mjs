@@ -19,6 +19,21 @@ export async function loadOriginalUiCandidate({directory,compatibilityReady=fals
   if(createHash('sha1').update(data).digest('hex')!==sha1)throw Error('original_ui_hash_mismatch');
   files.set(route,{data,mime});
  }
+ return serveVerified(files);
+}
+// Embedded assets are produced by CI from the verified reference, not a new layout.
+export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environment}){
+ if(compatibilityReady!==true||environment!=='homologacao')throw Error('candidate_disabled');
+ const files=new Map();
+ for(const [route,[name,sha1,mime]] of Object.entries(assets)){
+  const encoded=source?.[name];if(typeof encoded!=='string')throw Error('original_ui_missing');
+  const data=Buffer.from(encoded,'base64');
+  if(createHash('sha1').update(data).digest('hex')!==sha1)throw Error('original_ui_hash_mismatch');
+  files.set(route,{data,mime});
+ }
+ return serveVerified(files);
+}
+function serveVerified(files){
  return request=>{
   const u=new URL(request.url),path=u.pathname==='/'?'/index.html':u.pathname;
   if(!files.has(path))return null;
