@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'neon_sync_transport_v1.dart';
 
+String qaToken(String account)=>'qa.${base64Url.encode(utf8.encode(jsonEncode({'sub':account}))).replaceAll('=','')}.token';
 const epoch='sst-homologacao-20261207';
 const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 const other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
@@ -31,10 +32,10 @@ void main() async {
   var mode='normal', sent=0;
   String? sentBody;
   final t=NeonSyncTransport(origin:Uri.parse('https://central.example'),
-    expectedEpoch:epoch,token:()async=>'qa.jwt.token',
+    expectedEpoch:epoch,expectedAccount:'qa1',token:()async=>qaToken('qa1'),
     sender:(method,uri,token,body)async{
       check(uri.scheme=='https' && uri.host=='central.example','origin');
-      check(token=='qa.jwt.token','bearer');
+      check(token==qaToken('qa1'),'bearer');
       if(uri.path.endsWith('/capabilities')) {
         return ok({'protocol':'sst-sync-v1','epoch':mode=='epoch'?'different':epoch});
       }
@@ -60,7 +61,11 @@ void main() async {
   await fails(()async{await t.pull(company,2);},'invalid_response');
   mode='normal';check((await t.pull(company,2))['nextSinceVersion']==3,'cursor');
   final loggedOut=NeonSyncTransport(origin:Uri.parse('https://central.example'),
-    expectedEpoch:epoch,token:()async=>null,sender:(_,__,___,____)async{throw StateError('network should not be used');});
+    expectedEpoch:epoch,expectedAccount:'qa1',token:()async=>null,sender:(_,__,___,____)async{throw StateError('network should not be used');});
   await fails(loggedOut.verifyEpoch,'authentication_required');
+  final switched=NeonSyncTransport(origin:Uri.parse('https://central.example'),
+    expectedEpoch:epoch,expectedAccount:'qa1',token:()async=>qaToken('qa2'),
+    sender:(_,__,___,____)async{throw StateError('wrong account must not send');});
+  await fails(switched.verifyEpoch,'session_account_mismatch');
   print('NEON_TRANSPORT_TEST_OK');
 }
