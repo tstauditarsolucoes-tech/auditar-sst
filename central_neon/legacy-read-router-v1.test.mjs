@@ -90,3 +90,18 @@ test('archived panel list is read-only and restricted to global admin',async()=>
   assert.equal((await h(req(method,args))).status,200);assert.match(f.calls.at(-1)[0],/original_visible_catalog_v1/);
  }
 });
+
+test('correction comparison uses only fixed read SQL and validated company, finding and correction UUIDs',async()=>{
+ const f=fixture(),h=createLegacyReadRouter({...f,enabled:true}),finding='00000000-0000-4000-8000-000000000002',correction='00000000-0000-4000-8000-000000000003';
+ assert.equal((await h(req('clientPortalFindingCorrections',[company,finding]))).status,200);
+ assert.match(f.calls.at(-1)[0],/'list',NULL::jsonb/);
+ for(const [method,kind] of [['clientPortalFindingPhotoBefore','before'],['clientPortalFindingPhotoAfter','after']]){
+  assert.equal((await h(req(method,[company,finding,correction]))).status,200);
+  assert.ok(f.calls.at(-1)[0].includes("'kind','"+kind+"'"));
+  assert.deepEqual(f.calls.at(-1)[1],[company,finding,correction]);
+  assert.equal((await h(req(method,[company,finding,'GERAL']))).status,400);
+ }
+ assert.equal((await h(req('clientPortalFindingCorrections',[company,'GERAL']))).status,400);
+ assert.equal((await h(req('clientPortalFindingCorrections',[company,finding,correction]))).status,400);
+ assert.equal((await h(req('clientPortalFindingPhotoAfter',[company,finding,correction],'bad'))).status,401);
+});
