@@ -1,0 +1,26 @@
+name: SST - verifica endpoints de recuperacao Auth
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-neon-auth-recovery-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verifica rotas sem informar usuario ou emitir OTP
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error
+          base='https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth'
+          for path in ('/email-otp/request-password-reset','/email-otp/reset-password','/email-otp/send-verification-otp','/email-otp/verify-email'):
+              req=urllib.request.Request(base+path, data=b'{}', method='POST', headers={'Origin':'https://auditar-sst.vercel.app','Content-Type':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r: status=r.status
+              except urllib.error.HTTPError as e: status=e.code
+              print('RECOVERY_ROUTE',path,status)
+              assert status in (400,422), 'unexpected route response; recovery not validated'
+          PY
