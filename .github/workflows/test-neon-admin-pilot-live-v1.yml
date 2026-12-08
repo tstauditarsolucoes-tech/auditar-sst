@@ -1,0 +1,35 @@
+name: SST - teste administrativo publicado
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-neon-admin-pilot-live-v1.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verifica tela e bloqueio sem usar credenciais
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,json
+          base='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
+          for path in ('/testar-acesso','/testar-acesso?utm_source=chatgpt.com','/recuperar-acesso?utm_source=chatgpt.com','/recuperar-acesso.css','/testar-acesso.js'):
+              with urllib.request.urlopen(base+path,timeout=30) as r:
+                  assert r.status==200 and r.headers.get('Cache-Control')=='no-store'
+                  if path.startswith('/testar-acesso.js'):
+                      open('/tmp/admin.js','wb').write(r.read())
+                  if path.startswith('/testar-acesso') and not path.endswith('.js'):
+                      assert 'Testar acesso' in r.read().decode()
+          req=urllib.request.Request(base+'/api/qa/admin-login',data=b'{}',method='POST',headers={'Content-Type':'application/json','Origin':base})
+          try:
+              urllib.request.urlopen(req,timeout=20)
+              raise AssertionError('empty login accepted')
+          except urllib.error.HTTPError as e:
+              assert e.code==400
+          with urllib.request.urlopen(base+'/api/health',timeout=20) as r:
+              assert json.load(r)['apiEnabled'] is False
+          print('ADMIN_LOGIN_PAGE_LIVE_OK')
+          PY
+          node --check /tmp/admin.js
