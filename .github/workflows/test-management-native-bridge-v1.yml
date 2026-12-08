@@ -1,0 +1,44 @@
+name: SST - montagem do produtor gerencial com sessão nativa
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'tools/patch_management_native_bridge_v1.py'
+      - 'tools/patch_management_snapshot.py'
+      - 'feature_sources/neon_device_auth_v1.dart'
+      - 'feature_sources/neon_sync_transport_v1.dart'
+      - 'Auditar_SST_v1.5_dashboard_completo.zip'
+      - '.github/workflows/test-management-native-bridge-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Montar fonte original e aplicar ponte de homologação
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .qa_management
+          unzip -q Auditar_SST_v1.5_dashboard_completo.zip -d .qa_management
+          app=.qa_management/Auditar_SST_v1_5_dashboard
+          cp -R source_overrides/Auditar_SST_v1_5_dashboard/. "$app/"
+          python3 tools/patch_management_snapshot.py "$app"
+          mkdir -p "$app/lib/neon_pilot"
+          cp feature_sources/neon_{device_auth,sync_transport}_v1.dart "$app/lib/neon_pilot/"
+          python3 tools/patch_management_native_bridge_v1.py "$app"
+          python3 tools/patch_management_native_bridge_v1.py "$app"
+      - run: flutter pub get
+        working-directory: .qa_management/Auditar_SST_v1_5_dashboard
+      - name: Verificar tipos sem executar aplicativo ou conectar ao banco
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/services/management_panel_service.dart lib/neon_pilot
+        working-directory: .qa_management/Auditar_SST_v1_5_dashboard
