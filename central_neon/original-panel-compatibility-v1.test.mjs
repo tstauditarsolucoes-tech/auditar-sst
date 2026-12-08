@@ -87,3 +87,15 @@ test('verified assigned client can authenticate; other accounts receive no sessi
  const denied=fixture(),x=await denied.h(req('agUnifiedLogin',['unknown@example.test','qa-password']));assert.equal(x.status,403);assert.equal(denied.sessions.size,0);
  const invalid=fixture({clientEligible:true,authOK:false});assert.equal((await invalid.h(req('agUnifiedLogin',['client@example.test','wrong']))).status,401);assert.equal(invalid.sessions.size,0);
 });
+
+test('conversation routes use fixed modes and scope; inbox is read only, reads mark seen',async()=>{
+ const company='00000000-0000-4000-8000-000000000001',calls=[];
+ const make=scope=>async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql==='SET TRANSACTION READ ONLY')return {};if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role:'cliente'}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:scope,company:{id:company}}}]};if(sql.includes('original_conversation_v1'))return {rows:[{result:{ok:true}}]};throw Error('unexpected SQL');});
+ for(const [suffix,args,mode] of [['Inbox',[company],'inbox'],['Read',[company,'GERAL'],'read'],['Post',[company,'GERAL',{requestId:'qa-message',message:'Teste'}],'post']]){
+ calls.length=0;const payload={method:'clientPortalConversation'+suffix,args};
+ assert.equal((await runReportExtension({payload,subject:'qa',transaction:make(true)})).status,200);
+ assert.equal(calls.at(-1)[1][2],mode);assert.equal(calls[0][0]==='SET TRANSACTION READ ONLY',mode==='inbox');
+ assert.equal((await runReportExtension({payload,subject:'qa',transaction:make(false)})).status,403);
+ }
+ assert.equal((await runReportExtension({payload:{method:'clientPortalConversationRead',args:[company,'bad']},subject:'qa',transaction:make(true)})).status,400);
+});
