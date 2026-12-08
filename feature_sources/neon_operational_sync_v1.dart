@@ -18,7 +18,8 @@ class NeonOperationalSync {
   final RemoteRecordWriter writeRemote;
   final NeonInbox inbox;
   Future<Map<String,int>>? _active;
-  bool _closed=false;
+  bool _closed=false, _ready=false;
+  final _edits=<Future<void>>{};
 
   NeonOperationalSync({required this.outbox,required this.transport,
     required this.writeLocal,required this.writeRemote}) : inbox=NeonInbox(outbox) {
@@ -27,23 +28,46 @@ class NeonOperationalSync {
       throw const CentralSyncException('scope_mismatch');
     }
   }
-  Future<void> initialize()=>inbox.initialize();
+  Future<void> initialize() async {
+    if(_closed) throw const CentralSyncException('session_closed');
+    await inbox.initialize();
+    await outbox.db.transaction((tx) async {
+      await tx.execute('CREATE TABLE IF NOT EXISTS neon_operational_scope_v1(scope TEXT PRIMARY KEY)');
+      final exists=await tx.query('neon_operational_scope_v1',where:'scope=?',whereArgs:[outbox.scope]);
+      if(exists.isEmpty) {
+        // An old mirror-only preview may have advanced its cursor without
+        // writing business tables. Do not silently skip those records.
+        for(final table in ['neon_cursor_v1','neon_remote_v1','neon_pending_v1','neon_batch_v1','neon_known_v1']) {
+          if((await tx.query(table,where:'scope=?',whereArgs:[outbox.scope],limit:1)).isNotEmpty) {
+            throw const CentralSyncException('operational_bootstrap_required');
+          }
+        }
+        await tx.insert('neon_operational_scope_v1',{'scope':outbox.scope});
+      }
+    });
+    if(_closed) throw const CentralSyncException('session_closed');
+    _ready=true;
+  }
 
   void _checkOpen(){
     if(_closed) throw const CentralSyncException('session_closed');
+    if(!_ready) throw const CentralSyncException('not_initialized');
   }
 
   /// The reviewed business adapter writes a new/edited record and its outbox
   /// row atomically. No legacy queue or automatic enrollment is used.
-  Future<void> recordEdit(Map<String,dynamic> change) async {
+  Future<void> recordEdit(Map<String,dynamic> change) {
     _checkOpen();
     final frozen=jsonDecode(jsonEncode(change)) as Map<String,dynamic>;
-    await outbox.db.transaction((tx) async {
+    late final Future<void> edit;
+    edit=outbox.db.transaction((tx) async {
       _checkOpen();
       await outbox.enqueueInTransaction(tx,frozen);
       await writeLocal(tx,Map.unmodifiable(frozen));
       _checkOpen();
-    });
+    }).whenComplete(()=>_edits.remove(edit));
+    _edits.add(edit);
+    return edit;
   }
 
   /// A bounded round. Replay the exact uncertain write before receiving.
@@ -92,5 +116,6 @@ class NeonOperationalSync {
   Future<void> close() async {
     _closed=true;
     try{await _active;}catch(_){/* caller receives the original failure */}
+    await Future.wait(_edits.toList().map((edit) async {try{await edit;}catch(_){} }));
   }
 }
