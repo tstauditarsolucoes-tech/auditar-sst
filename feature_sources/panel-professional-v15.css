@@ -369,3 +369,11 @@
  #dashboard .nc26-followup .nc25-service-grid{margin-top:14px}
  @media(max-width:600px){#dashboard .nc26-reports,#dashboard .nc26-followup,#dashboard .nc26-admin,#dashboard .nc26-review-form{padding:12px}#dashboard .nc26-report-actions button{width:100%}}
 }
+
+/* V27 — staff-only customer access indicator. */
+@media screen {
+ #dashboard .nc27-access{display:flex;flex-direction:column;gap:5px;padding:12px 14px;margin:10px 0;border:1px solid #d5e5df;border-left:3px solid #21816b;border-radius:10px;background:#f4f9f7;min-width:0}
+ #dashboard .nc27-access-label{font-size:12px;font-weight:650;color:#3b6056}
+ #dashboard .nc27-access strong{font-size:16px;color:#102f4f;font-variant-numeric:tabular-nums}
+ #dashboard .nc27-access small{font-size:11px;color:#52677a;line-height:1.4}
+}
