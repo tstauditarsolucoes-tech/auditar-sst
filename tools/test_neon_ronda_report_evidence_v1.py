@@ -8,4 +8,6 @@ assert 'await evidenceReader.read(company.id, record.id, p)' in r
 assert 'neonEvidence ?? (neonOriginalQa ? originalReportEvidence' in r
 assert r[r.index('    final compactReferences ='):]==renderer[renderer.index('    final compactReferences ='):]
 assert "_fileImage(" in r
+assert 'final loadAsset = neonAssetLoader ?? _asset;' in r
+assert "await loadAsset('assets/branding/auditar_logo.jpg')" in r
 print('ORIGINAL_REPORT_RENDERER_LAYOUT_UNCHANGED_OK')

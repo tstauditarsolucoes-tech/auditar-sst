@@ -7,9 +7,11 @@ def adapt_report(renderer):
     renderer=once(renderer,"import 'report_logo_service.dart';",
         "import 'report_logo_service.dart';\nimport '../neon_pilot/neon_ronda_report_evidence_v1.dart';\nimport '../neon_pilot/neon_original_session_v1.dart';\nimport '../neon_pilot/neon_ronda_report_native_v1.dart' if (dart.library.js_interop) '../neon_pilot/neon_ronda_report_web_v1.dart';")
     renderer=once(renderer,"    String conclusion = '',",
-        "    String conclusion = '',\n    RondaReportEvidence? neonEvidence,")
+        "    String conclusion = '',\n    RondaReportEvidence? neonEvidence,\n    Future<pw.MemoryImage?> Function(String)? neonAssetLoader,")
     renderer=once(renderer,"    final sorted = [...records]..sort((a, b) => a.date.compareTo(b.date));",
         "    final sorted = [...records]..sort((a, b) => a.date.compareTo(b.date));\n    final evidenceReader = neonEvidence ?? (neonOriginalQa ? originalReportEvidence(company.id, NeonOriginalSession.auth, () => NeonOriginalSession.auth) : null);")
+    renderer=once(renderer,"    final auditarLogo = await _asset('assets/branding/auditar_logo.jpg') ??\n        await _asset('assets/branding/auditar_icon.png');",
+        "    final loadAsset = neonAssetLoader ?? _asset;\n    final auditarLogo = await loadAsset('assets/branding/auditar_logo.jpg') ??\n        await loadAsset('assets/branding/auditar_icon.png');")
     start="      final photos = <pw.MemoryImage>[];\n"
     end="\n      for (final value in ["
     if renderer.count(start)!=1 or renderer.count(end)!=1:
