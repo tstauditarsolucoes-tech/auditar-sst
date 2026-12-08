@@ -3,6 +3,7 @@
 import {readFile,realpath} from 'node:fs/promises';
 import {resolve,relative,sep} from 'node:path';
 import {createHash} from 'node:crypto';
+import {patchOriginalNavigation} from './original-panel-navigation-fix-v1.mjs';
 const assets=Object.freeze({
  '/index.html':['src/public/index.html','6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196','text/html; charset=utf-8'],
  '/cliente-original.js':['src/public/cliente-original.js','4deba2d7356c37320bf30ff9f04c6939c497855f','text/javascript; charset=utf-8'],
@@ -32,6 +33,9 @@ export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environm
   files.set(route,{data,mime});
  }
  if(professional){
+  // The original bytes were verified above; only the homologation candidate is patched.
+  const script=files.get('/cliente-original.js');
+  files.set('/cliente-original.js',{...script,data:Buffer.from(patchOriginalNavigation(script.data.toString('utf8')))});
   if(typeof source.professionalCss!=='string')throw Error('professional_css_missing');
   const css=Buffer.from(source.professionalCss,'base64');
   if(!css.length||css.length>64000)throw Error('professional_css_invalid');
