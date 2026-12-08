@@ -1,0 +1,35 @@
+name: SST - verifica tela publicada de recuperacao
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-neon-recovery-page-live-v1.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verificar pagina, script, CSP e API fechada
+        run: |
+          python3 - <<'PY'
+          import urllib.request, json
+          base='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
+          with urllib.request.urlopen(base+'/recuperar-acesso',timeout=30) as r:
+              assert r.status==200 and 'text/html' in r.headers['Content-Type']
+              assert r.headers.get('Cache-Control')=='no-store'
+              assert "frame-ancestors 'none'" in r.headers['Content-Security-Policy']
+              html=r.read().decode()
+              assert 'Enviar código para o e-mail' in html and 'Salvar senha' in html
+          with urllib.request.urlopen(base+'/recuperar-acesso.js',timeout=30) as r:
+              assert r.status==200 and 'javascript' in r.headers['Content-Type']
+              js=r.read().decode()
+              assert 'email-otp/reset-password' in js and "credentials:'omit'" in js
+              open('/tmp/recovery.js','w').write(js)
+          with urllib.request.urlopen(base+'/recuperar-acesso.css',timeout=30) as r:
+              assert r.status==200 and 'text/css' in r.headers['Content-Type']
+          with urllib.request.urlopen(base+'/api/health',timeout=30) as r:
+              d=json.load(r);assert d['configured'] is False and d['apiEnabled'] is False
+          print('RECOVERY_PAGE_LIVE_OK')
+          PY
+          node --check /tmp/recovery.js
