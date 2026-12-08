@@ -8,6 +8,7 @@ const routes=Object.freeze({
  clientPortalPublishedPdfFile:{sql:'SELECT auditar_sst.original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid) AS result',argc:3,uuidOnly:true,clientOnly:true},
  clientPortalAdminAlerts:{sql:'SELECT auditar_sst.original_alert_center_v1(NULL) AS result',argc:0,auditarAdmin:true},
  clientPortalCompanyAlerts:{sql:'SELECT auditar_sst.original_alert_center_v1($1::uuid) AS result',argc:1},
+ clientPortalMonthlyServices:{sql:'SELECT auditar_sst.original_monthly_services_v1($1::uuid,$2::text) AS result',argc:2,month:true},
  clientPortalCompanyManagement:{sql:'SELECT auditar_sst.original_company_management_v1($1::uuid) AS result',argc:1,auditarAdmin:true},
  clientPortalCompanyData:{sql:'SELECT auditar_sst.original_visible_catalog_v1($1::uuid,true) AS result',argc:1},
  clientPortalAdminUsers:{sql:'SELECT auditar_sst.legacy_client_users() AS result',argc:0,admin:true,array:true},
@@ -55,7 +56,7 @@ export function createLegacyReadRouter({verify,transaction,enabled=false,tokenFo
   const p=await body(request);if(!p)return fail(400,'Solicitação inválida.');
   if(!Object.hasOwn(routes,p.method))return fail(404,'Função ainda não habilitada.');
   const route=routes[p.method];
-  if(p.args.length!==route.argc||p.args.some((arg,i)=>typeof arg!=='string'||(!uuid.test(arg)&&!(i===1&&!route.uuidOnly&&route.argc===2&&arg==='GERAL'))))return fail(400,'Parâmetros inválidos.');
+  if(p.args.length!==route.argc||p.args.some((arg,i)=>typeof arg!=='string'||(route.month&&i===1?!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(arg):(!uuid.test(arg)&&!(i===1&&!route.month&&!route.uuidOnly&&route.argc===2&&arg==='GERAL')))))return fail(400,'Parâmetros inválidos.');
   const tokenPattern=tokenFormat==='opaque'?/^Bearer ([0-9a-f]{64})$/:/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/;
   const token=tokenPattern.exec(request.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'Sessão inválida.');
