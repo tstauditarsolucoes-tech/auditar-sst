@@ -18,9 +18,16 @@ export async function checkNativeDatabase({env,Pool}){
     has_function_privilege(current_user,'auditar_sst.private_media_get_v1(uuid,text,text,uuid)','EXECUTE') AS media_ok,
     NOT has_table_privilege(current_user,'auditar_sst.private_media_pilot_v1','SELECT') AS media_private,
     NOT has_table_privilege(current_user,'auditar_sst.native_login_limits_v1','SELECT') AS limits_private,
+
+    has_function_privilege(current_user,'auditar_sst.company_followup_v1(uuid,jsonb)','EXECUTE') AS followup_ok,
+    has_function_privilege(current_user,'auditar_sst.client_panel_catalog_v1(uuid)','EXECUTE') AS client_catalog_ok,
+    has_function_privilege(current_user,'auditar_sst.external_report_v1(uuid,uuid,text,jsonb)','EXECUTE') AS external_report_ok,
+    has_function_privilege(current_user,'auditar_sst.external_finding_photo_v1(uuid,uuid,uuid,text,jsonb)','EXECUTE') AS external_photo_ok,
+    NOT has_table_privilege(current_user,'auditar_sst.external_reports_v1','SELECT,INSERT,UPDATE,DELETE') AS external_report_private,
+    NOT has_table_privilege(current_user,'auditar_sst.external_finding_photos_v1','SELECT,INSERT,UPDATE,DELETE') AS external_photo_private,
     NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb)) AS least_privilege
   `,[])).rows[0]);
-  const required=['restricted_role','expected_login','no_subject','schema_ok','session_ok','limiter_ok','media_ok','media_private','limits_private','least_privilege'];
+  const required=['restricted_role','expected_login','no_subject','schema_ok','session_ok','limiter_ok','media_ok','media_private','limits_private','followup_ok','client_catalog_ok','external_report_ok','external_photo_ok','external_report_private','external_photo_private','least_privilege'];
   const checks=Object.fromEntries(required.map(k=>[k,result?.[k]===true]));
   return {ok:Object.values(checks).every(Boolean),checks};
  }catch{return {ok:false,code:'database_unavailable'};}
