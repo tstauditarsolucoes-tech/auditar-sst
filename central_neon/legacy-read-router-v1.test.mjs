@@ -65,7 +65,7 @@ test('available company panels are restricted to global administration and use e
  const r=await h(req('agAvailablePanels'));assert.equal(r.status,200);
  assert.equal(f.calls.length,3);
  assert.equal(f.calls[0][0],'SET TRANSACTION READ ONLY');
- assert.match(f.calls[2][0],/legacy_portal_catalog\(NULL,false\)/);
+ assert.match(f.calls[2][0],/original_visible_catalog_v1\(NULL,false\)/);
  assert.match(f.calls[2][0],/business_catalog\(\)/);
  assert.match(f.calls[2][0],/linkedUnitId/);
  assert.deepEqual(f.calls[2][1],[]);
@@ -75,4 +75,18 @@ test('available company panels are restricted to global administration and use e
   assert.equal(denied.calls.length,2);
  }
  assert.equal((await h(req('agAvailablePanels',[company]))).status,400);
+});
+
+test('archived panel list is read-only and restricted to global admin',async()=>{
+ const f=fixture(),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await h(req('clientPortalAdminArchivedPanels'))).status,200);
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_panel_archived_v1() AS result',[]]);
+ assert.equal(f.calls[0][0],'SET TRANSACTION READ ONLY');
+ const denied=fixture('cliente',false);
+ assert.equal((await createLegacyReadRouter({...denied,enabled:true})(req('clientPortalAdminArchivedPanels'))).status,403);
+ assert.equal((await h(req('clientPortalAdminArchivePanel',[company,'test']))).status,404);
+ assert.equal((await h(req('clientPortalAdminRestorePanel',[company]))).status,404);
+ for(const [method,args] of [['clientPortalStartData',[]],['clientPortalData',[]],['clientPortalCompanyData',[company]]]){
+  assert.equal((await h(req(method,args))).status,200);assert.match(f.calls.at(-1)[0],/original_visible_catalog_v1/);
+ }
 });
