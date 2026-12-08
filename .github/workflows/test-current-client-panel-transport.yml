@@ -1,0 +1,35 @@
+name: SST - painel atual transporte compatível
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'feature_sources/client_panel_transport_compat_v1.js'
+      - 'tools/test_client_panel_transport_compat_v1.mjs'
+      - 'tools/stage_client_panel_transport_v1.mjs'
+      - 'tools/verify_client_panel_baseline.mjs'
+      - 'reference_sources/vercel-auditar-sst-dpl_3ZmYC3wMNGjcLDsnspAgyp94ksqa/**'
+      - '.github/workflows/test-current-client-panel-transport.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node tools/verify_client_panel_baseline.mjs --partial
+      - run: node --check feature_sources/client_panel_transport_compat_v1.js
+      - run: node --test tools/test_client_panel_transport_compat_v1.mjs
+      - name: Refuse incomplete reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/current-client-panel-candidate"
+          if node tools/stage_client_panel_transport_v1.mjs reference_sources/vercel-auditar-sst-dpl_3ZmYC3wMNGjcLDsnspAgyp94ksqa "$candidate"; then
+            test -f "$candidate/TRANSPORT-PATCH.json"
+          else
+            test ! -e "$candidate"
+          fi
