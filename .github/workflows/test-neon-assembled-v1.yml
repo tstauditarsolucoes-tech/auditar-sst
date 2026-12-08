@@ -7,6 +7,7 @@ on:
       - '.github/workflows/test-neon-assembled-v1.yml'
       - 'tools/patch_neon_original_entry_qa_v1.py'
       - 'tools/audit_original_windows_web_v1.py'
+      - 'tools/audit_original_save_calls_v1.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -1348,6 +1349,7 @@ jobs:
       - name: Integrar login e serviços nas telas originais Android (somente QA)
         run: |
           set -euo pipefail
+          python3 tools/audit_original_save_calls_v1.py "$APP_DIR"
           python3 tools/patch_neon_original_entry_qa_v1.py "$APP_DIR"
           cd "$APP_DIR"
           flutter analyze --no-fatal-infos --no-fatal-warnings
@@ -3167,6 +3169,7 @@ jobs:
       - name: Integrar login e serviços nas telas originais Windows (somente QA)
         shell: pwsh
         run: |
+          python tools/audit_original_save_calls_v1.py "$env:APP_DIR"
           python tools/patch_neon_original_entry_qa_v1.py "$env:APP_DIR"
           if ($LASTEXITCODE -ne 0) { throw 'Integracao original recusada' }
           Push-Location "$env:APP_DIR"
