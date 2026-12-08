@@ -46,5 +46,7 @@ jobs:
           EOF
       - run: flutter pub get
         working-directory: .qa_web
+      - run: dart analyze test
+        working-directory: .qa_web
       - run: flutter test --platform chrome test/browser_transport_test.dart
         working-directory: .qa_web

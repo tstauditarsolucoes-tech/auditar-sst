@@ -80,35 +80,7 @@ class NeonBrowserTransport {
   static final _rondaPath=RegExp(r'^/api/v1/companies/[0-9a-f-]{36}/media/photo/ronda-[0-9a-f-]{36}/[0-9a-f-]{36}$');
   // Existing private inspection media route; separate from Ronda and from
   // operational form issuance. This transport never authorizes work.
-  static final _inspectionMediaPath=RegExp(r'^/api/v1/companies/[0-9a-f-]{36}/media/(signature|pdf)/[A-Za-z0-9_-]{1,120}/[0-9a-f-]{36}String companyId,String recordId,String assetId,String epoch){
-    final uuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
-    if(![companyId,recordId,assetId].every(uuid.hasMatch)||!RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch))_fail('invalid_scope');
-    return origin.replace(pathSegments:['api','v1','companies',companyId,'media','photo','ronda-'+recordId,assetId],queryParameters:{'epoch':epoch});
-  }
-  Future<Uint8List> rondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required int size})async{
-    if(!const ['image/jpeg','image/png'].contains(mime)||!RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum)||size<4||size>3145728)_fail('invalid_scope');
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('GET',uri,token,null,limit:size,timeout:const Duration(seconds:35),accept:mime);
-    if(r.status!=200)_fail(switch(r.status){401=>'authentication_required',403=>'forbidden',404=>'asset_not_found',_=>'media_download_failed'});
-    if(r.headers['content-type']?.split(';').first.trim()!=mime||int.tryParse(r.headers['content-length']??'')!=size||r.headers['x-content-sha256']!=checksum||r.bytes.length!=size||sha256.convert(r.bytes).toString()!=checksum)_fail('media_integrity_error');
-    final bytes=r.bytes;
-    if(mime=='image/jpeg'&&(bytes[0]!=255||bytes[1]!=216||bytes[2]!=255||bytes[bytes.length-2]!=255||bytes.last!=217))_fail('invalid_media');
-    if(mime=='image/png'&&(bytes.length<8||![137,80,78,71,13,10,26,10].asMap().entries.every((e)=>bytes[e.key]==e.value)))_fail('invalid_media');
-    return bytes;
-  }
-  Future<CentralResponse> uploadRondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required Uint8List bytes})async{
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('PUT',uri,token,null,limit:65536,timeout:const Duration(seconds:35),accept:'application/json',uploadBytes:Uint8List.fromList(bytes),uploadMime:mime,uploadChecksum:checksum);
-    if((r.status==200||r.status==201)&&r.headers['content-type']?.split(';').first.trim()!='application/json')_fail('invalid_response');
-    return CentralResponse(r.status,utf8.decode(r.bytes));
-  }
-  NeonDeviceAuth auth(String epoch)=>NeonDeviceAuth(origin:origin,epoch:epoch,sender:request,aiSender:ai,photoSender:photo);
-  NeonSyncTransport forCompany(NeonDeviceAuth session,String id){
-    if(session.origin.origin!=origin.origin)_fail('invalid_configuration');
-    return session.transportFor(id,sender:sync);
-  }
-}
-);
+  static final _inspectionMediaPath=RegExp(r'^/api/v1/companies/[0-9a-f-]{36}/media/(signature|pdf)/[A-Za-z0-9_-]{1,120}/[0-9a-f-]{36}$');
   static bool _allowedBinary(String path,String? mime){
     if(_rondaPath.hasMatch(path))return const ['image/jpeg','image/png'].contains(mime);
     final match=_inspectionMediaPath.firstMatch(path);
@@ -117,94 +89,10 @@ class NeonBrowserTransport {
     return kind=='pdf'?mime=='application/pdf':const ['image/jpeg','image/png'].contains(mime);
   }
   Uri _inspectionUri(String companyId,String recordId,String assetId,String epoch,String kind,String mime){
-    final uuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}String companyId,String recordId,String assetId,String epoch){
     final uuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
-    if(![companyId,recordId,assetId].every(uuid.hasMatch)||!RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch))_fail('invalid_scope');
-    return origin.replace(pathSegments:['api','v1','companies',companyId,'media','photo','ronda-'+recordId,assetId],queryParameters:{'epoch':epoch});
-  }
-  Future<Uint8List> rondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required int size})async{
-    if(!const ['image/jpeg','image/png'].contains(mime)||!RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum)||size<4||size>3145728)_fail('invalid_scope');
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('GET',uri,token,null,limit:size,timeout:const Duration(seconds:35),accept:mime);
-    if(r.status!=200)_fail(switch(r.status){401=>'authentication_required',403=>'forbidden',404=>'asset_not_found',_=>'media_download_failed'});
-    if(r.headers['content-type']?.split(';').first.trim()!=mime||int.tryParse(r.headers['content-length']??'')!=size||r.headers['x-content-sha256']!=checksum||r.bytes.length!=size||sha256.convert(r.bytes).toString()!=checksum)_fail('media_integrity_error');
-    final bytes=r.bytes;
-    if(mime=='image/jpeg'&&(bytes[0]!=255||bytes[1]!=216||bytes[2]!=255||bytes[bytes.length-2]!=255||bytes.last!=217))_fail('invalid_media');
-    if(mime=='image/png'&&(bytes.length<8||![137,80,78,71,13,10,26,10].asMap().entries.every((e)=>bytes[e.key]==e.value)))_fail('invalid_media');
-    return bytes;
-  }
-  Future<CentralResponse> uploadRondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required Uint8List bytes})async{
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('PUT',uri,token,null,limit:65536,timeout:const Duration(seconds:35),accept:'application/json',uploadBytes:Uint8List.fromList(bytes),uploadMime:mime,uploadChecksum:checksum);
-    if((r.status==200||r.status==201)&&r.headers['content-type']?.split(';').first.trim()!='application/json')_fail('invalid_response');
-    return CentralResponse(r.status,utf8.decode(r.bytes));
-  }
-  NeonDeviceAuth auth(String epoch)=>NeonDeviceAuth(origin:origin,epoch:epoch,sender:request,aiSender:ai,photoSender:photo);
-  NeonSyncTransport forCompany(NeonDeviceAuth session,String id){
-    if(session.origin.origin!=origin.origin)_fail('invalid_configuration');
-    return session.transportFor(id,sender:sync);
-  }
-}
-);
     if(!uuid.hasMatch(companyId)||!uuid.hasMatch(assetId)||
-       !RegExp(r'^[A-Za-z0-9_-]{1,120}String companyId,String recordId,String assetId,String epoch){
-    final uuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
-    if(![companyId,recordId,assetId].every(uuid.hasMatch)||!RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch))_fail('invalid_scope');
-    return origin.replace(pathSegments:['api','v1','companies',companyId,'media','photo','ronda-'+recordId,assetId],queryParameters:{'epoch':epoch});
-  }
-  Future<Uint8List> rondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required int size})async{
-    if(!const ['image/jpeg','image/png'].contains(mime)||!RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum)||size<4||size>3145728)_fail('invalid_scope');
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('GET',uri,token,null,limit:size,timeout:const Duration(seconds:35),accept:mime);
-    if(r.status!=200)_fail(switch(r.status){401=>'authentication_required',403=>'forbidden',404=>'asset_not_found',_=>'media_download_failed'});
-    if(r.headers['content-type']?.split(';').first.trim()!=mime||int.tryParse(r.headers['content-length']??'')!=size||r.headers['x-content-sha256']!=checksum||r.bytes.length!=size||sha256.convert(r.bytes).toString()!=checksum)_fail('media_integrity_error');
-    final bytes=r.bytes;
-    if(mime=='image/jpeg'&&(bytes[0]!=255||bytes[1]!=216||bytes[2]!=255||bytes[bytes.length-2]!=255||bytes.last!=217))_fail('invalid_media');
-    if(mime=='image/png'&&(bytes.length<8||![137,80,78,71,13,10,26,10].asMap().entries.every((e)=>bytes[e.key]==e.value)))_fail('invalid_media');
-    return bytes;
-  }
-  Future<CentralResponse> uploadRondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required Uint8List bytes})async{
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('PUT',uri,token,null,limit:65536,timeout:const Duration(seconds:35),accept:'application/json',uploadBytes:Uint8List.fromList(bytes),uploadMime:mime,uploadChecksum:checksum);
-    if((r.status==200||r.status==201)&&r.headers['content-type']?.split(';').first.trim()!='application/json')_fail('invalid_response');
-    return CentralResponse(r.status,utf8.decode(r.bytes));
-  }
-  NeonDeviceAuth auth(String epoch)=>NeonDeviceAuth(origin:origin,epoch:epoch,sender:request,aiSender:ai,photoSender:photo);
-  NeonSyncTransport forCompany(NeonDeviceAuth session,String id){
-    if(session.origin.origin!=origin.origin)_fail('invalid_configuration');
-    return session.transportFor(id,sender:sync);
-  }
-}
-).hasMatch(recordId)||recordId.startsWith('ronda-')||
-       !RegExp(r'^[A-Za-z0-9_-]{16,100}String companyId,String recordId,String assetId,String epoch){
-    final uuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
-    if(![companyId,recordId,assetId].every(uuid.hasMatch)||!RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch))_fail('invalid_scope');
-    return origin.replace(pathSegments:['api','v1','companies',companyId,'media','photo','ronda-'+recordId,assetId],queryParameters:{'epoch':epoch});
-  }
-  Future<Uint8List> rondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required int size})async{
-    if(!const ['image/jpeg','image/png'].contains(mime)||!RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum)||size<4||size>3145728)_fail('invalid_scope');
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('GET',uri,token,null,limit:size,timeout:const Duration(seconds:35),accept:mime);
-    if(r.status!=200)_fail(switch(r.status){401=>'authentication_required',403=>'forbidden',404=>'asset_not_found',_=>'media_download_failed'});
-    if(r.headers['content-type']?.split(';').first.trim()!=mime||int.tryParse(r.headers['content-length']??'')!=size||r.headers['x-content-sha256']!=checksum||r.bytes.length!=size||sha256.convert(r.bytes).toString()!=checksum)_fail('media_integrity_error');
-    final bytes=r.bytes;
-    if(mime=='image/jpeg'&&(bytes[0]!=255||bytes[1]!=216||bytes[2]!=255||bytes[bytes.length-2]!=255||bytes.last!=217))_fail('invalid_media');
-    if(mime=='image/png'&&(bytes.length<8||![137,80,78,71,13,10,26,10].asMap().entries.every((e)=>bytes[e.key]==e.value)))_fail('invalid_media');
-    return bytes;
-  }
-  Future<CentralResponse> uploadRondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required Uint8List bytes})async{
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('PUT',uri,token,null,limit:65536,timeout:const Duration(seconds:35),accept:'application/json',uploadBytes:Uint8List.fromList(bytes),uploadMime:mime,uploadChecksum:checksum);
-    if((r.status==200||r.status==201)&&r.headers['content-type']?.split(';').first.trim()!='application/json')_fail('invalid_response');
-    return CentralResponse(r.status,utf8.decode(r.bytes));
-  }
-  NeonDeviceAuth auth(String epoch)=>NeonDeviceAuth(origin:origin,epoch:epoch,sender:request,aiSender:ai,photoSender:photo);
-  NeonSyncTransport forCompany(NeonDeviceAuth session,String id){
-    if(session.origin.origin!=origin.origin)_fail('invalid_configuration');
-    return session.transportFor(id,sender:sync);
-  }
-}
-).hasMatch(epoch)||
+       !RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(recordId)||recordId.startsWith('ronda-')||
+       !RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch)||
        !const ['signature','pdf'].contains(kind))_fail('invalid_scope');
     final uri=origin.replace(pathSegments:['api','v1','companies',companyId,'media',kind,recordId,assetId],queryParameters:{'epoch':epoch});
     if(!_allowedBinary(uri.path,mime))_fail('invalid_media');
@@ -219,35 +107,7 @@ class NeonBrowserTransport {
   // No storage of credentials, no public URL, no automatic publication.
   Future<void> uploadInspectionMedia(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String kind,required String mime,required String checksum,required Uint8List bytes})async{
     final uri=_inspectionUri(companyId,recordId,assetId,epoch,kind,mime);
-    if(bytes.length>3145728||!RegExp(r'^[0-9a-f]{64}String companyId,String recordId,String assetId,String epoch){
-    final uuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
-    if(![companyId,recordId,assetId].every(uuid.hasMatch)||!RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch))_fail('invalid_scope');
-    return origin.replace(pathSegments:['api','v1','companies',companyId,'media','photo','ronda-'+recordId,assetId],queryParameters:{'epoch':epoch});
-  }
-  Future<Uint8List> rondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required int size})async{
-    if(!const ['image/jpeg','image/png'].contains(mime)||!RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum)||size<4||size>3145728)_fail('invalid_scope');
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('GET',uri,token,null,limit:size,timeout:const Duration(seconds:35),accept:mime);
-    if(r.status!=200)_fail(switch(r.status){401=>'authentication_required',403=>'forbidden',404=>'asset_not_found',_=>'media_download_failed'});
-    if(r.headers['content-type']?.split(';').first.trim()!=mime||int.tryParse(r.headers['content-length']??'')!=size||r.headers['x-content-sha256']!=checksum||r.bytes.length!=size||sha256.convert(r.bytes).toString()!=checksum)_fail('media_integrity_error');
-    final bytes=r.bytes;
-    if(mime=='image/jpeg'&&(bytes[0]!=255||bytes[1]!=216||bytes[2]!=255||bytes[bytes.length-2]!=255||bytes.last!=217))_fail('invalid_media');
-    if(mime=='image/png'&&(bytes.length<8||![137,80,78,71,13,10,26,10].asMap().entries.every((e)=>bytes[e.key]==e.value)))_fail('invalid_media');
-    return bytes;
-  }
-  Future<CentralResponse> uploadRondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required Uint8List bytes})async{
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('PUT',uri,token,null,limit:65536,timeout:const Duration(seconds:35),accept:'application/json',uploadBytes:Uint8List.fromList(bytes),uploadMime:mime,uploadChecksum:checksum);
-    if((r.status==200||r.status==201)&&r.headers['content-type']?.split(';').first.trim()!='application/json')_fail('invalid_response');
-    return CentralResponse(r.status,utf8.decode(r.bytes));
-  }
-  NeonDeviceAuth auth(String epoch)=>NeonDeviceAuth(origin:origin,epoch:epoch,sender:request,aiSender:ai,photoSender:photo);
-  NeonSyncTransport forCompany(NeonDeviceAuth session,String id){
-    if(session.origin.origin!=origin.origin)_fail('invalid_configuration');
-    return session.transportFor(id,sender:sync);
-  }
-}
-).hasMatch(checksum))_fail('invalid_media');
+    if(bytes.length>3145728||!RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum))_fail('invalid_media');
     final frozen=Uint8List.fromList(bytes);
     if(!_mediaHeader(frozen,mime)||sha256.convert(frozen).toString()!=checksum)_fail('invalid_media');
     final r=await _exchange('PUT',uri,token,null,limit:65536,timeout:const Duration(seconds:35),accept:'application/json',uploadBytes:frozen,uploadMime:mime,uploadChecksum:checksum);
@@ -261,35 +121,7 @@ class NeonBrowserTransport {
   }
   Future<Uint8List> inspectionMedia(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String kind,required String mime,required String checksum,required int size})async{
     final uri=_inspectionUri(companyId,recordId,assetId,epoch,kind,mime);
-    if(size<4||size>3145728||!RegExp(r'^[0-9a-f]{64}String companyId,String recordId,String assetId,String epoch){
-    final uuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
-    if(![companyId,recordId,assetId].every(uuid.hasMatch)||!RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch))_fail('invalid_scope');
-    return origin.replace(pathSegments:['api','v1','companies',companyId,'media','photo','ronda-'+recordId,assetId],queryParameters:{'epoch':epoch});
-  }
-  Future<Uint8List> rondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required int size})async{
-    if(!const ['image/jpeg','image/png'].contains(mime)||!RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum)||size<4||size>3145728)_fail('invalid_scope');
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('GET',uri,token,null,limit:size,timeout:const Duration(seconds:35),accept:mime);
-    if(r.status!=200)_fail(switch(r.status){401=>'authentication_required',403=>'forbidden',404=>'asset_not_found',_=>'media_download_failed'});
-    if(r.headers['content-type']?.split(';').first.trim()!=mime||int.tryParse(r.headers['content-length']??'')!=size||r.headers['x-content-sha256']!=checksum||r.bytes.length!=size||sha256.convert(r.bytes).toString()!=checksum)_fail('media_integrity_error');
-    final bytes=r.bytes;
-    if(mime=='image/jpeg'&&(bytes[0]!=255||bytes[1]!=216||bytes[2]!=255||bytes[bytes.length-2]!=255||bytes.last!=217))_fail('invalid_media');
-    if(mime=='image/png'&&(bytes.length<8||![137,80,78,71,13,10,26,10].asMap().entries.every((e)=>bytes[e.key]==e.value)))_fail('invalid_media');
-    return bytes;
-  }
-  Future<CentralResponse> uploadRondaPhoto(String token,{required String companyId,required String recordId,required String assetId,required String epoch,required String mime,required String checksum,required Uint8List bytes})async{
-    final uri=_rondaUri(companyId,recordId,assetId,epoch);
-    final r=await _exchange('PUT',uri,token,null,limit:65536,timeout:const Duration(seconds:35),accept:'application/json',uploadBytes:Uint8List.fromList(bytes),uploadMime:mime,uploadChecksum:checksum);
-    if((r.status==200||r.status==201)&&r.headers['content-type']?.split(';').first.trim()!='application/json')_fail('invalid_response');
-    return CentralResponse(r.status,utf8.decode(r.bytes));
-  }
-  NeonDeviceAuth auth(String epoch)=>NeonDeviceAuth(origin:origin,epoch:epoch,sender:request,aiSender:ai,photoSender:photo);
-  NeonSyncTransport forCompany(NeonDeviceAuth session,String id){
-    if(session.origin.origin!=origin.origin)_fail('invalid_configuration');
-    return session.transportFor(id,sender:sync);
-  }
-}
-).hasMatch(checksum))_fail('invalid_media');
+    if(size<4||size>3145728||!RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum))_fail('invalid_media');
     final r=await _exchange('GET',uri,token,null,limit:size,timeout:const Duration(seconds:35),accept:mime);
     if(r.status!=200)_fail(switch(r.status){401=>'authentication_required',403=>'forbidden',404=>'asset_not_found',_=>'media_download_failed'});
     if(r.headers['content-type']?.split(';').first.trim()!=mime||
