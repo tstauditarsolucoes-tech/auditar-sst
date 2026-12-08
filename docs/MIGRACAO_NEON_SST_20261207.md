@@ -133,3 +133,10 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 
 - Preview dpl_4meWGpoR8D4yHkLctqMcYLs7yLSZ READY, produção original permanece READY. CI 47961031210 SUCCESS. Inventário Vercel sem variáveis de preview; auditar_sst_api existente é NOLOGIN, não deve ser convertido em login. Migração 019 aplicada apenas em sst-api-homologacao: auditar_sst_native_login NOLOGIN NOINHERIT, sem privilégios administrativos, membro com SET TRUE e INHERIT FALSE do papel API. Conexão futura usa esse papel e SET LOCAL ROLE auditar_sst_api em cada transação, antes de auditar.subject. Sem credenciais ou acesso real ainda.
 - Administrador precisa provisionar LOGIN com senha forte para o papel novo somente na branch de homologação e salvar URI diretamente como segredo SST_DATABASE_URL no preview protegido, além das variáveis native.env.example. Não enviar senhas pelo chat, não usar owner nem alterar papéis existentes. A prévia continua desativada no código até homologar configuração e login real. Nenhum acesso a produção.
+
+
+## Provisionamento protegido — ação administrativa pendente
+
+- Run 47964749092 SUCCESS. Tentativa de provisionar automaticamente a credencial nova bloqueada pela segurança da ferramenta. Conferência posterior: auditar_sst_native_login permanece NOLOGIN; nenhuma variável preview registrada. Não tentar contornar o bloqueio nem inserir segredo no repositório.
+- Administrador: na branch sst-api-homologacao do projeto tst, configurar LOGIN e senha nova exclusivamente no papel auditar_sst_native_login; salvar URI TLS como SST_DATABASE_URL sensível no Preview do projeto Vercel auditar-sst. Configurar SST_LOGIN_LIMIT_SECRET aleatório (mínimo 32 bytes) e variáveis não secretas conforme native.env.example; manter SST_NATIVE_ENABLED=false até validação de issuer/audience/alg/origem e credenciais. Nunca usar production/owner ou enviar senha no chat.
+- native-preflight.mjs: diagnóstico somente leitura para processo confiável, sem rota pública, retorna apenas checks de papel, sessão, permissões, isolamento e acesso direto negado. Testes simulados configurados; conexão real continua pendente.
