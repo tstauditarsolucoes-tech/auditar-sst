@@ -554,3 +554,20 @@
  #dashboard .nc34-message-form textarea{min-height:86px;width:100%;resize:vertical}
  @media(max-width:600px){#dashboard .nc34-inbox{padding:12px}#dashboard .nc34-message{max-width:95%}#dashboard .nc34-controls button{flex:1}}
 }
+
+/* V35 — current alerts, accessible filters and company shortcuts. */
+@media screen {
+ #dashboard .nc35-alert-center{background:white;border:1px solid #dce4ec;border-radius:14px;padding:18px;margin:14px 0;min-width:0}
+ #dashboard .nc35-alert-center h3{color:#102f4f;font-size:19px;margin:0 0 5px}
+ #dashboard .nc35-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px;margin:12px 0}
+ #dashboard .nc35-tile{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:8px;min-height:85px;padding:12px;background:#f7f9fb;color:#17324d;border:1px solid #dce4ec;border-top:3px solid var(--alert-tone,#21816b);border-radius:10px}
+ #dashboard .nc35-tile strong{font-size:26px;color:var(--alert-tone,#176b54);font-variant-numeric:tabular-nums}
+ #dashboard .nc35-tile[aria-pressed=true]{background:#edf6f3;border-color:#21816b}
+ #dashboard .nc35-critical{--alert-tone:#a91e2d}#dashboard .nc35-overdue{--alert-tone:#a66c12}#dashboard .nc35-validation{--alert-tone:#286b9c}#dashboard .nc35-message{--alert-tone:#176b54}
+ #dashboard .nc35-list{display:grid;gap:8px;max-height:540px;overflow:auto}
+ #dashboard .nc35-alert-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:#fff;border:1px solid #dce4ec;border-left:3px solid var(--alert-tone,#21816b);border-radius:8px}
+ #dashboard .nc35-alert-row>div{display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere;min-width:0}
+ #dashboard .nc35-alert-row small{color:var(--alert-tone,#52677a);font-size:11px;font-weight:700}
+ #dashboard .nc35-alert-row span{color:#52677a;font-size:12px}
+ @media(max-width:600px){#dashboard .nc35-alert-center{padding:12px}#dashboard .nc35-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard .nc35-alert-row{align-items:stretch;flex-direction:column}}
+}
