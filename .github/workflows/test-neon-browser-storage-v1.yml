@@ -46,9 +46,21 @@ jobs:
       - name: Validar persistência e isolamento no Chrome
         working-directory: .qa_web_storage
         run: |
+          npm install --no-save --package-lock=false playwright-core@1.51.1
           python3 -m http.server 8765 --bind 127.0.0.1 --directory web >/tmp/sst-web-qa-http.log 2>&1 &
           server=$!
           trap 'kill "$server" || true' EXIT
-          google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --user-data-dir=/tmp/sst-storage-profile --virtual-time-budget=30000 --dump-dom http://127.0.0.1:8765/ > /tmp/sst-web-qa-result.txt
-          grep -q 'SST_BROWSER_STORAGE_QA_OK' /tmp/sst-web-qa-result.txt
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright-core';
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+          try{
+            const page=await browser.newPage();
+            page.on('pageerror',e=>console.log('QA browser error:',e.message.slice(0,400)));
+            await page.goto('http://127.0.0.1:8765/');
+            await page.waitForFunction(()=>document.body.textContent.startsWith('SST_BROWSER_STORAGE_QA_'),{},{timeout:60000});
+            const result=await page.locator('body').innerText();
+            console.log(result);
+            if(result!=='SST_BROWSER_STORAGE_QA_OK')throw Error('Browser storage verification failed');
+          }finally{await browser.close();}
+          JS
           echo 'BROWSER_SQLITE_STORAGE_QA_OK'
