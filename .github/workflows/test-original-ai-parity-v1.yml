@@ -28,3 +28,6 @@ jobs:
 
       - name: Testar ligação do serviço original e orçamento durável
         run: node --test central_neon/original-ai-host-v2.test.mjs
+
+      - name: Testar política de privacidade sintética e PGR isolado nos 16 modos
+        run: node --test central_neon/original-ai-synthetic-policy-v1.test.mjs
