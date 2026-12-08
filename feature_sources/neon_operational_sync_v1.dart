@@ -24,7 +24,8 @@ class NeonOperationalSync {
   NeonOperationalSync({required this.outbox,required this.transport,
     required this.writeLocal,required this.writeRemote}) : inbox=NeonInbox(outbox) {
     if(transport.expectedAccount!=outbox.account ||
-        transport.expectedEpoch!=outbox.epoch) {
+        transport.expectedEpoch!=outbox.epoch ||
+        (transport.expectedCompany!=null && transport.expectedCompany!=outbox.companyId)) {
       throw const CentralSyncException('scope_mismatch');
     }
   }
