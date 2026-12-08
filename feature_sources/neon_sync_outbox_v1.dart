@@ -70,13 +70,18 @@ CREATE TABLE IF NOT EXISTS neon_known_v1(
   /// Only call for an explicit new edit in the new environment. Never scan
   /// legacy tables or enroll old records during migration.
   /// The first edit uses a known version, or zero for a genuinely new record.
-  Future<void> enqueue(Map<String,dynamic> change) async {
+  Future<void> enqueue(Map<String,dynamic> change) =>
+    db.transaction((tx)=>enqueueInTransaction(tx,change));
+
+  /// Use the same transaction as the application's local business write.
+  /// If either write fails, neither the local edit nor the outbox commits.
+  /// Only call with a transaction from this outbox's private database.
+  Future<void> enqueueInTransaction(Transaction tx, Map<String,dynamic> change) async {
     // Validate shape and size with the same contract as the transport.
     final frozen=_make(newOperationId(),[change]);
     final row=(jsonDecode(frozen.body)['changes'] as List).single as Map<String,dynamic>;
     final table=row['table'] as String, id=row['id'] as String;
     final lv=row['localVersion'] as int, base=row['baseServerVersion'] as int;
-    await db.transaction((tx) async {
       final old=await _record(tx,table,id);
       if(old.isNotEmpty) {
         final p=old.single;
@@ -95,7 +100,6 @@ CREATE TABLE IF NOT EXISTS neon_known_v1(
         await tx.insert('neon_pending_v1',{'scope':scope,'table_name':table,'record_id':id,
           'local_version':lv,'base_version':base,'change_json':jsonEncode(row)});
       }
-    });
   }
 
   /// Return a frozen batch already persisted, even after process restart.
