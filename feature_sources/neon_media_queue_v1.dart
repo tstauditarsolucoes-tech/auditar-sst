@@ -146,7 +146,7 @@ class NeonMediaQueue {
   await _token();
   return (await _db.rawQuery("SELECT COUNT(*) AS total FROM neon_media_queue_v1 WHERE state='pending'")).single['total'] as int;
  });
- Future<bool> sendOnce()=>_run(()async{
+ Future<bool> sendOnce({Future<bool> Function(NeonMediaItem)? parentAccepted})=>_run(()async{
   await _token();
   await _auth.refreshProfile();
   final token=await _token();
@@ -157,6 +157,9 @@ class NeonMediaQueue {
   if(bytes is! Uint8List||bytes.length!=row['size']||sha256.convert(bytes).toString()!=row['checksum'])_fail('media_integrity_error');
   final item=NeonMediaItem._(companyId,row['record_id'] as String,row['asset_id'] as String,
    row['kind'] as String,row['mime'] as String,row['checksum'] as String,bytes);
+  // For Ronda only, callers may bind the structured outbox acknowledgement.
+  // The server independently verifies the exact parent and asset manifest.
+  if(parentAccepted!=null&&!await parentAccepted(item))return false;
   await _token();
   final CentralResponse response;
   try{response=await _sender(_transport.origin,token,item).timeout(const Duration(seconds:45));}

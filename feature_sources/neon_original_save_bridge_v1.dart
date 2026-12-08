@@ -109,5 +109,29 @@ class NeonOriginalSaveBridge {
    await tx.insert('sst_records',{...row,'payload':jsonEncode(local)});
   });
  }
+ /// Permit media upload only after the exact parent row has a confirmed
+ /// server version and no unacknowledged edit. No historical enrolment.
+ Future<bool> rondaAssetAccepted(Map<String,Object> asset)async{
+  _check();if(!_ready||!_adapter.allowRonda)_fail('not_initialized');
+  final record=asset['recordId'];
+  if(asset['companyId']!=mapping.centralCompanyId||asset['kind']!='photo'||
+     record is! String||!record.startsWith('ronda-'))return false;
+  final id=record.substring(6);
+  if(!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(id))return false;
+  final result=await outbox.db.transaction((tx)async{
+   const where='scope=? AND table_name=? AND record_id=?';
+   final args=[outbox.scope,'sst_records',id];
+   final known=await tx.query('neon_known_v1',where:where,whereArgs:args,limit:1);
+   if(known.isEmpty||(known.single['server_version'] as int)<=0)return false;
+   if((await tx.query('neon_pending_v1',where:where,whereArgs:args,limit:1)).isNotEmpty)return false;
+   final row=await _adapter.readForSync(tx,'sst_records',id);
+   if(row==null)return false;
+   final payload=jsonDecode(NeonOriginalRondaCodec.outbound(row['payload'])) as Map;
+   final manifest=payload['photoAssets'];
+   return manifest is List&&manifest.any((m)=>m is Map&&
+      const ['assetId','mime','sha256','size'].every((k)=>m[k]==asset[k]));
+  });
+  _check();return result;
+ }
  void close(){_closed=true;}
 }

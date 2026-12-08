@@ -90,7 +90,9 @@ class NeonBrowserQaRonda {
   Future<int> pendingCount(){_check();return _queue.pendingCount();}
   // Explicit QA action only. Server must have accepted the corresponding
   // Ronda manifest first; the API independently verifies its exact metadata.
-  Future<bool> sendOnce(){_check();return _queue.sendOnce();}
+  Future<bool> sendOnce({required Future<bool> Function(Map<String,Object>) parentAccepted}){
+    _check();return _queue.sendOnce(parentAccepted:(item)=>parentAccepted(item.metadata));
+  }
   Future<void> close()async{
     if(_closed)return;
     _closed=true;

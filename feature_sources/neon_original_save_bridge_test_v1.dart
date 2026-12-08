@@ -90,6 +90,16 @@ Future<void> main()async{
   await fails(()=>bridge.saveNewRonda(id:broken,originalRow:{...textRow,'id':broken},stagePhotos:()async=>[]),'invalid_ronda_payload');
   check((await db.query('sst_records',where:'id=?',whereArgs:[broken])).isEmpty,'missing evidence blocks save');
   check((await out.pending()).length==3,'text-only row queued; no incomplete photos');
+  final meta=<String,Object>{'companyId':c,'recordId':'ronda-'+ronda,'kind':'photo',...(Map<String,Object>.from(photos.first)..remove('slot'))};
+  check(!await bridge.rondaAssetAccepted(meta),'no photo upload before parent ack');
+  final batch=(await out.prepare())!;
+  final accepted=(jsonDecode(batch.body)['changes'] as List).map((r)=>{'table':r['table'],'id':r['id'],'localVersion':r['localVersion'],'serverVersion':10}).toList();
+  await out.complete(batch,{'ok':true,'processed':accepted.length,'accepted':accepted.length,'version':10,'acceptedChanges':accepted,'conflicts':[]});
+  check(await bridge.rondaAssetAccepted(meta),'exact photo allowed after parent ack');
+  check(!await bridge.rondaAssetAccepted({...meta,'sha256':'wrong'}),'wrong evidence blocked');
+  check(!await bridge.rondaAssetAccepted({...meta,'companyId':'other'}),'wrong company blocked');
+  allowed=false;
+  await fails(()async{await bridge.rondaAssetAccepted(meta);},'session_closed');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}

@@ -54,6 +54,8 @@ Future<void> rondaProbe()async{
  final expected=<String,Map<String,dynamic>>{};
  final stored=<String,Uint8List>{};
  var reads=0;
+ var parentConfirmed=false;
+ Future<bool> parentAccepted(Map<String,Object> item)async=>parentConfirmed&&expected.containsKey(item['assetId']);
  final transport=NeonBrowserTransport(documentUri:Uri.parse(root),client:()=>MockClient((r)async{
    if(r.method=='POST'||r.url.path=='/api/v1/device/session'){
      final token='qa.'+base64Url.encode(utf8.encode(jsonEncode({'sub':account,'exp':DateTime.now().millisecondsSinceEpoch~/1000+3600}))).replaceAll('=','')+'.qa';
@@ -93,7 +95,9 @@ Future<void> rondaProbe()async{
    check(manifest.length==2&&await q.pendingCount()==2,'two queued photos');
    await q.stage(recordId:record,selected:photos);
    check(await q.pendingCount()==2,'retry does not duplicate');
-   await fails(()async{await q.sendOnce();},'connection_unavailable');
+   check(!await q.sendOnce(parentAccepted:parentAccepted)&&calls==0,'no upload before parent confirmation');
+   parentConfirmed=true;
+   await fails(()async{await q.sendOnce(parentAccepted:parentAccepted);},'connection_unavailable');
    check(await q.pendingCount()==2,'offline preserves both');
    await q.close();a.logout();
    account='qa-ronda-two';a=await login();q=await openMedia(a);
@@ -109,11 +113,11 @@ Future<void> rondaProbe()async{
    final payload={'roundType':'RONDA_EXPRESSA','photoAssets':manifest};
    final reportPhotos=await report.read(company,record,payload);
    check(reportPhotos.length==2&&reportPhotos.first.last==217&&reportPhotos.last.last==2&&reads==0,'original report evidence supplied offline');
-   mode='bad_ack';await fails(()async{await q.sendOnce();},'invalid_media_ack');
+   mode='bad_ack';await fails(()async{await q.sendOnce(parentAccepted:parentAccepted);},'invalid_media_ack');
    check(await q.pendingCount()==2,'bad receipt preserves both');
-   mode='ok';check(await q.sendOnce(),'first confirmed');
+   mode='ok';check(await q.sendOnce(parentAccepted:parentAccepted),'first confirmed');
    check(await q.pendingCount()==1,'one remaining');
-   check(await q.sendOnce(),'second confirmed');
+   check(await q.sendOnce(parentAccepted:parentAccepted),'second confirmed');
    check(await q.pendingCount()==0,'both confirmed');
    check(calls==4,'bounded attempts');
    final remote=await q.evidence(recordId:record,manifest:manifest);
