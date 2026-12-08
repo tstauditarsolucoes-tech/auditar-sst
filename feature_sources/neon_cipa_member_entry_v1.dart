@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
+import 'services/neon_cipa_photo.dart';
+import 'screens/neon_cipa_correction_editor.dart';
 import 'package:flutter/material.dart';
 import 'services/neon_cipa_member_api.dart';
 import 'services/cipa_member_portal_policy.dart';
@@ -15,17 +21,20 @@ class _NeonCipaMemberEntryState extends State<NeonCipaMemberEntry> with WidgetsB
  late final api=NeonCipaMemberApi(endpoint:const String.fromEnvironment('AUDITAR_MEMBER_NEON_ORIGIN'),onSessionRevoked:(){if(mounted){setState(()=>view=null);}});
  final email=TextEditingController(),password=TextEditingController();
  CipaMemberView? view;
- bool busy=false,foreground=true;
+ bool busy=false,foreground=true,picking=false;
+ Timer? pickerTimer;
+ int pickerGeneration=0;
  String error='';
  @override
  void initState(){super.initState();WidgetsBinding.instance.addObserver(this);}
  @override
  void didChangeAppLifecycleState(AppLifecycleState state){
   foreground=state==AppLifecycleState.resumed;
-  if(!foreground){api.logout();password.clear();if(mounted)setState(()=>view=null);}
+  if(!foreground&&!picking){api.logout();password.clear();if(mounted){setState(()=>view=null);}}
+  else if(mounted){setState((){});}
  }
  @override
- void dispose(){WidgetsBinding.instance.removeObserver(this);api.dispose();email.dispose();password.dispose();super.dispose();}
+ void dispose(){pickerTimer?.cancel();pickerGeneration++;WidgetsBinding.instance.removeObserver(this);api.dispose();email.dispose();password.dispose();super.dispose();}
  Future<void> refresh()async{
   try{
    final v=await api.dashboard();
@@ -42,15 +51,41 @@ class _NeonCipaMemberEntryState extends State<NeonCipaMemberEntry> with WidgetsB
   }catch(e){if(mounted)setState(()=>error=e is StateError?e.message.toString():'Não foi possível acessar a Central.');}
   finally{if(mounted)setState(()=>busy=false);}
  }
+ Future<Uint8List?> pickEvidence(ImageSource source)async{
+  if(picking||!foreground||!api.hasSession)return null;
+  final generation=++pickerGeneration;
+  setState(()=>picking=true);
+  pickerTimer=Timer(const Duration(minutes:2),(){
+   pickerGeneration++;api.logout();
+   if(mounted){setState((){view=null;picking=false;});}
+  });
+  try{
+   final file=await ImagePicker().pickImage(source:source,maxWidth:2000,maxHeight:2000,requestFullMetadata:false);
+   if(!mounted||generation!=pickerGeneration||!foreground||!api.hasSession)return null;
+   if(file==null)return null;
+   if(await file.length()>12*1024*1024)throw StateError('Imagem muito grande.');
+   final bytes=await compute(prepareCipaPhoto,await file.readAsBytes());
+   if(!mounted||generation!=pickerGeneration||!foreground||!api.hasSession)return null;
+   await refresh();
+   if(!mounted||generation!=pickerGeneration||!foreground||!api.hasSession)return null;
+   return bytes;
+  }finally{
+   if(generation==pickerGeneration){
+    pickerTimer?.cancel();
+    if(!foreground){api.logout();view=null;}
+    if(mounted){setState(()=>picking=false);}
+   }
+  }
+ }
  Future<void> logout()async{api.logout();password.clear();if(mounted)setState(()=>view=null);}
  @override
  Widget build(BuildContext context){
   final v=view;
-  if(v!=null&&api.hasSession&&foreground)return CipaMemberPortalScreen(
+  if(v!=null&&api.hasSession&&(foreground||picking))return Offstage(offstage:!foreground,child:AbsorbPointer(absorbing:picking,child:CipaMemberPortalScreen(
    companyName:v.companyLabel,mandateLabel:v.mandateLabel,view:v,sessionVerified:true,
    onRefresh:refresh,onLogout:logout,onReportProgress:api.progress,
    onObserveScheduled:api.observeScheduled,onAcknowledgeFeedback:api.acknowledgeFeedback,
-   neonPilot:true,documentDetails:(item)=>NeonCipaMinutesPublication(key:ValueKey(item.id),api:api,meetingId:item.id),meetingDetails:(item)=>NeonCipaMeetingEditor(key:ValueKey(item.id),api:api,meetingId:item.id));
+   neonPilot:true,correctionDetails:(item)=>NeonCipaCorrectionEditor(key:ValueKey(item.id),api:api,observationId:item.id,pickPhoto:pickEvidence),documentDetails:(item)=>NeonCipaMinutesPublication(key:ValueKey(item.id),api:api,meetingId:item.id),meetingDetails:(item)=>NeonCipaMeetingEditor(key:ValueKey(item.id),api:api,meetingId:item.id))));
   return Scaffold(appBar:AppBar(title:const Text('Minha CIPA • Auditar')),
    body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(20),
     child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),

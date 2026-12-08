@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'package:crypto/crypto.dart' as crypto;
 import 'cipa_member_identity.dart';
 import 'cipa_member_portal_policy.dart';
 
@@ -112,6 +113,7 @@ class NeonCipaMemberApi {
      assignedMemberId:p.memberId,type:section.value,title:title,description:description,status:status,
      canValidate:section.key=='meetings'&&raw['canValidate']==true,
      canExport:section.key=='documents'&&raw['canExport']==true,
+     hasScheduledRecommendation:section.key=='observations'&&raw['hasScheduledRecommendation']==true,
      feedback:_str(raw['feedback']),reviewId:_str(raw['reviewId']),feedbackRead:raw['feedbackRead']==true,
      date:DateTime.tryParse(_str(raw['date'])),dueDate:DateTime.tryParse(_str(raw['dueDate']))));
    }
@@ -245,5 +247,62 @@ class NeonCipaMemberApi {
   final r=await _call('GET',_publicationPath(id)+'/signatures',token:_token);
   if(r['meetingId']!=id||r['participants'] is! List||(r['participants'] as List).length>200||r['certifiedSignature']!=false)_fail('Lista inválida.');
   return r;
+ }
+
+ String _recommendationPath(String id){
+  final r=_row('observations/'+id);
+  if(r['hasScheduledRecommendation']!=true||!_uuid.hasMatch(id))_fail('Recomendação não disponível.');
+  return _company+'/observations/'+id;
+ }
+ Future<Map<String,dynamic>> readRecommendation(String id)async{
+  final r=await _call('GET',_recommendationPath(id)+'/recommendation',token:_token);
+  final o=r['observation'];
+  if(o is! Map||o['id']!=id||o['company_id']!=_profile?.companyId||o['mandate_id']!=_profile?.mandateId||o['member_id']!=_profile?.memberId||r['reports'] is! List||(r['reports'] as List).length>200)_fail('Recomendação inválida.');
+  return r;
+ }
+ Future<String> submitCorrection(String id,String review,String before,String after)async{
+  final path=_recommendationPath(id);
+  if(!_uuid.hasMatch(review)||before.trim().length<8||after.trim().length<8||before.length>1600||after.length>1600)_fail('Descreva a situação anterior e a adequação.');
+  final r=await _call('POST',path+'/recommendation/submit',token:_token,data:{'reviewId':review,'beforeNote':before.trim(),'afterNote':after.trim()});
+  final rid=_str(r['id']);
+  if(!_uuid.hasMatch(rid)||r['reviewId']!=review)_fail('Relato inválido.');
+  return rid;
+ }
+ String _photoPath(String id,String report){
+  final path=_recommendationPath(id);
+  if(!_uuid.hasMatch(report))_fail('Relato inválido.');
+  return path+'/corrections/'+report+'/photos';
+ }
+ Future<Map<String,dynamic>> correctionPhotos(String id,String report)async{
+  final r=await _call('GET',_photoPath(id,report),token:_token);
+  if(r['reportId']!=report||r['photos'] is! List||(r['photos'] as List).length>2||r['canUpload'] is! bool)_fail('Fotos inválidas.');
+  return r;
+ }
+ Future<void> uploadCorrectionPhotos(String id,String report,Uint8List before,Uint8List after)async{
+  if(before.length<16||after.length<16||before.length>1048576||after.length>1048576||
+    crypto.sha256.convert(before)==crypto.sha256.convert(after))_fail('Selecione duas fotos diferentes de até 1 MB.');
+  final r=await _call('PUT',_photoPath(id,report),token:_token,data:{
+   'before':{'mime':'image/jpeg','base64':base64Encode(before)},
+   'after':{'mime':'image/jpeg','base64':base64Encode(after)},'confirmedPrivacyReview':true});
+  if(r['reportId']!=report||r['saved']!=2)_fail('Envio não confirmado.');
+ }
+ Future<Uint8List> downloadCorrectionPhoto(String id,String report,String phase)async{
+  if(!['before','after'].contains(phase))_fail('Foto inválida.');
+  final path=_photoPath(id,report),token=_token,generation=_generation;
+  if(token==null||!configured)_fail('Entre novamente.');
+  final req=http.Request('GET',_origin!.replace(path:path+'/'+phase))
+   ..followRedirects=false..headers['Authorization']='Bearer '+token;
+  final res=await _client.send(req).timeout(const Duration(seconds:25));
+  if(generation!=_generation)_fail('Sessão encerrada.');
+  if(res.statusCode==401||res.statusCode==403){logout();onSessionRevoked?.call();_fail('Acesso revogado.');}
+  if(res.statusCode!=200||!['image/jpeg','image/png'].contains(res.headers['content-type']))_fail('Foto indisponível.');
+  final bytes=<int>[];
+  await for(final chunk in res.stream.timeout(const Duration(seconds:25))){
+   if(bytes.length+chunk.length>1048576)_fail('Foto muito grande.');
+   bytes.addAll(chunk);
+  }
+  if(generation!=_generation||!hasSession)_fail('Sessão encerrada.');
+  if(bytes.length<16||crypto.sha256.convert(bytes).toString()!=res.headers['x-content-sha256'])_fail('Integridade da foto não conferida.');
+  return Uint8List.fromList(bytes);
  }
 }

@@ -26,6 +26,7 @@ class CipaMemberItem {
     this.feedbackRead = false,
     this.canValidate = false,
     this.canExport = false,
+    this.hasScheduledRecommendation = false,
     this.status = '',
     this.assignedMemberId = '',
     this.visibleToAllMembers = false,
@@ -34,7 +35,7 @@ class CipaMemberItem {
   });
   final String id,companyId,mandateId,title,description,feedback,reviewId,status,assignedMemberId;
   final CipaMemberItemType type;
-  final bool visibleToAllMembers,feedbackRead,canValidate,canExport;
+  final bool visibleToAllMembers,feedbackRead,canValidate,canExport,hasScheduledRecommendation;
   final DateTime? date,dueDate;
 }
 

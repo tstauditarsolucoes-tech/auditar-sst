@@ -22,10 +22,13 @@ assert "name: auditar_cipa_membro" in yaml, (
 assert "  http:" not in yaml
 anchor="\ndependencies:\n"
 assert yaml.count(anchor)==1
-yaml=yaml.replace(anchor,anchor+"  http: ^1.3.0\n  file_picker: 10.3.10\n",1)
+yaml=yaml.replace(anchor,anchor+"  http: ^1.3.0\n  file_picker: 10.3.10\n  image_picker: 1.1.2\n  image: 4.5.4\n  crypto: 3.0.6\n",1)
 pubspec.write_text(yaml,encoding="utf-8")
 
 pairs={
+    "feature_sources/neon_cipa_photo_v1.dart": "lib/services/neon_cipa_photo.dart",
+    "feature_sources/neon_cipa_correction_editor_v1.dart": "lib/screens/neon_cipa_correction_editor.dart",
+    "feature_sources/neon_cipa_photo_test_v1.dart": "test/neon_cipa_photo_test.dart",
     "feature_sources/neon_cipa_minutes_publication_v1.dart":
       "lib/screens/neon_cipa_minutes_publication.dart",
     "feature_sources/neon_cipa_meeting_editor_v1.dart":

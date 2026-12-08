@@ -12,12 +12,12 @@ class CipaMemberPortalScreen extends StatefulWidget {
     this.view, this.sessionVerified=false,
     this.onRefresh, this.onLogout, this.onAcknowledgeMeeting,
     this.onReportProgress, this.onRequestSupport, this.onObserve,
-    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,this.documentDetails,
+    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,this.documentDetails,this.correctionDetails,
   });
   final String companyName,mandateLabel;
   final CipaMemberView? view;
   final bool sessionVerified,neonPilot;
-  final Widget Function(CipaMemberItem item)? meetingDetails,documentDetails;
+  final Widget Function(CipaMemberItem item)? meetingDetails,documentDetails,correctionDetails;
   final Future<void> Function()? onRefresh,onLogout;
   final Future<void> Function(String id)? onAcknowledgeMeeting;
   final Future<void> Function(String id,String note)? onReportProgress,onRequestSupport;
@@ -229,6 +229,11 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
       onPressed:busy?null:()=>_acknowledgeFeedback(item)));
   }
 
+  Widget _observationActions(CipaMemberItem item)=>Column(children:[
+    _feedbackReadAction(item),
+    if(widget.neonPilot&&item.hasScheduledRecommendation&&widget.correctionDetails!=null)
+      widget.correctionDetails!(item),
+  ]);
   Widget _section(String title,IconData icon,List<CipaMemberItem> items,{
     Widget Function(CipaMemberItem)? actions,String empty='Nenhum registro disponível.',
   })=>Card(child:ExpansionTile(
@@ -434,7 +439,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
         _section('Minhas vistorias orientadas',
           Icons.fact_check_outlined,inspections,
           empty:'Nenhuma vistoria orientada disponível nesta consulta.',
-          actions:_feedbackReadAction),
+          actions:_observationActions),
         const Padding(padding:EdgeInsets.fromLTRB(16,0,16,10),
           child:Text('A situação mostrada é a que a equipe registrou. '
             'O envio não confirma correção nem encerra ação.',
@@ -458,7 +463,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
         _section('Documentos liberados',Icons.folder_open_outlined,view.documents,
           actions:widget.neonPilot?(item)=>item.canExport&&widget.documentDetails!=null?widget.documentDetails!(item):const SizedBox.shrink():null),
         _section('Outras observações',Icons.visibility_outlined,
-          otherObservations,actions:_feedbackReadAction),
+          otherObservations,actions:_observationActions),
         _section('Lembretes',Icons.alarm_outlined,view.reminders),
           ],
         )),
