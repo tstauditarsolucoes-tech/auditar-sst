@@ -5,6 +5,8 @@ on:
     branches: ['feature/neon-central-integracao-20261207']
     paths:
       - '.github/workflows/test-neon-assembled-v1.yml'
+      - 'tools/patch_neon_original_entry_qa_v1.py'
+      - 'tools/audit_original_windows_web_v1.py'
   workflow_dispatch:
 permissions:
   contents: read
