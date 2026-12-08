@@ -23,7 +23,7 @@ export async function loadOriginalUiCandidate({directory,compatibilityReady=fals
  return serveVerified(files);
 }
 // Embedded assets are produced by CI from the verified reference, not a new layout.
-export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environment,professional=false}){
+export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environment,professional=false,navigationFix=professional}){
  if(compatibilityReady!==true||environment!=='homologacao')throw Error('candidate_disabled');
  const files=new Map();
  for(const [route,[name,sha1,mime]] of Object.entries(assets)){
@@ -32,10 +32,12 @@ export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environm
   if(createHash('sha1').update(data).digest('hex')!==sha1)throw Error('original_ui_hash_mismatch');
   files.set(route,{data,mime});
  }
- if(professional){
+ if(navigationFix){
   // The original bytes were verified above; only the homologation candidate is patched.
   const script=files.get('/cliente-original.js');
   files.set('/cliente-original.js',{...script,data:Buffer.from(patchOriginalNavigation(script.data.toString('utf8')))});
+ }
+ if(professional){
   if(typeof source.professionalCss!=='string')throw Error('professional_css_missing');
   const css=Buffer.from(source.professionalCss,'base64');
   if(!css.length||css.length>64000)throw Error('professional_css_invalid');
