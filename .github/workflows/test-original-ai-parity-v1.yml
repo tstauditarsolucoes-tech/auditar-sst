@@ -25,3 +25,6 @@ jobs:
         run: node --test central_neon/original-ai-service-v2.test.mjs
       - name: Testar rota autenticada da IA original sem chamadas reais
         run: node --test central_neon/original-ai-router-v2.test.mjs
+
+      - name: Testar ligação do serviço original e orçamento durável
+        run: node --test central_neon/original-ai-host-v2.test.mjs
