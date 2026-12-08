@@ -118,3 +118,13 @@ test('company management dashboard is read-only, scoped and admin only',async()=
  }
  assert.equal((await h(req('clientPortalCompanyManagement',['GERAL']))).status,400);
 });
+
+test('published PDF reads restricted to client with exact UUID scope',async()=>{
+ const f=fixture('cliente',false),h=createLegacyReadRouter({...f,enabled:true});
+ const id='00000000-0000-4000-8000-000000000002';
+ assert.equal((await h(req('clientPortalPublishedPdfList',[company]))).status,200);
+ assert.equal((await h(req('clientPortalPublishedPdfFile',[company,id,id]))).status,200);
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid) AS result',[company,id,id]]);
+ assert.equal((await h(req('clientPortalPublishedPdfFile',[company,'GERAL',id]))).status,400);
+ const staff=fixture();assert.equal((await createLegacyReadRouter({...staff,enabled:true})(req('clientPortalPublishedPdfList',[company]))).status,403);
+});
