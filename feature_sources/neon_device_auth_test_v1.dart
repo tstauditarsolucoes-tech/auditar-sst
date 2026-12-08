@@ -125,5 +125,27 @@ Future<void> main()async{
  aiPending.complete(CentralResponse(200,jsonEncode({'ok':true,'result':{},'model':'qa'})));
  await fails(()async{await pendingAi;},'session_closed');
  check(aiCalls==3,'AI never automatically retried');
+ // Binding the original cache requires the server's explicit legacy identifier.
+ var identityCalls=0;
+ final mapped=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+  sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login'){
+    final data=jsonDecode(aiProfile.body) as Map<String,dynamic>;
+    data['profile']['legacyUserId']='original-user-a';
+    return CentralResponse(200,jsonEncode(data));
+   }
+   identityCalls++;
+   check(uri.path=='/api/v1/knowledge/models'&&bearer==t,'mapped read');
+   return CentralResponse(200,jsonEncode({'ok':true,'data':{'ok':true,'items':[],'accepted':[],'conflicts':[],'nextCursor':null}}));
+  });
+ await fails(()async{await mapped.knowledgeModelsForLegacyUser('original-user-a');},'forbidden');
+ final mp=await mapped.login('qa@example.com','qa-password');
+ check(mp.matchesLegacyUser('original-user-a')&&!mp.matchesLegacyUser('qa1'),'exact original identity');
+ await fails(()async{await mapped.knowledgeModelsForLegacyUser('other-user');},'forbidden');
+ check(identityCalls==0,'other account cannot read');
+ await mapped.knowledgeModelsForLegacyUser('original-user-a');
+ check(identityCalls==1,'verified local library read');
+ mapped.logout();
+ await fails(()async{await mapped.knowledgeModelsForLegacyUser('original-user-a');},'forbidden');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }
