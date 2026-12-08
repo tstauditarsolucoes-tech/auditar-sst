@@ -12,6 +12,8 @@ import {originalUiSource} from './generated-original-ui-assets.mjs';
 const panelEnabled=process.env.SST_ORIGINAL_PANEL_QA==='true'&&process.env.NEON_BRANCH_ID==='br-noisy-mode-bess53yc'&&process.env.SST_ENVIRONMENT==='homologacao';
 const originalUi=panelEnabled?loadEmbeddedOriginalUi({source:originalUiSource,compatibilityReady:true,environment:'homologacao',professional:process.env.SST_PROFESSIONAL_UI==='true'}):null;
 const originalPanel=createOriginalPanelCompatibility({env:process.env,Pool:pg.Pool,jose});
+import {createDeviceTransition} from './device-transition-v1.mjs';
+const deviceTransition=createDeviceTransition({env:process.env,Pool:pg.Pool,jose});
 const adminLogin=createAdminLoginPilot({env:process.env,Pool:pg.Pool,jose});
 const handler=createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose,makeObjectStorage:makeProbeStorage});
 const probe=createHostedProbe({env:process.env,Pool:pg.Pool,preflight:checkNativeDatabase,makeStorage:makeProbeStorage});
@@ -27,5 +29,6 @@ export default {async fetch(request){
   const result=await probe(request);
   return Response.json(result.data,{status:result.status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
  }
+ const device=await deviceTransition(request);if(device)return device;
  return handler(request);
 }};
