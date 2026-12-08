@@ -90,15 +90,17 @@ class CentralBatch {
 class NeonSyncTransport {
   final Uri origin;
   final String expectedEpoch;
+  final String expectedAccount;
   final SessionToken token;
   final CentralSender _send;
   NeonSyncTransport({required this.origin,required this.expectedEpoch,
-    required this.token,CentralSender? sender})
+    required this.expectedAccount,required this.token,CentralSender? sender})
     : _send = sender ?? _https {
     if (origin.scheme != 'https' || origin.host.isEmpty ||
         origin.userInfo.isNotEmpty || origin.hasQuery || origin.hasFragment ||
         (origin.path.isNotEmpty && origin.path != '/') ||
-        !_epoch.hasMatch(expectedEpoch)) _bad('invalid_configuration');
+        !_epoch.hasMatch(expectedEpoch) || expectedAccount.trim().isEmpty ||
+        expectedAccount.length>512) _bad('invalid_configuration');
   }
 
   Future<Map<String,dynamic>> _request(String method,String path,
@@ -108,6 +110,13 @@ class NeonSyncTransport {
         !RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(session)) {
       _bad('authentication_required');
     }
+    // Check the token subject locally to prevent switching accounts mid-batch.
+    // This is only a routing guard: signature and authority are verified by API.
+    try {
+      final claims=jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(session.split('.')[1]))));
+      if(claims is! Map || claims['sub']!=expectedAccount) _bad('session_account_mismatch');
+    } on CentralSyncException { rethrow; }
+      catch (_) { _bad('authentication_required'); }
     final uri = origin.replace(path:path,queryParameters:query);
     CentralResponse response;
     try {
