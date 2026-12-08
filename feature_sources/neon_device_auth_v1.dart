@@ -19,10 +19,12 @@ class DeviceCompany {
 class DeviceProfile {
   final String account,name,role;
   final bool globalAdmin;
+  final String? legacyUserId;
   final List<DeviceCompany> companies;
-  DeviceProfile(this.account,this.name,this.role,List<DeviceCompany> companies,{this.globalAdmin=false})
+  DeviceProfile(this.account,this.name,this.role,List<DeviceCompany> companies,{this.globalAdmin=false,this.legacyUserId})
     : companies=List.unmodifiable(companies);
   bool get needsCompanyAssignment=>companies.isEmpty;
+  bool matchesLegacyUser(String id)=>id.isNotEmpty&&legacyUserId==id;
 }
 
 class NeonDeviceAuth {
@@ -68,7 +70,9 @@ class NeonDeviceAuth {
       companies.add(DeviceCompany(r['id'] as String,r['name'] as String,r['role'] as String,r['legacyId'] as String?));
     }
     if(p['requiresCompanyAssignment']!=companies.isEmpty) _denied('invalid_profile');
-    return DeviceProfile(p['account'] as String,p['name'] as String,p['role'] as String,companies,globalAdmin:p['role']=='admin'&&p['globalLegacyAccess']==true);
+    final legacy=p['legacyUserId'];
+    if(legacy!=null&&(legacy is! String||legacy.isEmpty||legacy.length>200||legacy.trim()!=legacy||RegExp(r'[\x00-\x1f\x7f]').hasMatch(legacy)))_denied('invalid_profile');
+    return DeviceProfile(p['account'] as String,p['name'] as String,p['role'] as String,companies,globalAdmin:p['role']=='admin'&&p['globalLegacyAccess']==true,legacyUserId:legacy as String?);
   }
   Future<Map<String,dynamic>> _request(String method,String path,String? bearer,String? body,{bool external=false,Map<String,String>? query})async{
     CentralResponse res;
