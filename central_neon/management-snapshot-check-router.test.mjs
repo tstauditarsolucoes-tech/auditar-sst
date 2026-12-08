@@ -52,3 +52,38 @@ test('validated response returns digest only, never stores or publishes',async()
  const data=await res.json();
  assert.deepEqual(data,{ok:true,companyId:company,sha256:createHash('sha256').update(serializeManagementData(p)).digest('hex'),size:Buffer.byteLength(serializeManagementData(p)),validation:'minimum_contract_only',stored:false,published:false});
 });
+
+test('draft routes default closed, require membership, and return only metadata',async()=>{
+ const snapshot=fixture();
+ let revision=0,stored=null;
+ const make=({draftEnabled=true,p=profile}={})=>createManagementSnapshotCheckRouter({
+  draftEnabled,verify:async()=> 'qa',transaction:async(subject,fn)=>fn(async(sql,args)=>{
+   if(sql.includes('device_session'))return {rows:[{result:p}]};
+   assert.ok(sql.includes('management_snapshot_draft_v1'));assert.equal(args[0],company);
+   const [,mode,base,raw]=args;
+   if(mode==='save'){
+    const hash=createHash('sha256').update(raw).digest('hex');
+    if(stored!==raw&&base!==revision)return {rows:[{result:{ok:false,code:'DRAFT_CONFLICT',companyId:company,revision,published:false}}]};
+    if(stored!==raw){revision++;stored=raw;}
+    return {rows:[{result:{ok:true,companyId:company,revision,sha256:hash,published:false}}]};
+   }
+   assert.equal(mode,'metadata');
+   return {rows:[{result:{ok:true,companyId:company,revision,sha256:stored===null?null:createHash('sha256').update(stored).digest('hex'),published:false}}]};
+  })
+ });
+ const request=(method,base=0,payload=snapshot)=>new Request('https://qa.example/api/v1/companies/'+company+'/management-snapshot/draft',{method,headers:{Authorization:'Bearer a.b.c','Content-Type':'application/json'},...(method==='PUT'?{body:JSON.stringify({baseRevision:base,snapshot:payload,confirmed:true,reviewedForPrivacy:true})}:{})});
+ assert.equal((await make({draftEnabled:false})(request('GET'))).status,503);
+ assert.equal((await make({p:{...profile,companies:[]}})(request('PUT'))).status,403);
+ assert.equal((await (await make()(request('GET'))).json()).revision,0);
+ const first=await make()(request('PUT'));assert.equal(first.status,200);
+ const saved=await first.json();assert.equal(saved.stored,true);assert.equal(saved.published,false);assert.equal(saved.revision,1);
+ assert.equal((await (await make()(request('PUT'))).json()).revision,1);
+ const changed=structuredClone(snapshot);changed.summary.ncPending=1;
+ assert.equal((await make()(request('PUT',0,changed))).status,409);
+ assert.equal((await (await make()(request('PUT',1,changed))).json()).revision,2);
+ const metadata=await (await make()(request('GET'))).json();
+ assert.equal(metadata.revision,2);assert.equal(metadata.snapshot,undefined);
+ const invalid=structuredClone(snapshot);invalid.workforceDetails=[];
+ assert.equal((await make()(request('PUT',2,invalid))).status,422);
+ assert.equal(revision,2);
+});
