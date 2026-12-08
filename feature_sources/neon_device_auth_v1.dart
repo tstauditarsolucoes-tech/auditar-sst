@@ -105,6 +105,30 @@ class NeonDeviceAuth {
       rethrow;
     }finally{_refreshBusy=false;}
   }
+  // Scoped report operations reuse the existing memory-only technical session.
+  Future<Map<String,dynamic>> externalReport(String companyId,String mode,{String? reportId,Map<String,dynamic>? data})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');
+    if(!const ['list','read','upload','publish'].contains(mode)||
+      (mode=='list'?reportId!=null:reportId==null||!_companyUuid.hasMatch(reportId))||
+      (const ['upload','publish'].contains(mode)?data==null:data!=null))_denied('invalid_request');
+    _claims(t);
+    final path='/api/v1/companies/'+companyId+'/external-reports'+(reportId==null?'':'/'+reportId)+(mode=='publish'?'/publish':'');
+    final body=data==null?null:jsonEncode(data);
+    if(body!=null&&utf8.encode(body).length>(mode=='upload'?2800000:410000))_denied('invalid_request');
+    try{
+      final r=await _request(mode=='upload'?'PUT':mode=='publish'?'POST':'GET',path,t,body);
+      if(g!=_generation||_profile?.account!=p.account||!(_profile?.companies.any((c)=>c.id==companyId)??false))_denied('session_closed');
+      if(mode=='list'){
+        final rows=r['items'];
+        if(rows is! List||rows.length>200||rows.any((x)=>x is! Map||x['id'] is! String||!_companyUuid.hasMatch(x['id'] as String)||x['filename'] is! String||!const ['draft','published'].contains(x['status'])))_denied('invalid_response');
+      }else if(r['id']!=reportId||!const ['draft','published'].contains(r['status'])||r['sha256'] is! String||!RegExp(r'^[0-9a-f]{64}$').hasMatch(r['sha256'] as String)||r['filename'] is! String||r['filePrivate']!=true||(mode=='publish'&&r['status']!='published')){_denied('invalid_response');}
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
   NeonSyncTransport transportFor(String companyId,{CentralSender? sender}){
     final p=_profile,generation=_generation;
     if(p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');

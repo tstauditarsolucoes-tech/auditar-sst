@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'neon_device_auth_v1.dart';
 import 'neon_sync_transport_v1.dart';
+import 'neon_external_reports_v1.dart';
 
 /// Isolated QA screen. Never opens the legacy home or accesses its database.
 /// The supplied auth instance must be dedicated to this screen.
@@ -82,7 +83,7 @@ class _NeonLoginPilotState extends State<NeonLoginPilot> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Teste de acesso à Central. Nenhum dado local será enviado.'),
+                  const Text('Acesso técnico de homologação. Nenhum dado local é enviado automaticamente.'),
                   const SizedBox(height: 16),
                   if (profile == null) ...[
                     TextField(key: const Key('neon-email'), controller: _email,
@@ -101,7 +102,12 @@ class _NeonLoginPilotState extends State<NeonLoginPilot> {
                       const Text('Nenhuma empresa vinculada. Procure a administração.'),
                     if (!_busy)
                       for (final company in profile.companies)
-                        ListTile(title: Text(company.name), leading: const Icon(Icons.business)),
+                        ListTile(title: Text(company.name), leading: const Icon(Icons.business),
+                        subtitle:const Text('Relatórios externos'), trailing:const Icon(Icons.chevron_right),
+                        onTap:()async{
+                          await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NeonExternalReports(auth:widget.auth,company:company)));
+                          if(mounted)setState(()=>_profile=widget.auth.profile);
+                        }),
                     OutlinedButton(onPressed: _busy ? null : () => _run(refresh: true),
                       child: const Text('Atualizar permissões')),
                     TextButton(onPressed: _busy ? null : _logout, child: const Text('Sair')),

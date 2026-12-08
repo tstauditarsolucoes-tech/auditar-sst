@@ -4,6 +4,7 @@ on:
     branches: ['feature/neon-central-integracao-20261207']
     paths:
       - 'feature_sources/neon_login_pilot*_v1.dart'
+      - 'feature_sources/neon_external_reports*_v1.dart'
       - 'feature_sources/neon_integrated_entry*_v1.dart'
       - 'tools/patch_neon_pilot_entry_v1.py'
       - 'feature_sources/neon_offline_native*_v1.dart'
@@ -34,7 +35,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p .qa_login/test
-          cp feature_sources/neon_{device_auth,sync_transport,login_pilot,login_pilot_test,offline_policy,offline_policy_test,offline_native,offline_native_test,integrated_entry,integrated_entry_test}_v1.dart .qa_login/test/
+          cp feature_sources/neon_{device_auth,sync_transport,login_pilot,login_pilot_test,offline_policy,offline_policy_test,offline_native,offline_native_test,integrated_entry,integrated_entry_test,external_reports,external_reports_test}_v1.dart .qa_login/test/
           cat > .qa_login/pubspec.yaml <<'EOF'
           name: sst_neon_login_qa
           publish_to: none
@@ -45,6 +46,8 @@ jobs:
               sdk: flutter
             flutter_secure_storage: 9.2.4
             local_auth: 2.3.0
+            file_picker: 10.3.10
+            uuid: 4.5.1
           dev_dependencies:
             flutter_test:
               sdk: flutter
@@ -53,7 +56,7 @@ jobs:
         working-directory: .qa_login
       - run: flutter analyze
         working-directory: .qa_login
-      - run: flutter test test/neon_login_pilot_test_v1.dart test/neon_offline_policy_test_v1.dart test/neon_offline_native_test_v1.dart test/neon_integrated_entry_test_v1.dart
+      - run: flutter test test/neon_login_pilot_test_v1.dart test/neon_offline_policy_test_v1.dart test/neon_offline_native_test_v1.dart test/neon_integrated_entry_test_v1.dart test/neon_external_reports_test_v1.dart
         working-directory: .qa_login
       - name: Verificar patch sobre main original (sem build conectado)
         shell: bash
