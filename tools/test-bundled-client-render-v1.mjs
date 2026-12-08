@@ -231,4 +231,20 @@ assert.ok(v35Alerts.children[2].children.some(n=>n.children[0].textContent==='Pr
 assert.equal(v35Alerts.children[3].children[0].children[0].children[1].textContent,'Ajuste de proteção');
 const v35Overdue=v35Alerts.children[2].children.find(n=>n.children[0].textContent==='Prazos vencidos');v35Overdue.onclick();
 assert.equal(v35Alerts.children[3].children.length,1);
+ctx.TextEncoder=TextEncoder;
+const v36Book=ctx.nc36Xlsx({name:'Empresa & teste'},[{title:'=SUM(1,2)',site:'Produção',priority:'critical',status:'open',recommendation:'<proteção>'}]);
+assert.ok(v36Book.length>4000);
+const {spawnSync}=await import('node:child_process');
+const v36Check=spawnSync('python3',['-c',`import sys,io,zipfile,xml.etree.ElementTree as ET
+z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))
+assert z.testzip() is None
+for p in z.namelist(): ET.fromstring(z.read(p))
+ns={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+r=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+assert r.find("s:autoFilter",ns).attrib["ref"]=="A5:H6"
+assert r.find(".//s:c[@r='A6']/s:is/s:t",ns).text=="=SUM(1,2)"
+assert not r.findall(".//s:f",ns)
+assert r.find(".//s:c[@r='G6']/s:is/s:t",ns).text=="<proteção>"
+`],{input:Buffer.from(v36Book)});
+assert.equal(v36Check.status,0,v36Check.stderr?.toString());
 console.log('BUNDLED_CLIENT_RENDER_OK');
