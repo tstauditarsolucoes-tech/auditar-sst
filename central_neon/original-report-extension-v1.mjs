@@ -1,0 +1,34 @@
+// Restricted original panel extensions. Fixed statements; no arbitrary SQL or modes.
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const methods=Object.freeze({
+ clientPortalExternalReportList:{mode:'list',argc:1},
+ clientPortalExternalReportRead:{mode:'read',argc:2},
+ clientPortalExternalReportFile:{mode:'file',argc:2},
+ clientPortalExternalReportUpload:{mode:'upload',argc:3,write:true},
+ clientPortalExternalReportPublish:{mode:'publish',argc:3,write:true},
+ clientPortalFollowupOverview:{mode:'followup',argc:1}
+});
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
+const reply=(status,data)=>Response.json(data,{status,headers});
+const fail=(status,message)=>reply(status,{ok:false,message});
+export const isReportExtension=method=>Object.hasOwn(methods,method);
+export async function runReportExtension({payload,subject,transaction}){
+ const route=methods[payload.method];if(!route)return fail(404,'Função não habilitada.');
+ const args=payload.args;
+ if(args.length!==route.argc||typeof args[0]!=='string'||!uuid.test(args[0])||(route.argc>=2&&(typeof args[1]!=='string'||!uuid.test(args[1]))))return fail(400,'Parâmetros inválidos.');
+ if(route.write&&(!args[2]||typeof args[2]!=='object'||Array.isArray(args[2])))return fail(400,'Dados inválidos.');
+ if(route.mode==='upload'&&JSON.stringify(args[2]).length>2800000)return fail(400,'PDF acima do limite de 2 MiB.');
+ if(route.mode==='publish'&&Buffer.byteLength(JSON.stringify(args[2]))>400000)return fail(400,'Revisão acima do limite.');
+ try{return await transaction(subject,async q=>{
+  if(!route.write)await q('SET TRANSACTION READ ONLY',[]);
+  const profile=(await q('SELECT auditar_sst.panel_session_v1() AS result',[])).rows[0]?.result;
+  if(profile?.ok!==true||!['admin','tecnico','cliente'].includes(profile.role)||(route.mode!=='followup'&&!['admin','tecnico'].includes(profile.role)))return fail(403,'Acesso não autorizado.');
+  const scope=(await q('SELECT auditar_sst.original_visible_catalog_v1($1::uuid,false) AS result',[args[0]])).rows[0]?.result;
+  if(scope?.ok!==true||scope.company?.id!==args[0])return fail(403,'Empresa indisponível.');
+  const sql=route.mode==='followup'?'SELECT auditar_sst.company_followup_v1($1::uuid,jsonb_build_object(\'limit\',200)) AS result':'SELECT auditar_sst.external_report_v1($1::uuid,$2::uuid,$3::text,$4::jsonb) AS result';
+  const params=route.mode==='followup'?[args[0]]:[args[0],args[1]??null,route.mode,route.write?JSON.stringify(args[2]):null];
+  const data=(await q(sql,params)).rows[0]?.result;
+  if(!data||typeof data!=='object'||Array.isArray(data)||Buffer.byteLength(JSON.stringify(data))>8*1024*1024)return fail(503,'Consulta indisponível.');
+  return reply(200,data);
+ });}catch(e){const status=({'42501':403,'P0002':404,'22023':400,'23505':409,'23514':409,'54000':409})[e?.code]||503;return fail(status,({403:'Acesso não autorizado.',404:'Relatório indisponível.',400:'Confira os dados, o PDF e a revisão técnica.',409:'Registro duplicado, conflito ou limite atingido.',503:'Central indisponível.'})[status]);}
+}
