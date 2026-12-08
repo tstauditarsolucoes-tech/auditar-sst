@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createLegacyReadRouter} from './legacy-read-router-v1.mjs';
+const origin='https://example.test',company='00000000-0000-4000-8000-000000000001';
+const req=(method,args=[],token='a.b.c',site=origin)=>new Request(origin+'/api/legacy',{method:'POST',headers:{Origin:site,'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({method,args})});
+function fixture(role='admin',globalAdmin=true){
+ const calls=[];
+ const transaction=async(subject,fn)=>fn(async(sql,args)=>{assert.equal(subject,'qa');calls.push([sql,args]);if(sql==='SET TRANSACTION READ ONLY')return {};if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role,globalAdmin}}]};return {rows:[{result:sql.includes('legacy_client_users')?[]:{ok:true}}]};});
+ return {verify:async()=> 'qa',transaction,calls};
+}
+test('confirmed legacy reads map to fixed SQL and use read-only transaction',async()=>{
+ const f=fixture(),h=createLegacyReadRouter({...f,enabled:true});
+ for(const [method,args] of [['clientPortalStartData',[]],['clientPortalData',[]],['clientPortalCompanyData',[company]],['clientPortalAdminUsers',[]],['clientPortalAdminStats',[]],['agBootstrap',[]],['clientPortalTreatmentTopics',[company]],['clientPortalTreatmentList',[company,'GERAL']],['clientTreatmentEmailPrefsGet',[company]]]){
+ const r=await h(req(method,args));assert.equal(r.status,200);assert.equal(r.headers.get('Cache-Control'),'private, no-store');
+ }
+ assert.equal(f.calls.length,27);assert.equal(f.calls.filter(([s])=>s==='SET TRANSACTION READ ONLY').length,9);
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.treatment_email_preferences($1::uuid,NULL::jsonb) AS result',[company]]);
+});
+test('disabled, origin mismatch, invalid JWT, unknown method or invalid arguments never query',async()=>{
+ const f=fixture(),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await createLegacyReadRouter(f)(req('clientPortalData'))).status,503);
+ assert.equal((await h(req('clientPortalData',[],'a.b.c','https://other.test'))).status,403);
+ assert.equal((await h(req('clientPortalData',[],'bad'))).status,401);
+ assert.equal((await h(req('agUnifiedLogin',['email','password']))).status,404);
+ assert.equal((await h(req('constructor'))).status,404);
+ assert.equal((await h(req('clientPortalCompanyData',['invalid']))).status,400);
+ assert.equal((await h(req('clientPortalTreatmentList',[company,'injected']))).status,400);
+ assert.equal(f.calls.length,0);
+});
+test('admin routes reject client and non-global admin before mapped query',async()=>{
+ for(const [role,global] of [['cliente',false],['admin',false],['tecnico',true]]){
+ const f=fixture(role,global),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await h(req('clientPortalAdminUsers'))).status,403);assert.equal(f.calls.length,2);
+ }
+});
+test('SQL permission denial preserved without returning exception details',async()=>{
+ const h=createLegacyReadRouter({enabled:true,verify:async()=> 'qa',transaction:async()=>{throw Object.assign(Error('private SQL detail'),{code:'42501'});}});
+ const r=await h(req('clientPortalCompanyData',[company]));assert.equal(r.status,403);assert.ok(!(await r.text()).includes('private SQL detail'));
+});
