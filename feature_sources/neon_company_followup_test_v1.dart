@@ -106,4 +106,35 @@ void main(){
   await expectLater(auth.adminOverview(),throwsA(isA<CentralSyncException>()));
   expect(auth.profile,isNull);
  });
+
+ test('company agenda is scoped and only global admin assigns visits',()async{
+  const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',tech='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',id='cccccccc-cccc-4ccc-cccc-cccccccccccc',other='dddddddd-dddd-4ddd-dddd-dddddddddddd',epoch='sst-homologacao-20261207';
+  final claims=base64Url.encode(utf8.encode(jsonEncode({'sub':'qa','exp':DateTime.now().millisecondsSinceEpoch~/1000+3600}))).replaceAll('=','');
+  final token='qa.'+claims+'.qa';var role='tecnico',global=false,posts=0;
+  final task=<String,dynamic>{'id':id,'companyId':c,'technicianId':tech,'title':'Visita técnica','description':'Inspeção','scheduledAt':'2026-12-15T11:00:00Z','dueAt':'','status':'planned'};
+  final auth=NeonDeviceAuth(origin:Uri.parse('https://qa.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+   if(uri.path.endsWith('device-login'))return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':token,'profile':{'ok':true,'account':'qa','name':'QA','role':role,'globalLegacyAccess':global,'requiresCompanyAssignment':false,'companies':[{'id':c,'name':'QA','role':'technician'}]}}));
+   expect(uri.path,'/api/v1/operations/agenda');expect(bearer,token);
+   if(method=='GET'){
+    expect(uri.queryParameters,{'companyId':c});
+    return CentralResponse(200,jsonEncode({'ok':true,'data':{'ok':true,'tasks':[task],'truncated':false,'generatedAt':'2026-12-08T10:00:00Z'}}));
+   }
+   posts++;final p=jsonDecode(body!);
+   if(p['operation']=='create'){expect(p['companyId'],c);expect(p['technicianId'],tech);expect(p['requestId'],other);}
+   else{expect(p['operation'],'status');expect(p['taskId'],id);task['status']=p['status'];}
+   return CentralResponse(200,jsonEncode({'ok':true,'data':{'ok':true,'task':task}}));
+  });
+  await auth.login('qa@example.com','qa');
+  expect((await auth.companyAgenda(c))['tasks'],hasLength(1));
+  Future<Map<String,dynamic>> create()=>auth.createVisit(c,technicianId:tech,title:'Visita técnica',description:'Inspeção',scheduledAt:DateTime.utc(2026,12,15,11),requestId:other,confirmed:true);
+  await expectLater(create(),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.companyAgenda(other),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.updateVisitStatus(c,other,status:'done',reason:'Conferido',confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.updateVisitStatus(c,id,status:'done',reason:' ',confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.updateVisitStatus(c,id,status:'cancelled',reason:'QA',confirmed:true),throwsA(isA<CentralSyncException>()));
+  expect(posts,0);
+  expect((await auth.updateVisitStatus(c,id,status:'in_progress',reason:'',confirmed:true))['status'],'in_progress');
+  role='admin';global=true;await auth.login('qa@example.com','qa');
+  expect((await create())['id'],id);expect(posts,2);
+ });
 }
