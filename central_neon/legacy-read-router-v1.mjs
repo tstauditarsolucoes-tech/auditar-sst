@@ -23,8 +23,8 @@ async function body(req){
  return p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===2&&typeof p.method==='string'&&Array.isArray(p.args)?p:null;
  }catch{return null;}finally{reader.releaseLock();}
 }
-export function createLegacyReadRouter({verify,transaction,enabled=false}){
- if(typeof verify!=='function'||typeof transaction!=='function')throw TypeError('legacy read configuration required');
+export function createLegacyReadRouter({verify,transaction,enabled=false,tokenFormat='jwt'}){
+ if(typeof verify!=='function'||typeof transaction!=='function'||!['jwt','opaque'].includes(tokenFormat))throw TypeError('legacy read configuration required');
  return async request=>{
   const u=new URL(request.url);if(u.pathname!=='/api/legacy')return null;
   if(enabled!==true)return fail(503,'Integração em homologação.');
@@ -34,7 +34,8 @@ export function createLegacyReadRouter({verify,transaction,enabled=false}){
   if(!Object.hasOwn(routes,p.method))return fail(404,'Função ainda não habilitada.');
   const route=routes[p.method];
   if(p.args.length!==route.argc||(route.argc>=1&&(typeof p.args[0]!=='string'||!uuid.test(p.args[0])))||(route.argc===2&&(typeof p.args[1]!=='string'||(p.args[1]!=='GERAL'&&!uuid.test(p.args[1])))))return fail(400,'Parâmetros inválidos.');
-  const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get('authorization')??'')?.[1];
+  const tokenPattern=tokenFormat==='opaque'?/^Bearer ([0-9a-f]{64})$/:/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/;
+  const token=tokenPattern.exec(request.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'Sessão inválida.');
   let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'Sessão inválida.');
