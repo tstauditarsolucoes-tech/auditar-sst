@@ -418,3 +418,44 @@
  #dashboard button.nc29-open{background:#176b54;color:#fff;border-color:#176b54}
  @media(max-width:600px){#dashboard .nc29-header,#dashboard .nc29-section{padding:13px}#dashboard .nc29-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#dashboard .nc29-kpi{padding:11px}#dashboard .nc29-kpi strong{font-size:24px}}
 }
+
+/* V30 — interactive private administration and simplified client dashboard. */
+@media screen {
+ #dashboard .nc30-tabs,#dashboard .nc30-period{display:flex;gap:8px;flex-wrap:wrap;padding:8px 0;margin:8px 0}
+ #dashboard button.nc30-tab{border:1px solid #cbd9e3;border-radius:9px;color:#29485c;background:#fff;padding:10px 14px;font-weight:650;font-size:13px;transition:background .18s,color .18s,border-color .18s}
+ #dashboard button.nc30-tab-active{background:#102f4f;color:#fff;border-color:#102f4f}
+ #dashboard button.nc30-tab:hover:not(.nc30-tab-active){background:#eef6f3;border-color:#21816b}
+ #dashboard .nc30-group[hidden]{display:none!important}
+ #dashboard .nc30-group:not([hidden]),#dashboard .nc30-client-activity{animation:nc30-enter .28s ease-out both}
+ #dashboard .nc29-management .nc29-header{background:radial-gradient(ellipse at 88% 0%,#267b72 0,transparent 65%),linear-gradient(115deg,#102f4f,#164e5c);padding:28px;box-shadow:0 8px 20px #102f4f16}
+ #dashboard .nc29-management .nc29-kpi{background:#fff;border:1px solid #dce4ec;box-shadow:0 3px 10px #102f4f07;border-top:3px solid #21816b;transition:transform .18s,box-shadow .18s}
+ #dashboard .nc29-management .nc29-kpi:hover{transform:translateY(-2px);box-shadow:0 5px 15px #102f4f13}
+ #dashboard .nc30-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ #dashboard .nc30-chart{background:#f8fafb;border:1px solid #dce4ec;border-radius:13px;padding:16px;min-width:0}
+ #dashboard .nc30-chart h4{font-size:16px;color:#102f4f;margin:0 0 4px}
+ #dashboard .nc30-bar-line{display:grid;grid-template-columns:minmax(85px,1fr) minmax(40px,1fr) auto;align-items:center;gap:10px;margin:15px 0;font-size:12px;color:#20364b}
+ #dashboard .nc30-bar-line b{min-width:20px;text-align:right;font-variant-numeric:tabular-nums;color:var(--nc30-color,#176b54)}
+ #dashboard .nc30-tone-blue{--nc30-color:#286b9c}
+ #dashboard .nc30-tone-green{--nc30-color:#168064}
+ #dashboard .nc30-tone-amber{--nc30-color:#a66c12}
+ #dashboard .nc30-meter{appearance:none;width:100%;height:12px;border:0;border-radius:8px;background:#e3eaf0;overflow:hidden}
+ #dashboard .nc30-meter::-webkit-progress-bar{background:#e3eaf0}
+ #dashboard .nc30-meter::-webkit-progress-value{background:var(--nc30-color,#168064);border-radius:8px;animation:nc30-fill .5s ease-out both;transform-origin:left}
+ #dashboard .nc30-meter::-moz-progress-bar{background:var(--nc30-color,#168064);border-radius:8px}
+ #dashboard .nc30-client{margin:10px 0 18px;min-width:0}
+ #dashboard .nc30-client-hero{background:linear-gradient(115deg,#102f4f,#17605f);padding:22px 24px;color:#fff;border-radius:15px}
+ #dashboard .nc30-client-hero h2{font-size:clamp(22px,3vw,30px);margin:6px 0;color:white}
+ #dashboard .nc30-client-hero p{font-size:14px;color:#deedea;margin:0}
+ #dashboard .nc30-client-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;margin:12px 0}
+ #dashboard button.nc30-client-tile{align-items:flex-start;text-align:left;background:#fff;border-top:3px solid var(--nc30-color,#21816b);transition:transform .18s,box-shadow .18s}
+ #dashboard button.nc30-client-tile strong{color:var(--nc30-color,#176b54)}
+ #dashboard button.nc30-client-tile:hover{transform:translateY(-2px);box-shadow:0 5px 15px #102f4f13}
+ #dashboard .nc30-client-activity{padding:16px;border-radius:14px;border:1px solid #dce4ec;background:#fff}
+ #dashboard .nc30-client-activity h3{font-size:17px;color:#102f4f;margin:0 0 6px}
+ #dashboard .nc30-period-total{display:block;color:#102f4f;font-size:20px;margin:10px 0}
+ #dashboard .nc30-client-activity .nc30-chart{margin-bottom:12px}
+ @keyframes nc30-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+ @keyframes nc30-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+ @media(max-width:800px){#dashboard .nc30-chart-grid{grid-template-columns:1fr}#dashboard .nc30-tabs{gap:6px}#dashboard button.nc30-tab{padding:9px 11px}}
+ @media(prefers-reduced-motion:reduce){#dashboard .nc30-group,#dashboard .nc30-client-activity,#dashboard .nc30-meter::-webkit-progress-value{animation:none!important}#dashboard .nc29-kpi,#dashboard .nc30-tab,#dashboard .nc30-client-tile{transition:none!important;transform:none!important}}
+}
