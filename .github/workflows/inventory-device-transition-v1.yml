@@ -23,5 +23,7 @@ jobs:
                   print('DEVICE_SOURCE',f)
               elif f.endswith('pubspec.yaml'):
                   print('DEVICE_PROJECT',f)
+          for f in files:
+              if f.startswith('.github/workflows/') or (f.startswith('tools/') and any(k in f.lower() for k in ('build','assemble','integrat','pilot'))): print('BUILD_SOURCE',f)
           print('DEVICE_DART_COUNT',sum(f.endswith('.dart') for f in files))
           PY
