@@ -48,3 +48,12 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 - O workflow de SQLite foi ampliado para executar os testes de saída e entrada. Não confundir a implementação com aprovação da nova execução.
 - A área de espelho NÃO é a base operacional do Auditar SST. Faltam mapeamento das tabelas e dependências, resolução explícita de conflitos, integração com gravação de vistorias, autenticação real, fotos privadas, controle de sessão e teste em aparelhos. No candidato, IDs de empresa devem ser UUIDs da nova Central; tradução de IDs legados não é automática. Não importar registros anteriores.
 - Nenhum APK/EXE gerado, nenhuma alteração da main, Gestão EPI ou Apps Script em produção.
+
+
+## Ponte transacional operacional — 07/12/2026
+
+- Run 47954851568: Linux e Windows concluídos com SUCCESS (análise e testes de envio/recebimento em SQLite).
+- O outbox aceita gravação na transação operacional; o inbox aceita adaptador de aplicação remota na mesma transação do cursor. O adaptador deve usar exclusivamente o Transaction recebido, validar schema e escopo, preservar campos locais, não executar rede e falhar em caso de incompatibilidade.
+- `neon_operational_sync_v1.dart` coordena envio e recebimento limitado, uma execução por instância, encerra a sessão e não reutiliza silenciosamente cursor de uma prévia sem adaptação operacional. Registro e fila podem confirmar ou reverter juntos.
+- Teste novo com tabela sintética de inspeções, transações reais e servidor simulado: falha local, rollback de página, retry, bloqueio de sessão encerrada e chamadas simultâneas. Resultado da nova CI ainda não confirmado.
+- Ainda NÃO é uma integração das telas reais: faltam adaptadores por tabela da montagem Flutter completa, vinculação do login, resolução manual de conflitos, mídia, mapeamento de IDs e instalação física. A tabela usada no teste não é a tabela real de vistorias. A ativação deve ser explícita; sem migração automática de histórico. Manter interfaces, instalações, Apps Script e Gestão EPI externos intactos.
