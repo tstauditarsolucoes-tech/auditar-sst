@@ -6,6 +6,7 @@ on:
       - 'central_neon/**'
       - 'feature_sources/panel-professional-v15.css'
       - 'tools/embed-original-ui-v1.mjs'
+      - 'tools/test-bundled-client-render-v1.mjs'
       - '.github/workflows/test-neon-functions-bundle-v1.yml'
   workflow_dispatch:
 permissions:
