@@ -159,3 +159,17 @@ test('notification read receipt is authenticated, company scoped, and accepts on
  assert.equal((await runReportExtension({payload:{...payload,args:[c,'invalid']},subject:'qa',transaction})).status,400);
  assert.equal((await runReportExtension({payload:{...payload,args:[c,n,{}]},subject:'qa',transaction})).status,400);
 });
+
+test('validity control and mail preferences have fixed parameters and distinct write permissions',async()=>{
+ const c='00000000-0000-4000-8000-000000000001',n='00000000-0000-4000-8000-000000000046';
+ for(const role of ['admin','tecnico','cliente']){
+ const calls=[],transaction=async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:true,company:{id:c}}}]};if(sql.includes('original_validity_register_v1')||sql.includes('treatment_email_preferences'))return {rows:[{result:{ok:true,companyId:c}}]};throw Error('unexpected SQL');});
+ const invoke=(method,args)=>runReportExtension({payload:{method,args},subject:'qa',transaction});
+ assert.equal((await invoke('clientPortalValidityRead',[c])).status,role==='cliente'?403:200);
+ assert.equal((await invoke('clientPortalValiditySave',[c,n,{recordId:n}])).status,role==='admin'?200:403);
+ assert.equal((await invoke('clientPortalValiditySave',[c,n,{recordId:c}])).status,400);
+ const pref={enabled:false,correcoes:false,apoio:false,respostas:false,validacoes:false};
+ assert.equal((await invoke('clientPortalEmailPrefsSave',[c,pref])).status,200);
+ assert.equal((await invoke('clientPortalEmailPrefsSave',[c,{...pref,[role==='cliente'?'apoio':'respostas']:true}])).status,400);
+ }
+});
