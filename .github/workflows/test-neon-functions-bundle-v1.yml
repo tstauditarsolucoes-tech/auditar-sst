@@ -1,0 +1,34 @@
+name: SST - pacote Neon Functions homologacao
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'central_neon/**'
+      - '.github/workflows/test-neon-functions-bundle-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: central_neon
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Instalar dependencias para teste sem segredos
+        run: npm install --ignore-scripts --no-audit --no-fund --no-save esbuild@0.25.12
+      - name: Testar entrada restrita
+        run: node --test neon-functions-adapter-v1.test.mjs
+      - name: Gerar bundle ESM para Node 24
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .qa_neon_functions
+          ./node_modules/.bin/esbuild neon-functions-entry-v1.mjs --bundle --platform=node --target=node24 --format=esm --banner:js="import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);" --outfile=.qa_neon_functions/index.mjs
+          node --check .qa_neon_functions/index.mjs
+          node --input-type=module -e 'const {default:h}=await import("./.qa_neon_functions/index.mjs"); const r=await h.fetch(new Request("https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech/api/health"));const d=await r.json();if(r.status!==200||d.configured!==false||d.apiEnabled!==false||d.storageEnabled!==false)throw Error("unsafe bundle");console.log("NEON_BUNDLE_CLOSED_OK")'
+          (cd .qa_neon_functions && zip -j function.zip index.mjs && sha256sum function.zip)
