@@ -7,7 +7,7 @@ const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 const old='empresa-original-42';
 void check(bool b,String m){if(!b)throw StateError(m);}
 Future<void> fails(Future<void> Function() f,String code)async{
- try{await f();}on CentralSyncException catch(e){check(e.code==code,'wrong error');return;}
+ try{await f();}on CentralSyncException catch(e){check(e.code==code,'expected '+code+', got '+e.code);return;}
  throw StateError('expected '+code);
 }
 Future<void> main()async{
@@ -23,7 +23,7 @@ Future<void> main()async{
  final remote=mapping.toCentral(row);
  check(remote['id']=='original-inspection'&&remote['payload']['company_id']==c&&!remote['payload'].containsKey('technician_signature_path'),'preserve business ID, strip private path');
  await fails(()async{mapping.toCentral({...row,'companyId':'other'});},'unsupported_original_record');
- await fails(()async{mapping.toCentral({...row,'payload':{...row['payload'] as Map,'company_id':'other'}});},'scope_mismatch');
+ await fails(()async{mapping.toCentral({...row,'payload':{...row['payload'] as Map<String,dynamic>,'company_id':'other'}});},'scope_mismatch');
  sqfliteFfiInit();
  final db=await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
  try{
@@ -34,7 +34,7 @@ Future<void> main()async{
   await db.transaction((tx)=>adapter.write(tx,mapping.toOriginal(cloud)));
   await db.transaction((tx)=>adapter.write(tx,mapping.toOriginal(remote)));
   await db.update('inspections',{'technician_signature_path':'keep-signature'});
-  final changed={...remote,'payload':{...remote['payload'] as Map,'status':'Finalizada'}};
+  final changed={...remote,'payload':{...remote['payload'] as Map<String,dynamic>,'status':'Finalizada'}};
   await db.transaction((tx)=>adapter.write(tx,mapping.toOriginal(changed)));
   final companies=await db.query('companies'),inspections=await db.query('inspections');
   check(companies.length==1&&companies.single['id']==old&&companies.single['logo_path']=='keep-logo','no duplicate company');
