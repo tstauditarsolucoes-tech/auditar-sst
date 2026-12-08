@@ -1,0 +1,84 @@
+name: SST - biblioteca técnica original isolada
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'feature_sources/offline_knowledge_cloud_service_v329177.dart'
+      - 'feature_sources/neon_original_library_binding_v1.dart'
+      - 'feature_sources/neon_original_knowledge_scope_test_v1.dart'
+      - '.github/workflows/test-neon-original-knowledge-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  knowledge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Montar fonte original e dependências simuladas
+        run: |
+          mkdir -p .qa_original_knowledge/lib/services .qa_original_knowledge/bin
+          sed "s|package:path_provider/path_provider.dart|qa_path_provider.dart|" feature_sources/offline_knowledge_cloud_service_v329177.dart > .qa_original_knowledge/lib/services/offline_knowledge_cloud_service.dart
+          cp feature_sources/neon_original_knowledge_scope_test_v1.dart .qa_original_knowledge/bin/test.dart
+          cd .qa_original_knowledge
+          cat > pubspec.yaml <<'EOF'
+          name: sst_original_knowledge_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            crypto: 3.0.6
+          EOF
+          cat > lib/services/qa_path_provider.dart <<'EOF'
+          import 'dart:io';
+          late Directory qaDirectory;
+          Future<Directory> getApplicationSupportDirectory() async=>qaDirectory;
+          EOF
+          cat > lib/services/auth_service.dart <<'EOF'
+          class QaUser {
+            final String id;
+            final String role='tecnico';
+            QaUser(this.id);
+          }
+          class AuthService {
+            static QaUser? currentUser;
+            static bool get isSignedIn=>currentUser!=null;
+            static String get sessionToken=>throw StateError('legacy transport forbidden');
+          }
+          EOF
+          cat > lib/database.dart <<'EOF'
+          class AppDatabase {
+            static AppDatabase get instance=>throw StateError('legacy database forbidden');
+            Future<String> getSetting(String key)async=>throw StateError('legacy setting forbidden');
+          }
+          EOF
+          cat > lib/services/apps_script_http.dart <<'EOF'
+          class QaResponse {
+            int get statusCode=>500;
+            String get body=>'';
+          }
+          class AppsScriptHttp {
+            static Future<QaResponse> postJson(Uri uri,Map<String,Object?> data,{Duration? timeout})async=>throw StateError('legacy transport forbidden');
+          }
+          EOF
+          cat > lib/services/offline_reasoning.dart <<'EOF'
+          class Rule {
+            final String id='qa-rule',title='QA model';
+          }
+          class OfflineReasoning {
+            static final rules=[Rule()];
+          }
+          EOF
+      - run: dart pub get
+        working-directory: .qa_original_knowledge
+      - run: dart analyze --fatal-infos
+        working-directory: .qa_original_knowledge
+      - run: dart run bin/test.dart
+        working-directory: .qa_original_knowledge
