@@ -48,4 +48,26 @@ void main(){
   final b=NeonBrowserTransport(documentUri:Uri.parse(root),client:()=>MockClient((r)async{calls++;return http.Response('error',429);}));
   expect((await b.ai('POST',Uri.parse('$root/api/v1/companies/$company/ai/assistant'),token,'{}')).status,429);expect(calls,1);
  });
+
+ test('Ronda media uses same origin, frozen binary and verified manifest',()async{
+  const record='cccccccc-cccc-4ccc-8ccc-cccccccccccc',asset='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+  final bytes=Uint8List.fromList([255,216,255,1,2,255,217]);
+  final checksum=sha256.convert(bytes).toString();
+  var calls=0,valid=true;
+  final b=NeonBrowserTransport(documentUri:Uri.parse(root),client:()=>MockClient((r)async{
+   calls++;expect(r.url.origin,root);expect(r.url.path,'/api/v1/companies/$company/media/photo/ronda-$record/$asset');
+   expect(r.url.queryParameters['epoch'],epoch);expect(r.followRedirects,false);
+   if(r.method=='PUT'){
+    expect(r.bodyBytes,bytes);expect(r.headers['x-content-sha256'],checksum);
+    return http.Response('{"ok":true}',201,headers:{'content-type':'application/json'});
+   }
+   return http.Response.bytes(bytes,200,headers:{'content-type':'image/jpeg','content-length':bytes.length.toString(),'x-content-sha256':valid?checksum:List.filled(64,'0').join()});
+  }));
+  final uploaded=await b.uploadRondaPhoto(token,companyId:company,recordId:record,assetId:asset,epoch:epoch,mime:'image/jpeg',checksum:checksum,bytes:bytes);
+  expect(uploaded.status,201);
+  Future<Uint8List> get()=>b.rondaPhoto(token,companyId:company,recordId:record,assetId:asset,epoch:epoch,mime:'image/jpeg',checksum:checksum,size:bytes.length);
+  expect(await get(),bytes);valid=false;
+  await expectLater(get(),throwsA(isA<CentralSyncException>()));
+  expect(calls,3);
+ });
 }
