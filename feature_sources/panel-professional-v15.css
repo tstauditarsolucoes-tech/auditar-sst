@@ -284,3 +284,43 @@
   #dashboard .nc23-quick,#dashboard .nc23-attention{padding:13px}
  }
 }
+
+/* V24 — structured navigation, actionable analytics and publication presentation. */
+@media screen {
+ #dashboard .nc24-analysis{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px}
+ #dashboard .nc24-chart,#dashboard .nc24-alerts{border:1px solid #dce4ec;border-radius:14px;background:#fff;padding:18px;min-width:0;box-shadow:0 2px 6px #102f4f08}
+ #dashboard .nc24-chart h3,#dashboard .nc24-alerts h3{font-size:17px;color:#102f4f;margin:0 0 5px}
+ #dashboard button.nc24-bar-row{display:grid;grid-template-columns:minmax(72px,1fr) minmax(50px,2fr) minmax(24px,auto);align-items:center;gap:10px;width:100%;text-align:left;padding:10px 0;background:transparent;color:#20364b;border:0;border-radius:6px}
+ #dashboard .nc24-bar-row b{text-align:right;color:var(--nc-color,#52677a);font-variant-numeric:tabular-nums}
+ #dashboard .nc24-bar{width:100%;height:9px;appearance:none;border:0;border-radius:8px;background:#e7edf3;overflow:hidden}
+ #dashboard .nc24-bar::-webkit-progress-bar{background:#e7edf3;border-radius:8px}
+ #dashboard .nc24-bar::-webkit-progress-value{background:var(--nc-color,#52677a);border-radius:8px}
+ #dashboard .nc24-bar::-moz-progress-bar{background:var(--nc-color,#52677a);border-radius:8px}
+ #dashboard button.nc24-alert{display:flex;align-items:center;gap:10px;justify-content:space-between;width:100%;padding:12px;background:#f8fafc;color:#20364b;border:1px solid #e1e8ef;border-radius:9px;text-align:left;margin:8px 0}
+ #dashboard .nc24-alert strong{font-size:21px;font-variant-numeric:tabular-nums;margin-left:auto}
+ #dashboard .nc24-alert-critical strong,#dashboard .nc24-alert-overdue strong{color:#a91e2d}
+ #dashboard .nc24-alert-waiting strong{color:#936715}
+ #dashboard .nc24-alert .nc23-arrow{margin-left:0}
+ #dashboard .nc24-alert:hover,#dashboard .nc24-bar-row:hover{background:#f0f6f3}
+ .portal-nav nav .nc24-nav-label{padding:12px 10px 4px;font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.075em;color:#b0c7d9;line-height:1.35;pointer-events:none}
+ body.v57-admin-central .portal-nav .nc24-nav-label{display:none!important}
+ .portal-nav nav .nc24-nav-label[data-nc24-group="units"]{display:none}
+ .portal-nav nav:has(button[data-portal-nav="units"]:not(.hidden):not(.module-off),button[data-portal-nav="groups"]:not(.hidden):not(.module-off),button[data-portal-nav="cipa"]:not(.hidden):not(.module-off)) .nc24-nav-label[data-nc24-group="units"]{display:block}
+ .portal-nav nav button[data-portal-nav="history"]::before{display:none}
+ #dashboard #vReports{padding:0;border:0;box-shadow:none;background:transparent}
+ #dashboard #vReports .record-line,#dashboard #vHistory .record-line{padding:14px 16px;margin:9px 0;background:#fff;border:1px solid #dce4ec;border-left:3px solid #21816b;border-radius:10px;line-height:1.5}
+ #dashboard #vReports .record-line strong{font-size:15px;color:#102f4f;overflow-wrap:anywhere}
+ #dashboard #vReports .record-line small{display:block;color:#52677a;font-size:12px;margin-top:5px}
+ #dashboard #vReports .record-line .row{gap:12px;flex-wrap:wrap}
+ #dashboard .v55-evidence-summary{padding:18px;background:#edf6f3;border:1px solid #d2e9e1;border-radius:12px}
+ #dashboard .v55-evidence-total{font-size:34px;color:#137353;font-weight:750;font-variant-numeric:tabular-nums}
+ .v55-gallery-overlay .v55-gallery{border-radius:16px;padding:20px;width:min(1080px,calc(100vw - 24px))}
+ .v55-gallery-overlay .v55-gallery-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+ .v55-gallery-overlay .v55-photo-card{padding:14px;border:1px solid #dce4ec;border-radius:12px;background:#fff;min-width:0}
+ .v55-gallery-overlay .v55-photo-card img{width:100%;height:auto;max-height:420px;object-fit:contain;background:#eef3f7;border-radius:9px}
+ .v55-gallery-overlay .v55-photo-card b{font-size:14px;color:#102f4f}
+ .v55-gallery-overlay .v55-photo-card small{color:#52677a;font-size:12px;overflow-wrap:anywhere}
+ @media(max-width:1100px){#dashboard .nc24-analysis{grid-template-columns:1fr}}
+ @media(max-width:900px){.portal-nav nav .nc24-nav-label{display:none!important}}
+ @media(max-width:600px){#dashboard .nc24-chart,#dashboard .nc24-alerts{padding:13px}.v55-gallery-overlay .v55-gallery{padding:12px}.v55-gallery-overlay .v55-gallery-list{grid-template-columns:1fr}}
+}
