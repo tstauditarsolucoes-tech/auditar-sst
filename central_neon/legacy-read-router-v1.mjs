@@ -2,6 +2,7 @@
  // This is not a replacement for the unrecovered original legacy.mjs or its login.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const routes=Object.freeze({
+ clientPortalGlobalAgenda:{sql:'SELECT auditar_sst.original_global_agenda_v1($1::date,$2::date) AS result',argc:2,dateRange:true,auditarAdmin:true},
  clientPortalStartData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,false) AS result',argc:0},
  clientPortalData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,true) AS result',argc:0},
  clientPortalPublishedPdfList:{sql:'SELECT auditar_sst.original_client_pdfs_v1($1::uuid,NULL,NULL) AS result',argc:1,clientOnly:true},
@@ -56,7 +57,7 @@ export function createLegacyReadRouter({verify,transaction,enabled=false,tokenFo
   const p=await body(request);if(!p)return fail(400,'Solicitação inválida.');
   if(!Object.hasOwn(routes,p.method))return fail(404,'Função ainda não habilitada.');
   const route=routes[p.method];
-  if(p.args.length!==route.argc||p.args.some((arg,i)=>typeof arg!=='string'||(route.month&&i===1?!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(arg):(!uuid.test(arg)&&!(i===1&&!route.month&&!route.uuidOnly&&route.argc===2&&arg==='GERAL')))))return fail(400,'Parâmetros inválidos.');
+  if(p.args.length!==route.argc||p.args.some((arg,i)=>typeof arg!=='string'||(route.dateRange?!/^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(arg):route.month&&i===1?!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(arg):(!uuid.test(arg)&&!(i===1&&!route.month&&!route.uuidOnly&&route.argc===2&&arg==='GERAL')))))return fail(400,'Parâmetros inválidos.');
   const tokenPattern=tokenFormat==='opaque'?/^Bearer ([0-9a-f]{64})$/:/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/;
   const token=tokenPattern.exec(request.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'Sessão inválida.');
