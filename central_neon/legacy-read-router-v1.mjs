@@ -6,6 +6,8 @@ const routes=Object.freeze({
  clientPortalData:{sql:'SELECT auditar_sst.legacy_portal_catalog(NULL,true) AS result',argc:0},
  clientPortalCompanyData:{sql:'SELECT auditar_sst.legacy_portal_catalog($1::uuid,true) AS result',argc:1},
  clientPortalAdminUsers:{sql:'SELECT auditar_sst.legacy_client_users() AS result',argc:0,admin:true,array:true},
+ clientPortalAdminPendingValidations:{sql:'SELECT auditar_sst.original_admin_pending_v1() AS result',argc:0,admin:true},
+ clientPortalEvidenceQueue:{sql:'SELECT auditar_sst.original_evidence_queue_v1($1::uuid) AS result',argc:1},
  clientPortalAdminStats:{sql:'SELECT auditar_sst.legacy_portal_admin_stats() AS result',argc:0,admin:true},
  agBootstrap:{sql:'SELECT auditar_sst.business_catalog() AS result',argc:0,admin:true},
  clientPortalTreatmentTopics:{sql:'SELECT auditar_sst.treatment_topics($1::uuid) AS result',argc:1},
@@ -49,6 +51,6 @@ export function createLegacyReadRouter({verify,transaction,enabled=false,tokenFo
    const encoded=JSON.stringify(data);if(Buffer.byteLength(encoded)>8*1024*1024)return fail(503,'Resposta excede limite de homologação.');
    // Exact recovered UI expects {ok,users}, not the bare SQL array.
    return json(200,route.array?{ok:true,users:data}:data);
-  });}catch(e){return fail(e?.code==='42501'?403:e?.code==='22023'?400:503,e?.code==='42501'?'Acesso não autorizado.':e?.code==='22023'?'Parâmetros inválidos.':'Central indisponível.');}
+  });}catch(e){return fail(e?.code==='42501'?403:e?.code==='22023'?400:e?.code==='54000'?409:503,e?.code==='42501'?'Acesso não autorizado.':e?.code==='22023'?'Parâmetros inválidos.':e?.code==='54000'?'Limite de consulta atingido.':'Central indisponível.');}
  };
 }
