@@ -1,8 +1,9 @@
 // Shared technical knowledge and management reports; existing SQL is authoritative.
-// Global library writes require explicit administrator action. No generated PDFs,
-// automated delivery, medical alerts or changes to EPI.
+// Global library writes require explicit administrator action. No automated delivery,
+// medical alerts or changes to EPI.
+import {createManagementPdf} from './management-pdf.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const report=/^\/api\/v1\/companies\/([^/]+)\/reports\/(weekly|monthly|settings)$/;
+const report=/^\/api\/v1\/companies\/([^/]+)\/reports\/(weekly|monthly|settings)(\/pdf)?$/;
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const json=(status,data)=>Response.json(data,{status,headers});
 const fail=(status,error)=>json(status,{ok:false,error});
@@ -49,6 +50,7 @@ export function createKnowledgeReportsRouter({verify,transaction}){
   if(!library&&!m&&!queue)return null;
   if(req.method!=='GET'&&!(library&&req.method==='POST'))return fail(405,'method_not_allowed');
   if(m&&!uuid.test(m[1]))return fail(400,'invalid_company');
+  if(m?.[3]&&m[2]==='settings')return fail(404,'not_found');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
@@ -80,6 +82,11 @@ export function createKnowledgeReportsRouter({verify,transaction}){
     }
     const result=(await q(sql,args)).rows[0]?.result;
     if(result?.ok!==true)return fail(503,'module_unavailable');
+    if(m?.[3]){
+     if(result.companyId!==m[1]||result.kind!==m[2])return fail(503,'module_unavailable');
+     const bytes=createManagementPdf(result);
+     return new Response(bytes,{status:200,headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="auditar-sst-'+m[2]+'-'+result.from+'.pdf"','Content-Length':String(bytes.length)}});
+    }
     // Preserve server facts: conflicts, nextCursor, currentOpenIsSnapshot,
     // pdfGenerated and deliveryConfigured. No pretend successful delivery.
     return json(200,{ok:true,data:result});
