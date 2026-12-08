@@ -7,6 +7,8 @@ on:
       - 'feature_sources/neon_sync_outbox_test_v1.dart'
       - 'feature_sources/neon_sync_inbox_v1.dart'
       - 'feature_sources/neon_sync_inbox_test_v1.dart'
+      - 'feature_sources/neon_operational_sync_v1.dart'
+      - 'feature_sources/neon_operational_sync_test_v1.dart'
       - 'feature_sources/neon_sync_transport_v1.dart'
       - '.github/workflows/test-neon-outbox-v1.yml'
   workflow_dispatch:
@@ -33,6 +35,7 @@ jobs:
         run: |
           mkdir -p .qa_neon/bin
           cp feature_sources/neon_sync_{transport,outbox,outbox_test,inbox,inbox_test}_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_operational_sync{,_test}_v1.dart .qa_neon/bin/
           cat > .qa_neon/pubspec.yaml <<'EOF'
           name: sst_neon_outbox_qa
           publish_to: none
@@ -57,3 +60,6 @@ jobs:
       - name: Testar recebimento SQLite e rollback
         working-directory: .qa_neon
         run: dart run bin/neon_sync_inbox_test_v1.dart
+      - name: Testar ponte operacional e rollback
+        working-directory: .qa_neon
+        run: dart run bin/neon_operational_sync_test_v1.dart
