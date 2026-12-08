@@ -155,3 +155,11 @@ test('global agenda read-only for admin with two validated date parameters',asyn
  for(const role of ['cliente','tecnico'])assert.equal((await createLegacyReadRouter({...fixture(role,false),enabled:true})(req('clientPortalGlobalAgenda',args))).status,403);
  for(const bad of ['GERAL',company,'2026-13-01'])assert.equal((await h(req('clientPortalGlobalAgenda',[bad,args[1]]))).status,400);
 });
+
+test('technician routine and mail queue use separate role gates',async()=>{
+ for(const role of ['admin','tecnico','cliente']){
+ const f=fixture(role,role==='admin'),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await h(req('clientPortalTechnicianRoutine',[]))).status,role==='tecnico'?200:403);
+ assert.equal((await h(req('clientPortalEmailQueueStatus',[]))).status,role==='admin'?200:403);
+ }
+});
