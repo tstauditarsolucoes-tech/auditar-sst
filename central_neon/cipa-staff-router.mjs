@@ -1,5 +1,7 @@
+import {dimensionCipa} from './cipa-dimensioning.mjs';
 // Technical CIPA overview only. Never read voter credentials or individual votes.
 const path=/^\/api\/v1\/companies\/([^/]+)\/cipa\/overview$/;
+const dimension=/^\/api\/v1\/companies\/([^/]+)\/cipa\/dimensioning$/;
 const mandates=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates(?:\/([^/]+))?$/;
 async function readMandate(req){
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!req.body||
@@ -15,15 +17,23 @@ const json=(status,data)=>Response.json(data,{status,headers});
 const fail=(status,error)=>json(status,{ok:false,error});
 export function createCipaStaffRouter({verify,transaction}){
  return async req=>{
-  const url=new URL(req.url),mandate=mandates.exec(url.pathname),m=path.exec(url.pathname)??mandate;if(!m)return null;
+  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing;if(!m)return null;
   if(!uuid.test(m[1]))return fail(400,'invalid_company');
   if(mandate?.[2]&&!uuid.test(mandate[2]))return fail(400,'invalid_mandate');
-  if(req.method!==(mandate?.[2]?'PUT':'GET'))return fail(405,'method_not_allowed');
+  if(req.method!==(sizing?'POST':mandate?.[2]?'PUT':'GET'))return fail(405,'method_not_allowed');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
   try{
+   if(sizing){
+    const data=await readMandate(req);
+    if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['risk','employees','context','sesmt','mei'].includes(k)))return fail(400,'invalid_dimension');
+    let result;try{result=dimensionCipa(data);}catch{return fail(400,'invalid_dimension');}
+    const allowed=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_staff_overview_v1($1::uuid) AS result',[m[1]])).rows[0]?.result);
+    if(allowed?.ok!==true)return fail(403,'forbidden');
+    return json(200,result);
+   }
    if(mandate){
     const data=mandate[2]?await readMandate(req):null;
     if(mandate[2]&&(!data||typeof data!=='object'||Array.isArray(data)||!Number.isSafeInteger(data.baseVersion)||data.baseVersion<0||

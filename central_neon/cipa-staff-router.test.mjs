@@ -31,3 +31,16 @@ test('mandate list/save use scoped SQL, optimistic revision and conflict',async(
  assert.equal((await h(req(base+'/'+id,'PUT',{...data,baseVersion:-1}))).status,400);
  conflict=true;assert.equal((await h(req(base+'/'+id,'PUT',data))).status,409);
 });
+
+test('dimensioning requires technical authorization and is read-only',async()=>{
+ let denied=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_staff_overview_v1/);assert.equal(args[0],c);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{ok:true}}]};
+ })});
+ const req=(risk=3)=>new Request('https://qa.example/api/v1/companies/'+c+'/cipa/dimensioning',{method:'POST',headers:{authorization:'Bearer qa.qa.qa','content-type':'application/json'},body:JSON.stringify({risk,employees:50,sesmt:'no'})});
+ const r=await h(req());assert.equal(r.status,200);assert.deepEqual((await r.json()).perRepresentation,{effective:1,alternate:1,total:2});
+ assert.equal((await h(req(5))).status,400);
+ denied=true;assert.equal((await h(req())).status,403);
+});
