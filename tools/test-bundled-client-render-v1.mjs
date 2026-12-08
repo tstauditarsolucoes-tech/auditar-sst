@@ -223,4 +223,12 @@ ctx.call=(method,args,done)=>{assert.equal(method,'clientPortalConversationInbox
 inbox.nc34Refresh();
 assert.match(inbox.children[1].textContent,/2 mensagem/);
 assert.equal(inbox.children[3].children[0].children[1].textContent,'2 nova(s)');
+assert.ok(css.includes('V35 — current alerts'));
+const alerts=ctx.nc35AlertCenter(cv);alerts.isConnected=true;
+ctx.call=(method,args,done)=>{assert.equal(method,'clientPortalCompanyAlerts');assert.deepEqual(Array.from(args),['session','company']);done({ok:true,counts:{overdue:3,critical:1},items:[{kind:'overdue',title:'Ajuste de proteção',quantity:1,companyId:'company'}]});};
+alerts.nc35Refresh();
+assert.ok(alerts.children[2].children.some(n=>n.children[0].textContent==='Prazos vencidos'&&n.children[1].textContent==='3'));
+assert.equal(alerts.children[3].children[0].children[0].children[1].textContent,'Ajuste de proteção');
+const overdue=alerts.children[2].children.find(n=>n.children[0].textContent==='Prazos vencidos');overdue.onclick();
+assert.equal(alerts.children[3].children.length,1);
 console.log('BUNDLED_CLIENT_RENDER_OK');
