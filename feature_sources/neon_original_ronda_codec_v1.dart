@@ -26,16 +26,31 @@ class NeonOriginalRondaCodec {
    if(RegExp(r'^(?:file:|content:|data:|[a-z]:[\\/]|/storage/|/data/user/|/Users/|/home/)',caseSensitive:false).hasMatch(v.trim()))_fail('private_file_requires_upload');
   }else if(v!=null&&v is! num&&v is! bool){_fail('invalid_ronda_payload');}
  }
+ static void _manifest(Map<String,dynamic> p){
+  if(!p.containsKey('photoAssets'))return;
+  final rows=p['photoAssets'];
+  if(rows is! List||rows.length>2)_fail('invalid_ronda_payload');
+  final slots=<int>{},ids=<String>{};
+  for(final r in rows){
+   if(r is! Map||r.length!=5||r['slot'] is! int||!const [1,2].contains(r['slot'])||
+      !slots.add(r['slot'] as int)||r['assetId'] is! String||
+      !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(r['assetId'] as String)||
+      !ids.add(r['assetId'] as String)||r['sha256'] is! String||
+      !RegExp(r'^[0-9a-f]{64}$').hasMatch(r['sha256'] as String)||
+      !const ['image/jpeg','image/png'].contains(r['mime'])||r['size'] is! int||
+      (r['size'] as int)<4||(r['size'] as int)>3145728)_fail('invalid_ronda_payload');
+  }
+ }
  static String outbound(Object? raw){
   final p=_parse(raw);
   for(final key in _paths){p.remove(key);}
-  _validate(p);
+  _validate(p);_manifest(p);
   return jsonEncode(p);
  }
  // Preserve local evidence references when an authorized remote edit updates
  // technical text. Do not accept a remote device's filesystem paths.
  static String mergeRemote(Object? raw,Object? existing){
-  final p=_parse(raw);_validate(p);
+  final p=_parse(raw);_validate(p);_manifest(p);
   if(existing!=null){
    final local=_parse(existing);
    if(local['roundId']!=p['roundId'])_fail('scope_mismatch');
