@@ -26,3 +26,14 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 3. Testar montagem integral Android e Windows, assinatura original do APK, versionCode, instalação sem desinstalar, rollback, PDF, mídia e fotos privadas. Nunca habilitar dois sincronizadores ao mesmo tempo.
 4. Painel Cliente/Gerencial/ADM e grupos; tratativas, EPI interno, CIPA, agenda, biblioteca, obras, supervisão, notificações de treinamento e relatórios. Conectar o Minha CIPA ao mesmo backend mantendo a interface. Configurar envio e armazenamento privado, sem avisos de exames.
 5. Publicar API integral na Vercel protegida, validar login real, integrações e isolamento entre empresas. Não remover Apps Script até aceite ponta a ponta das quatro plataformas.
+
+
+## Etapa de fila local — 07/12/2026
+
+- CI anterior do contrato: run 47953899335, três jobs aprovados (Node, Dart Linux e Dart Windows).
+- `feature_sources/neon_sync_outbox_v1.dart`: três tabelas auxiliares novas, isoladas por subject autenticado/empresa/epoch. Fila vazia no primeiro uso; sem varredura ou importação de tabelas legadas. Um lote por escopo, persistido antes do envio, com operação e corpo imutáveis. Reabertura recupera o mesmo lote.
+- A confirmação é transacional: somente alterações aceitas na versão enviada saem da fila. Edições posteriores são preservadas; conflito fica bloqueado para resolução explícita. Falha de conexão ou resposta inválida não elimina o lote.
+- O transporte confere o subject do JWT a cada requisição para impedir troca acidental de conta. A assinatura e as permissões ainda são verificadas exclusivamente pela API.
+- `feature_sources/neon_sync_outbox_test_v1.dart` e workflow isolado SQLite FFI para Linux/Windows: testes de reabertura, isolamento, rollback, edição concorrente, conflito e falha de rede. Resultado da nova execução ainda precisa ser conferido.
+- Não guarda credenciais, mas os dados da fila são conteúdo SST: a integração deverá garantir banco local privado e proteção no dispositivo. A classe ainda não está ligada ao banco operacional, nem implementa pull/cursor transacional, resolução de conflitos ou UI. Não usar fila de testes com dados reais.
+- Sem compilação de APK/EXE, sem alteração da main, sem mudança nos módulos EPI externos e sem publicação da API.
