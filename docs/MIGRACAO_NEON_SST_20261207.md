@@ -146,3 +146,8 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 
 - Run 47965161000 SUCCESS. Migração 020 apenas no Neon sst-api-homologacao: panel_session_v1 exige identidade e acesso legado ativos; teste SQL real com cliente, revogação, admin global e identidade inativa, fixtures revertidas. Reutiliza funções existentes portal_overview, admin_overview, business_catalog e technician_supervision, sem alterar RLS. Painel por empresa mantém permissão indicadores e escopo SQL; administração global exige all_companies. Catálogo parcial preservado; supervisão não representa presença online.
 - GET /api/v1/panels/companies/:uuid/overview, /api/v1/panels/admin/overview, /api/v1/panels/admin/business, /api/v1/panels/admin/supervision. JWT, sessão, filtros, sem cache, sem dados fictícios em respostas. Runtime composto, testes simulados configurados. Ainda não publicado nem conectado às interfaces originais; credencial segue pendente. Não alterados Gestão EPI, CIPA, produção, painel legado.
+
+
+## Tratativas e validação de correções
+
+- Run 47971328819 SUCCESS (painéis). Roteador treatment-router.mjs usa funções existentes treatment_topics, treatment_list, treatment_post, submit_correction e review_correction. Sessão ativa, autorização por empresa no SQL, cliente não revisa correções, idempotência por requestId/operationId, hash por escopo e conteúdo, limites de entrada. Integração no runtime; CI configurada. Sem alteração do banco, sem envio de e-mail, sem publicação, sem interface ou teste real de rede. Mensagem informar_correcao não muda automaticamente status: submissão formal separada e validação pelo técnico. Não migrar histórico nem substituir painel original.

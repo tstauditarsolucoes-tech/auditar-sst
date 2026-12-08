@@ -1,5 +1,6 @@
 // Composition root for the new SST native API. No deployment side effects.
 // A protected preview must supply a least-privilege pool, jose and platform IP.
+import {createTreatmentRouter} from './treatment-router.mjs';
 import {createPanelRouter} from './panel-router.mjs';
 import {createNativeRouter} from './native-router.mjs';
 import {createSstDatabase,createLoginLimiter} from './native-infrastructure.mjs';
@@ -13,5 +14,6 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
  const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
  const native=createNativeRouter({...auth,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH});
  const panels=createPanelRouter({verify:auth.verify,transaction});
- return async request=>await panels(request)??await native(request);
+ const treatments=createTreatmentRouter({verify:auth.verify,transaction});
+ return async request=>await treatments(request)??await panels(request)??await native(request);
 }
