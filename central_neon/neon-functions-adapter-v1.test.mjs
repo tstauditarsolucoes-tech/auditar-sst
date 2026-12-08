@@ -158,3 +158,19 @@ test('original technical library hosted read is authenticated, independently gat
  const r=await h(req(path));assert.equal(r.status,200);assert.deepEqual((await r.json()).data.items,[]);
  assert.deepEqual(calls,['SET TRANSACTION READ ONLY','SELECT auditar_sst.panel_session_v1() AS result','SELECT auditar_sst.knowledge_sync($1::jsonb) AS result']);assert.equal(closed,1);
 });
+
+test('hosted sync remains off without independent QA company configuration',async()=>{
+ const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const path='/api/v1/companies/'+c+'/sync/pull?epoch=sst-qa-test-20261208&sinceVersion=0';
+ let touched=0,closed=0;
+ const opts={makeAuth,Pool:class{constructor(){touched++;}async end(){closed++;}},preflight:async()=>({ok:true}),makeRuntime:()=>async()=>Response.json({ok:true})};
+ assert.equal((await createNeonFunctionsHandler({...opts,env})(req(path))).status,503);
+ const h=createNeonFunctionsHandler({...opts,env:{...env,SST_SYNC_HOST_QA:'true',SST_SYNC_QA_COMPANY:c}});
+ assert.equal((await h(req(path.replace(c,other)))).status,503);
+ assert.equal((await h(req(path+'&epoch=duplicate'))).status,400);
+ assert.equal((await h(req(path+'&other=1'))).status,400);
+ assert.equal((await h(req(path,'invalid'))).status,401);
+ assert.equal(touched,0);
+ assert.equal((await h(req(path))).status,200);
+ assert.equal(touched,1);assert.equal(closed,1);
+});
