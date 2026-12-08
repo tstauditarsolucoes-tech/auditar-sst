@@ -324,3 +324,28 @@
  @media(max-width:900px){.portal-nav nav .nc24-nav-label{display:none!important}}
  @media(max-width:600px){#dashboard .nc24-chart,#dashboard .nc24-alerts{padding:13px}.v55-gallery-overlay .v55-gallery{padding:12px}.v55-gallery-overlay .v55-gallery-list{grid-template-columns:1fr}}
 }
+
+/* V25 — action plan, evidence pairs and service statement. */
+@media screen {
+ #dashboard .nc25-plan,#dashboard .nc25-services{border:1px solid #dce4ec;border-radius:14px;background:#fff;padding:18px;margin:12px 0}
+ #dashboard .nc25-plan h3,#dashboard .nc25-services h3{font-size:19px;color:#102f4f;margin:0}
+ #dashboard .nc25-plan-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:12px;margin:12px 0}
+ #dashboard .nc25-plan-card{min-width:0;display:flex;flex-direction:column;gap:12px;border:1px solid #dce4ec;padding:16px;border-radius:12px;background:#fbfcfd}
+ #dashboard .nc25-plan-card h4{font-size:17px;color:#102f4f;margin:0;overflow-wrap:anywhere}
+ #dashboard .nc25-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #dashboard .nc25-meta{display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:8px;background:#edf2f7;min-width:0;overflow-wrap:anywhere}
+ #dashboard .nc25-meta small{font-size:11px;color:#52677a}
+ #dashboard .nc25-meta b{font-size:13px;color:#20364b}
+ #dashboard .nc25-recommendation{border-left:3px solid #21816b;padding:10px 12px;margin:0;background:#edf6f3;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+ #dashboard .nc25-comparison{padding:12px;border:1px solid #dce4ec;border-radius:10px;margin:10px 0;background:#fff}
+ #dashboard .nc25-photo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #dashboard .nc25-photo-cell{display:flex;flex-direction:column;gap:8px;padding:10px;min-width:0;border:1px solid #dce4ec;border-radius:8px;background:#f6f8fa;overflow-wrap:anywhere}
+ #dashboard .nc25-photo-cell img{width:100%;height:auto;max-height:360px;object-fit:contain;background:#e5ecf1;border-radius:7px}
+ #dashboard .nc25-service-total{display:flex;align-items:center;gap:14px;background:#102f4f;color:white;padding:16px;border-radius:10px;margin:12px 0}
+ #dashboard .nc25-service-total strong{font-size:36px;color:#a5edcf;font-variant-numeric:tabular-nums}
+ #dashboard .nc25-service-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px}
+ #dashboard .nc25-service-card{padding:14px;border:1px solid #dce4ec;border-radius:10px;background:#f3f8f6;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+ #dashboard .nc25-service-card strong{font-size:27px;color:#137353}
+ #dashboard .nc25-service-card span{font-size:13px;color:#20364b}
+ @media(max-width:600px){#dashboard .nc25-plan,#dashboard .nc25-services{padding:12px}#dashboard .nc25-plan-card{padding:12px}#dashboard .nc25-photo-grid{grid-template-columns:1fr}}
+}
