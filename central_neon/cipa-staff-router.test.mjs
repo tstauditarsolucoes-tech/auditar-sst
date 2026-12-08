@@ -142,3 +142,20 @@ test('inspection scheduling and assigned member report use scoped DB',async()=>{
  assert.equal((await h(req(path+'/'+id+'/submit','PUT',{baseVersion:1,location:'QA',detail:'QA observation',status:'Validado'}))).status,400);
  denied=true;assert.equal((await h(req(path+'/'+id+'/submit','PUT',{baseVersion:1,location:'QA',detail:'QA observation'}))).status,403);
 });
+
+test('recommendation read, acknowledgement, correction and review use scoped SQL',async()=>{
+ const id='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',path='/api/v1/companies/'+c+'/cipa/observations/'+id+'/recommendation';
+ let conflict=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_recommendation_v1/);assert.equal(args[0],c);assert.equal(args[1],id);
+  if(conflict)throw Object.assign(Error(),{code:'23514'});
+  return {rows:[{result:{ok:true,mode:args[2]}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path+'/ack','POST',{reviewId:id}))).status,200);
+ assert.equal((await h(req(path+'/submit','POST',{reviewId:id,beforeNote:'QA before',afterNote:'QA after'}))).status,200);
+ assert.equal((await h(req(path+'/submit','POST',{reviewId:id,beforeNote:'QA before',afterNote:'QA after',status:'Validado'}))).status,400);
+ assert.equal((await h(req(path+'/review','POST',{status:'Validado',feedback:'QA feedback',expectedReviewId:id,expectedEvidenceId:id}))).status,200);
+ conflict=true;assert.equal((await h(req(path+'/review','POST',{status:'Validado',feedback:'QA feedback',expectedReviewId:id,expectedEvidenceId:id}))).status,409);
+});
