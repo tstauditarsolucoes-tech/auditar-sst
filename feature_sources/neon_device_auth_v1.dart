@@ -108,7 +108,7 @@ class NeonDeviceAuth {
   // Scoped report operations reuse the existing memory-only technical session.
   Future<Map<String,dynamic>> externalReport(String companyId,String mode,{String? reportId,Map<String,dynamic>? data})async{
     final t=_token,p=_profile,g=_generation;
-    if(t==null||p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role)||!p.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role)))_denied('forbidden');
     if(!const ['list','read','upload','publish'].contains(mode)||
       (mode=='list'?reportId!=null:reportId==null||!_companyUuid.hasMatch(reportId))||
       (const ['upload','publish'].contains(mode)?data==null:data!=null))_denied('invalid_request');

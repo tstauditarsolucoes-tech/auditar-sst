@@ -32,7 +32,7 @@ class _NeonExternalReportsState extends State<NeonExternalReports>{
  String message='';
  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)run(load);});}
  @override void dispose(){title.dispose();site.dispose();for(final f in findings){f.dispose();}pendingFile=null;super.dispose();}
- bool get authorized=>widget.auth.profile?.companies.any((x)=>x.id==widget.company.id)??false;
+ bool get authorized=>const ['admin','tecnico'].contains(widget.auth.profile?.role)&&(widget.auth.profile?.companies.any((x)=>x.id==widget.company.id&&const ['technician','auditar_admin'].contains(x.role))??false);
  Future<void> run(Future<void> Function() action)async{
   if(busy||!authorized)return;
   setState((){busy=true;message='';});
@@ -100,7 +100,7 @@ class _NeonExternalReportsState extends State<NeonExternalReports>{
  ])));
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Relatórios externos')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
   Text(widget.company.name,style:Theme.of(context).textTheme.titleLarge),
-  const Text('Homologação técnica. PDF até 2 MB. Revisão manual dos achados; não há extração automática. Original privado.'),
+  const Text('Exclusivo à administração da Auditar e técnicos autorizados. PDF até 2 MB. Revisão manual; original privado.'),
   if(busy)const LinearProgressIndicator(),if(message.isNotEmpty)Text(message),
   OutlinedButton.icon(onPressed:busy||pendingFile!=null?null:()=>run(choose),icon:const Icon(Icons.file_open),label:const Text('Selecionar PDF externo')),
   if(pendingFile!=null)...[

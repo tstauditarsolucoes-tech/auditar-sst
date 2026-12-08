@@ -33,3 +33,11 @@ test('priority and status filters preserve Portuguese report labels and bounded 
  assert.equal((await f.h(f.req(filters+'?classification=Alta&classification=M%C3%A9dia'))).status,400);
  f.deny();assert.equal((await f.h(f.req(filters))).status,403);
 });
+
+test('all external report routes deny unauthorized callers, including writes',async()=>{
+ const f=fixture();f.deny();
+ for(const [path,method,data] of [[base,'GET'],[base+'/'+id,'GET'],[base+'/'+id+'/file','GET'],[base+'/'+id,'PUT',{filename:'QA.pdf',base64:pdf.toString('base64')}],[base+'/'+id+'/publish','POST',{confirmed:true}]]){
+  const r=await f.h(f.req(path,method,data));assert.equal(r.status,403);
+  assert.deepEqual(await r.json(),{ok:false,error:'forbidden'});
+ }
+});
