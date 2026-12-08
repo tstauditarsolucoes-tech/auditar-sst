@@ -1,0 +1,47 @@
+import {createManagementSnapshotCheckRouter} from './management-snapshot-check-router.mjs';
+import {createCorrectionEvidenceRouter} from './correction-evidence-router.mjs';
+import {createFindingActionRouter} from './finding-action-router.mjs';
+import {createCompanyFollowupRouter} from './company-followup-router.mjs';
+import {createExternalPhotosRouter} from './external-photos-router.mjs';
+import {createExternalReportsRouter} from './external-reports-router.mjs';
+import {createClientLoginRouter} from './client-login-router.mjs';
+// Composition root for the new SST native API. No deployment side effects.
+// A protected preview must supply a least-privilege pool, jose and platform IP.
+import {createCipaMemberRouter} from './cipa-member-router.mjs';
+import {createCipaStaffRouter} from './cipa-staff-router.mjs';
+import {createOperationalDraftRouter} from './operational-draft-router.mjs';
+import {createPortalMediaRouter} from './portal-media-router.mjs';
+import {createNotificationsRouter} from './notifications-router.mjs';
+import {createKnowledgeReportsRouter} from './knowledge-reports-router.mjs';
+import {createOperationsRouter} from './operations-router.mjs';
+import {createTreatmentRouter} from './treatment-router.mjs';
+import {createPanelRouter} from './panel-router.mjs';
+import {createNativeRouter} from './native-router.mjs';
+import {createSstDatabase,createLoginLimiter} from './native-infrastructure.mjs';
+import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
+export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,extractPdf=null}){
+ if(env.SST_NATIVE_ENABLED!=='true'||env.SST_ENVIRONMENT!=='homologacao')throw new Error('native homologation disabled');
+ const {transaction}=createSstDatabase(pool);
+ const auth=createNeonAuthAdapter({baseUrl:env.SST_AUTH_BASE_URL,jwksUrl:env.SST_AUTH_JWKS_URL,
+  issuer:env.SST_AUTH_ISSUER,audience:env.SST_AUTH_AUDIENCE,
+  algorithms:env.SST_AUTH_ALGORITHMS?.split(',').map(x=>x.trim()),origin:env.SST_AUTH_ORIGIN,jose,fetcher});
+ const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
+ const native=createNativeRouter({...auth,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH});
+ const correctionEvidence=createCorrectionEvidenceRouter({verify:auth.verify,transaction});
+ const findingAction=createFindingActionRouter({verify:auth.verify,transaction});
+ const companyFollowup=createCompanyFollowupRouter({verify:auth.verify,transaction});
+ const externalPhotos=createExternalPhotosRouter({verify:auth.verify,transaction});
+ const externalReports=createExternalReportsRouter({verify:auth.verify,transaction,extractPdf});
+ const clientLogin=createClientLoginRouter({...auth,transaction,limitLogin});
+ const managementCheck=createManagementSnapshotCheckRouter({verify:auth.verify,transaction,enabled:env.SST_MANAGEMENT_CHECK==='true',draftEnabled:env.SST_MANAGEMENT_DRAFT==='true'});
+ const panels=createPanelRouter({verify:auth.verify,transaction});
+ const treatments=createTreatmentRouter({verify:auth.verify,transaction});
+ const operations=createOperationsRouter({verify:auth.verify,transaction});
+ const knowledgeReports=createKnowledgeReportsRouter({verify:auth.verify,transaction});
+ const notifications=createNotificationsRouter({verify:auth.verify,transaction});
+ const portalMedia=createPortalMediaRouter({verify:auth.verify,transaction});
+ const operationalDrafts=createOperationalDraftRouter({verify:auth.verify,transaction});
+ const cipaStaff=createCipaStaffRouter({verify:auth.verify,transaction});
+ const cipaMember=createCipaMemberRouter({...auth,transaction,limitLogin});
+ return async request=>await managementCheck(request)??await correctionEvidence(request)??await findingAction(request)??await companyFollowup(request)??await externalPhotos(request)??await externalReports(request)??await clientLogin(request)??await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
+}
