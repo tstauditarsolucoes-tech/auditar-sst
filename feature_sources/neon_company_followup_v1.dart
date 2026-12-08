@@ -217,6 +217,10 @@ class _NeonCompanyFollowupState extends State<NeonCompanyFollowup>{
    Text(widget.company.name,style:Theme.of(context).textTheme.titleLarge),
    const Text('Vistorias publicadas e relatórios externos. Visão técnica de homologação.'),
    OutlinedButton.icon(onPressed:busy?null:reports,icon:const Icon(Icons.file_open),label:const Text('Relatórios externos')),
+   OutlinedButton.icon(onPressed:busy?null:()async{
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NeonCompanyAgenda(auth:widget.auth,company:widget.company)));
+    if(mounted&&!allowed)Navigator.of(context).pop();
+   },icon:const Icon(Icons.event_note),label:const Text('Agenda de visitas')),
    choice('Prioridade',priority,const {'':'Todas','Imediata':'Imediata','Alta':'Alta','Média':'Média','Baixa':'Baixa'},(v)=>setState(()=>priority=v??'')),
    choice('Situação',status,const {'':'Todas','open':'Pendente','awaiting_validation':'Aguardando validação','resolved':'Resolvida','overdue':'Vencida'},(v)=>setState(()=>status=v??'')),
    choice('Origem',source,const {'':'Todas','inspection':'Vistoria','external_report':'Relatório externo'},(v)=>setState(()=>source=v??'')),
@@ -239,6 +243,131 @@ class _NeonCompanyFollowupState extends State<NeonCompanyFollowup>{
      Text(total==0?'0':(offset+1).toString()+'–'+(offset+rows.length).toString()),
      TextButton(onPressed:busy||offset+20>=total||offset+20>100000?null:()=>load(offset:offset+20),child:const Text('Próxima')),
     ]),
+   ],
+  ])));
+ }
+}
+
+class NeonCompanyAgenda extends StatefulWidget{
+ const NeonCompanyAgenda({super.key,required this.auth,required this.company});
+ final NeonDeviceAuth auth;
+ final DeviceCompany company;
+ @override State<NeonCompanyAgenda> createState()=>_NeonCompanyAgendaState();
+}
+class _NeonCompanyAgendaState extends State<NeonCompanyAgenda>{
+ bool busy=false;
+ String error='',filter='';
+ Map<String,dynamic>? agenda;
+ bool get allowed=>widget.auth.profile?.companies.any((c)=>c.id==widget.company.id)==true;
+ bool get admin=>widget.auth.profile?.globalAdmin==true;
+ static const labels={'planned':'Planejada','in_progress':'Em andamento','blocked':'Impedida','done':'Concluída','cancelled':'Cancelada'};
+ String stamp(dynamic raw){
+  final d=DateTime.tryParse(raw?.toString()??'');
+  if(d==null)return 'Não definido';
+  final local=d.toUtc().subtract(const Duration(hours:3));
+  String two(int n)=>n.toString().padLeft(2,'0');
+  return '${two(local.day)}/${two(local.month)}/${local.year} às ${two(local.hour)}:${two(local.minute)}';
+ }
+ @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)load();});}
+ Future<void> load()async{
+  if(busy||!allowed)return;
+  setState((){busy=true;error='';agenda=null;});
+  try{
+   final d=await widget.auth.companyAgenda(widget.company.id);
+   if(mounted&&allowed)setState(()=>agenda=d);
+  }catch(_){if(mounted)setState(()=>error='Não foi possível consultar a agenda.');}
+  finally{if(mounted){if(!allowed){Navigator.of(context).pop();}else{setState(()=>busy=false);}}}
+ }
+ Future<void> createVisit()async{
+  if(busy||!allowed||!admin)return;
+  setState((){busy=true;error='';});
+  var changed=false;
+  final title=TextEditingController(),description=TextEditingController();
+  try{
+   final data=await widget.auth.technicianSupervision();
+   if(!mounted||!allowed||!admin)return;
+   final technicians=(data['technicians'] as List).whereType<Map>().where((t)=>t['active']==true).toList();
+   if(technicians.isEmpty){setState(()=>error='Nenhum técnico ativo disponível.');return;}
+   String? technician;
+   DateTime? scheduled;
+   final form=GlobalKey<FormState>();
+   final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+    title:const Text('Agendar visita técnica'),
+    content:SizedBox(width:480,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
+     Text(widget.company.name),
+     const Text('Selecione um técnico ativo vinculado a esta empresa. A Central valida o vínculo antes de gravar.'),
+     DropdownButtonFormField<String>(value:technician,isExpanded:true,decoration:const InputDecoration(labelText:'Técnico responsável'),items:[for(final t in technicians)DropdownMenuItem(value:t['id'] as String,child:Text(t['name'].toString(),overflow:TextOverflow.ellipsis))],onChanged:(v)=>update(()=>technician=v),validator:(v)=>v==null?'Selecione o técnico.':null),
+     TextFormField(controller:title,maxLength:140,decoration:const InputDecoration(labelText:'Atividade ou visita'),validator:(v)=>(v?.trim().length??0)<4?'Informe a atividade.':null),
+     TextFormField(controller:description,maxLength:1800,maxLines:3,decoration:const InputDecoration(labelText:'Orientações para o técnico')),
+     OutlinedButton.icon(onPressed:()async{
+      final now=DateTime.now().toUtc().subtract(const Duration(hours:3));
+      final d=await showDatePicker(context:ctx,initialDate:DateTime(now.year,now.month,now.day),firstDate:DateTime(now.year,now.month,now.day),lastDate:DateTime(now.year+2,12,31));
+      if(d==null||!ctx.mounted)return;
+      final t=await showTimePicker(context:ctx,initialTime:const TimeOfDay(hour:8,minute:0));
+      if(t!=null&&ctx.mounted)update(()=>scheduled=DateTime.utc(d.year,d.month,d.day,t.hour+3,t.minute));
+     },icon:const Icon(Icons.calendar_today),label:Text(scheduled==null?'Data e horário (Fortaleza)':stamp(scheduled!.toIso8601String()))),
+     if(scheduled!=null)const Text('Horário de Fortaleza (UTC−3).'),
+    ])))),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:(){if(form.currentState?.validate()==true&&scheduled!=null)Navigator.pop(ctx,true);},child:const Text('Confirmar agendamento'))])));
+   if(!mounted||!allowed||!admin||confirmed!=true||technician==null||scheduled==null)return;
+   await widget.auth.createVisit(widget.company.id,technicianId:technician!,title:title.text,description:description.text,scheduledAt:scheduled!,requestId:const Uuid().v4(),confirmed:true);
+   changed=true;
+  }catch(_){if(mounted)setState(()=>error='Agendamento não confirmado. Verifique o vínculo do técnico e consulte a agenda antes de tentar novamente.');}
+  finally{title.dispose();description.dispose();if(mounted){if(!allowed){Navigator.of(context).pop();}else{setState(()=>busy=false);if(changed)await load();}}}
+ }
+ Future<void> changeStatus(Map task)async{
+  if(busy||!allowed)return;
+  final options=<String>[
+   if(task['status']!='in_progress')'in_progress',
+   if(task['status']!='blocked')'blocked',
+   'done',if(admin)'cancelled',
+  ];
+  if(!const ['planned','in_progress','blocked'].contains(task['status']))return;
+  final reason=TextEditingController();
+  setState((){busy=true;error='';});
+  var changed=false;
+  try{
+   String? selected;
+   final form=GlobalKey<FormState>();
+   final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+    title:const Text('Atualizar atividade'),
+    content:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
+     Text(task['title'].toString()),
+     DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'Nova situação'),items:[for(final x in options)DropdownMenuItem(value:x,child:Text(labels[x]!))],onChanged:(v)=>update(()=>selected=v),validator:(v)=>v==null?'Selecione a situação.':null),
+     TextFormField(controller:reason,maxLength:500,maxLines:3,decoration:const InputDecoration(labelText:'Registro ou justificativa'),validator:(v)=>const ['blocked','done'].contains(selected)&&(v?.trim().length??0)<5?'Informe o motivo ou serviço realizado.':null),
+    ]))),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:(){if(form.currentState?.validate()==true)Navigator.pop(ctx,true);},child:const Text('Confirmar'))])));
+   if(!mounted||!allowed||ok!=true||selected==null)return;
+   await widget.auth.updateVisitStatus(widget.company.id,task['id'] as String,status:selected!,reason:reason.text,confirmed:true);
+   changed=true;
+  }catch(_){if(mounted)setState(()=>error='Alteração não confirmada. Consulte a agenda antes de tentar novamente.');}
+  finally{reason.dispose();if(mounted){if(!allowed){Navigator.of(context).pop();}else{setState(()=>busy=false);if(changed)await load();}}}
+ }
+ @override Widget build(BuildContext context){
+  final data=agenda;
+  final tasks=(data?['tasks'] as List?)?.whereType<Map>().toList()??<Map>[];
+  final visible=tasks.where((t)=>filter.isEmpty||t['status']==filter);
+  return Scaffold(appBar:AppBar(title:const Text('Agenda de visitas e atividades')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
+   Text(widget.company.name,style:Theme.of(context).textTheme.titleLarge),
+   const Text('Agenda da Central — horários de Fortaleza.'),
+   if(admin)FilledButton.icon(onPressed:busy?null:createVisit,icon:const Icon(Icons.add),label:const Text('Agendar visita')),
+   OutlinedButton.icon(onPressed:busy?null:load,icon:const Icon(Icons.refresh),label:const Text('Atualizar agenda')),
+   DropdownButtonFormField<String>(value:filter,decoration:const InputDecoration(labelText:'Situação'),items:[const DropdownMenuItem(value:'',child:Text('Todas')),for(final e in labels.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy?null:(v)=>setState(()=>filter=v??'')),
+   if(busy)const LinearProgressIndicator(),
+   if(error.isNotEmpty)Text(error),
+   if(data!=null&&allowed)...[
+    if(data['truncated']==true)const Text('Exibindo os primeiros 300 registros. Totais parciais.'),
+    Wrap(spacing:8,children:[for(final e in labels.entries)Chip(label:Text(e.value+': '+tasks.where((t)=>t['status']==e.key).length.toString()))]),
+    if(visible.isEmpty)const Text('Nenhuma atividade na situação selecionada.'),
+    for(final t in visible)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Text(t['title'].toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
+     Text(labels[t['status']]??'Não informado'),
+     Text('Agendada: '+stamp(t['scheduledAt'])),
+     if(t['dueAt']!='')Text('Prazo: '+stamp(t['dueAt'])),
+     if((t['description']?.toString()??'').isNotEmpty)Text(t['description'].toString()),
+     if((t['lastReason']?.toString()??'').isNotEmpty)Text('Última justificativa: '+t['lastReason'].toString()),
+     if(const ['planned','in_progress','blocked'].contains(t['status']))TextButton(onPressed:busy?null:()=>changeStatus(t),child:const Text('Atualizar situação')),
+    ]))),
    ],
   ])));
  }
