@@ -167,3 +167,8 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 ## Exportação gerencial em PDF
 
 - Run 47972136434 SUCCESS. GET /api/v1/companies/:uuid/reports/weekly/pdf e monthly/pdf: geração em memória, somente admin global com JWT ativo, dados do periodic_report_preview, empresa e tipo conferidos, download privado sem cache, sem gravar ou enviar o PDF automaticamente. Página A4 em português, distingue resultados do período encerrado de pendências na emissão, valida números e datas; fontes padrão WinAnsi (caracteres não suportados substituídos; nome de empresa muito longo abreviado). Testes de estrutura PDF e autorização configurados; renderização visual, publicação e integração com painel ainda pendentes. Não modifica o relatório de vistoria original nem ativa notificações.
+
+
+## Preferências de notificações e periodicidade
+
+- Run 47972429941 SUCCESS (PDF). notifications-router.mjs: GET/POST /api/v1/companies/:uuid/notifications/preferences e POST /api/v1/companies/:uuid/reports/settings. Reutiliza treatment_email_preferences e periodic_settings; usuário altera exclusivamente suas preferências, empresa autorizada no SQL, validação de e-mail no banco, opções por perfil, administração global para configuração de periodicidade. Sem editar destinatários arbitrários, sem alertas médicos, sem envio real ou cron. deliveryConfigured=false; dia mensal 29-31 ainda requer regra de execução para meses curtos. Preferências podem alimentar a fila existente após ativação real, não prometem entrega. Testes simulados adicionados; credenciais e publicação pendentes, nenhuma mudança SQL ou produção.
