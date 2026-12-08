@@ -34,7 +34,7 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
  const externalPhotos=createExternalPhotosRouter({verify:auth.verify,transaction});
  const externalReports=createExternalReportsRouter({verify:auth.verify,transaction,extractPdf:env.SST_PDF_TEXT_EXTRACTION==='true'?createPdfSuggestions():null});
  const clientLogin=createClientLoginRouter({...auth,transaction,limitLogin});
- const managementCheck=createManagementSnapshotCheckRouter({verify:auth.verify,transaction,enabled:env.SST_MANAGEMENT_CHECK==='true'});
+ const managementCheck=createManagementSnapshotCheckRouter({verify:auth.verify,transaction,enabled:env.SST_MANAGEMENT_CHECK==='true',draftEnabled:env.SST_MANAGEMENT_DRAFT==='true'});
  const panels=createPanelRouter({verify:auth.verify,transaction});
  const treatments=createTreatmentRouter({verify:auth.verify,transaction});
  const operations=createOperationsRouter({verify:auth.verify,transaction});
