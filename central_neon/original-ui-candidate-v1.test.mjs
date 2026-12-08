@@ -72,3 +72,18 @@ test('navigation routes admin and client views independently',async()=>{
  sandbox.current={user:{role:'cliente'}};
  sandbox.vSectionJump('actions');assert.deepEqual(calls.splice(0),[['view','actions']]);
 });
+
+test('individual company navigation hides group management while the administrative view retains it',async()=>{
+ const raw=await readFile(resolve(directory,'src/public/cliente-original.js'),'utf8');
+ const code=patchOriginalNavigation(raw).replace(/\r\n/g,'\n');
+ const start=code.indexOf('function vSetNavigation(group,showCipa){');
+ const end=code.indexOf('function vMark(',start);
+ assert.ok(start>=0&&end>start);
+ const hidden={};
+ const sandbox={current:{user:{role:'admin'}},groupState:null,portalMode:'individual',v53AdminView:'company',$:id=>({classList:{toggle:(key,value)=>{if(key==='hidden')hidden[id]=value;},remove:()=>{}}})};
+ new Script(code.slice(start,end)).runInNewContext(sandbox);
+ sandbox.vSetNavigation(false,false);
+ assert.equal(hidden.navGroups,true);assert.equal(hidden.navUnits,true);
+ sandbox.v53AdminView='groups';sandbox.vSetNavigation(true,false);
+ assert.equal(hidden.navGroups,false);assert.equal(hidden.navUnits,false);
+});
