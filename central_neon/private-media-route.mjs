@@ -24,8 +24,8 @@ async function readBounded(request){
   return Buffer.concat(chunks,size);
  }finally{reader.releaseLock();}
 }
-export function createPrivateMediaRoute({verify,service,syncEpoch}){
- if(typeof verify!=='function'||typeof service?.upload!=='function'||typeof service?.download!=='function'||!epoch.test(syncEpoch??''))throw new TypeError('media route configuration required');
+export function createPrivateMediaRoute({verify,service,serviceFor,syncEpoch}){
+ if(typeof verify!=='function'||(typeof serviceFor!=='function'&&(typeof service?.upload!=='function'||typeof service?.download!=='function'))||!epoch.test(syncEpoch??''))throw new TypeError('media route configuration required');
  return async function handle(request){
   const url=new URL(request.url),m=route.exec(url.pathname);
   if(!m||!uuid.test(m[1])||!uuid.test(m[4]))return fail(404,'not_found');
@@ -38,6 +38,8 @@ export function createPrivateMediaRoute({verify,service,syncEpoch}){
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
   const scope={companyId:m[1],kind:m[2],recordId:m[3],assetId:m[4]};
   try{
+   const active=serviceFor?await serviceFor({subject,scope}):service;
+   if(typeof active?.upload!=='function'||typeof active?.download!=='function')return fail(503,'media_unavailable');
    let result;
    if(request.method==='PUT'){
     const checksum=request.headers.get('x-content-sha256'),mime=request.headers.get('content-type');
@@ -45,8 +47,8 @@ export function createPrivateMediaRoute({verify,service,syncEpoch}){
     if(request.headers.has('content-encoding')&&request.headers.get('content-encoding')!=='identity')return fail(415,'unsupported_encoding');
     const bytes=await readBounded(request);
     if(!bytes)return fail(413,'invalid_size');
-    result=await service.upload({subject,scope,mime,checksum,bytes});
-   }else result=await service.download({subject,scope});
+    result=await active.upload({subject,scope,mime,checksum,bytes});
+   }else result=await active.download({subject,scope});
    const headers={...result.headers,...common};
    if(result.bytes&&result.status===200)return new Response(result.bytes,{status:200,headers});
    return Response.json(result.data,{status:result.status,headers});

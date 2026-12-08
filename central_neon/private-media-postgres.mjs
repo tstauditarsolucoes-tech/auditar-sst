@@ -1,6 +1,7 @@
 // Creates a request-scoped service using the API's verified-subject transaction.
 // No shared DB credentials or direct table access. Homologation only.
 import {privateMediaService} from './private-media.mjs';
+import {createPrivateMediaRoute} from './private-media-route.mjs';
 export function postgresPrivateMedia({subject,transaction,scope}){
  if(typeof subject!=='string'||!subject||typeof transaction!=='function'||!scope)throw new TypeError('invalid configuration');
  const s=Object.freeze({...scope});
@@ -22,4 +23,8 @@ export function postgresPrivateMedia({subject,transaction,scope}){
    }
   }
  });
+}
+
+export function createPostgresMediaRoute({verify,transaction,syncEpoch}){
+ return createPrivateMediaRoute({verify,syncEpoch,serviceFor:({subject,scope})=>postgresPrivateMedia({subject,scope,transaction})});
 }

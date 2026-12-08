@@ -101,3 +101,5 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 
 - Runs 47959092652 e 47959042161 SUCCESS (fila Windows/Linux e contrato HTTP). Projeto Neon `tst`, branch `sst-api-homologacao`, confirmado por schema `auditar_sst`, device_records e funções de sessão. Não alterar production nem projeto ponto auditar.
 - Migração 017 aplicada somente na homologação: tabela de bytes privada com RLS, sem privilégios diretos ao papel API, funções com autorização individual e vistoria existente não excluída, SHA-256 e quota de 30 MiB por empresa. Piloto para fotos/assinaturas/PDFs de vistorias sincronizadas, não storage definitivo. A API completa ainda deve montar serviço por requisição e conectar transação JWT; nenhum dado antigo importado.
+
+- Teste SQL real em subtransação revertida: inclusão, retry, leitura, hash inválido, empresa alheia, registro ausente e revogação; tabela final com zero registros. Papel API sem SELECT direto e com EXECUTE na função. Rota `createPostgresMediaRoute` preparada com serviço por requisição; testes Node adicionais configurados, ainda não publicados.
