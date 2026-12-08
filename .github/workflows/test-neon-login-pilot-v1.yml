@@ -4,6 +4,7 @@ on:
     branches: ['feature/neon-central-integracao-20261207']
     paths:
       - 'feature_sources/neon_login_pilot*_v1.dart'
+      - 'feature_sources/neon_offline_policy*_v1.dart'
       - 'feature_sources/neon_device_auth_v1.dart'
       - 'feature_sources/neon_sync_transport_v1.dart'
       - '.github/workflows/test-neon-login-pilot-v1.yml'
@@ -30,7 +31,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p .qa_login/test
-          cp feature_sources/neon_{device_auth,sync_transport,login_pilot,login_pilot_test}_v1.dart .qa_login/test/
+          cp feature_sources/neon_{device_auth,sync_transport,login_pilot,login_pilot_test,offline_policy,offline_policy_test}_v1.dart .qa_login/test/
           cat > .qa_login/pubspec.yaml <<'EOF'
           name: sst_neon_login_qa
           publish_to: none
@@ -47,5 +48,5 @@ jobs:
         working-directory: .qa_login
       - run: flutter analyze
         working-directory: .qa_login
-      - run: flutter test test/neon_login_pilot_test_v1.dart
+      - run: flutter test test/neon_login_pilot_test_v1.dart test/neon_offline_policy_test_v1.dart
         working-directory: .qa_login
