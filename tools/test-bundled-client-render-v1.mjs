@@ -69,4 +69,21 @@ const list=center.children.find(n=>n.className==='nc20-list');assert.equal(list.
 assert.equal(list.children[0].children[1].textContent,'Proteção de máquina');
 const denied=new Element('main');ctx.renderNcCenter({permissions:{naoConformidades:false}},denied);assert.equal(denied.children.length,0);
 const empty=new Element('main');ctx.renderNcCenter({permissions:{naoConformidades:true},dataLevel:'summary'},empty);assert.equal(empty.children.length,2);
+assert.ok(css.includes('V25 — action plan'));
+const plan=ctx.nc25Plan({...data,permissions:{naoConformidades:true,enviarEvidencia:true},id:'company'});
+const planList=plan.children.find(n=>n.className==='nc25-plan-list');
+assert.equal(planList.children.length,1);
+assert.equal(planList.children[0].children[1].textContent,'Proteção de máquina');
+assert.ok(planList.children[0].children.some(n=>n.textContent==='Consultar Antes × Depois')===false); // fixture has no finding ID
+const services=ctx.nc25Services(data,[{type:'DDS'},{type:'Vistoria'},{type:'DDS'}]);
+assert.equal(services.children.find(n=>n.className==='nc25-service-total').children[0].textContent,'3');
+assert.equal(services.children.find(n=>n.className==='nc25-service-grid').children[0].children[0].textContent,'2');
+const host=new Element('div');host.isConnected=true;ctx.token='session';
+ctx.call=(method,args,done)=>{assert.equal(method,'clientPortalFindingCorrections');assert.deepEqual(Array.from(args),['session','company','finding']);done({ok:true,items:[{id:'correction',status:'pending',created_at:'2026-01-01',photos:[{kind:'after',size:50}]}]});};
+const compareBtn=new Element('button');ctx.nc25Compare({id:'company'},{id:'finding'},host,compareBtn);
+assert.equal(host.children.length,1);
+const photoGrid=host.children[0].children.find(n=>n.className==='nc25-photo-grid');
+assert.equal(photoGrid.children.length,2);
+assert.equal(photoGrid.children[0].children[1].textContent,'Fotografia não disponível neste registro.');
+assert.equal(photoGrid.children[1].children[1].textContent,'Visualizar fotografia');
 console.log('BUNDLED_CLIENT_RENDER_OK');
