@@ -27,7 +27,8 @@ export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,e
   issuer:env.SST_AUTH_ISSUER,audience:env.SST_AUTH_AUDIENCE,
   algorithms:env.SST_AUTH_ALGORITHMS?.split(',').map(x=>x.trim()),origin:env.SST_AUTH_ORIGIN,jose,fetcher});
  const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
- const native=createNativeRouter({...auth,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH});
+ const native=createNativeRouter({...auth,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH,
+  allowWebSync:env.NEON_BRANCH_ID==='br-noisy-mode-bess53yc'&&env.SST_ENVIRONMENT==='homologacao'&&env.SST_WEB_SYNC_QA==='true'});
  // Host must supply the original AI service and server-owned policies; otherwise closed.
  const originalAiRoute=createOriginalAiRouter({enabled:env.SST_ORIGINAL_AI_QA==='true',verify:auth.verify,transaction,
   origin:originalAi?.origin,allowRequest:originalAi?.allowRequest,approvePayload:originalAi?.approvePayload,runOriginal:originalAi?.runOriginal});
