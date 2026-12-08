@@ -229,6 +229,6 @@ ctx.call=(method,args,done)=>{assert.equal(method,'clientPortalCompanyAlerts');a
 v35Alerts.nc35Refresh();
 assert.ok(v35Alerts.children[2].children.some(n=>n.children[0].textContent==='Prazos vencidos'&&n.children[1].textContent==='3'));
 assert.equal(v35Alerts.children[3].children[0].children[0].children[1].textContent,'Ajuste de proteção');
-const v35Overdue=v35Alerts.children[2].children.find(n=>n.children[0].textContent==='Prazos vencidos');overdue.onclick();
+const v35Overdue=v35Alerts.children[2].children.find(n=>n.children[0].textContent==='Prazos vencidos');v35Overdue.onclick();
 assert.equal(v35Alerts.children[3].children.length,1);
 console.log('BUNDLED_CLIENT_RENDER_OK');
