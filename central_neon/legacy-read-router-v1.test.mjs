@@ -50,3 +50,12 @@ test('pending validation list and evidence queue retain permissions and exact SQ
  assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_evidence_queue_v1($1::uuid) AS result',[company]]);
  const c=fixture('cliente',false);assert.equal((await createLegacyReadRouter({...c,enabled:true})(req('clientPortalAdminPendingValidations'))).status,403);
 });
+
+test('evidence photo uses the original ID contract and does not expose database errors',async()=>{
+ const f=fixture(),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await h(req('clientPortalEvidencePhoto',[company]))).status,200);
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_evidence_photo_v1($1::uuid) AS result',[company]]);
+ assert.equal((await h(req('clientPortalEvidencePhoto',['bad']))).status,400);
+ const denied=createLegacyReadRouter({enabled:true,verify:async()=> 'qa',transaction:async()=>{throw Object.assign(Error('private detail'),{code:'P0002'});}});
+ const r=await denied(req('clientPortalEvidencePhoto',[company]));assert.equal(r.status,404);assert.ok(!(await r.text()).includes('private detail'));
+});
