@@ -37,3 +37,14 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 - `feature_sources/neon_sync_outbox_test_v1.dart` e workflow isolado SQLite FFI para Linux/Windows: testes de reabertura, isolamento, rollback, edição concorrente, conflito e falha de rede. Resultado da nova execução ainda precisa ser conferido.
 - Não guarda credenciais, mas os dados da fila são conteúdo SST: a integração deverá garantir banco local privado e proteção no dispositivo. A classe ainda não está ligada ao banco operacional, nem implementa pull/cursor transacional, resolução de conflitos ou UI. Não usar fila de testes com dados reais.
 - Sem compilação de APK/EXE, sem alteração da main, sem mudança nos módulos EPI externos e sem publicação da API.
+
+
+## Etapa de recebimento SQLite — 07/12/2026
+
+- Fila de saída: ambos os jobs Linux e Windows do run 47954467297 concluíram com SUCCESS, incluindo análise Dart e teste SQLite em arquivo.
+- `feature_sources/neon_sync_inbox_v1.dart`: espelho remoto e cursor por conta/empresa/epoch, persistidos em uma única transação. Valida empresa, tabela, versão, ordem, payload e limites. Tombstones são preservados sem excluir registros operacionais.
+- Páginas inválidas, cursor desatualizado, erro de banco ou lote de envio pendente impedem avanço. Mudança local pendente não é substituída pela versão remota; conflito mantém os dados locais e o snapshot remoto. Versão anterior a envio confirmado não regride o estado conhecido.
+- `feature_sources/neon_sync_inbox_test_v1.dart`: testes de página, exclusão remota, conflito, isolamento, reabertura e falha SQLite provocada para verificar rollback.
+- O workflow de SQLite foi ampliado para executar os testes de saída e entrada. Não confundir a implementação com aprovação da nova execução.
+- A área de espelho NÃO é a base operacional do Auditar SST. Faltam mapeamento das tabelas e dependências, resolução explícita de conflitos, integração com gravação de vistorias, autenticação real, fotos privadas, controle de sessão e teste em aparelhos. No candidato, IDs de empresa devem ser UUIDs da nova Central; tradução de IDs legados não é automática. Não importar registros anteriores.
+- Nenhum APK/EXE gerado, nenhuma alteração da main, Gestão EPI ou Apps Script em produção.
