@@ -1,0 +1,32 @@
+name: SST - diagnostico HTTP Neon homologacao
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-neon-live-disabled-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Conferir resposta publica e bloqueio de sessao
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, json
+          base = 'https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
+          def request(path):
+              try:
+                  with urllib.request.urlopen(base+path, timeout=25) as r:
+                      return r.status, json.load(r)
+              except urllib.error.HTTPError as e:
+                  return e.code, json.load(e)
+          status, d = request('/api/health')
+          assert status == 200 and d.get('service') == 'auditar-sst' and d.get('revision') == 'native-qa-v1'
+          assert d.get('configured') is False and d.get('apiEnabled') is False and d.get('storageEnabled') is False
+          print('NEON_HEALTH_OK')
+          status, d = request('/api/v1/device/session')
+          assert status == 503 and d.get('error') == 'homologation_disabled'
+          print('NEON_SESSION_DISABLED_OK')
+          PY
