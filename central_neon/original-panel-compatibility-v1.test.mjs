@@ -55,3 +55,13 @@ test('external report import and publication require staff, scoped company and f
  const followup=fixture('cliente');assert.equal((await runReportExtension({payload:{method:'clientPortalFollowupOverview',args:[company]},subject:'qa',transaction:followup.transaction})).status,200);assert.equal(followup.calls[0][0],'SET TRANSACTION READ ONLY');assert.match(followup.calls.at(-1)[0],/company_followup_v1/);
  const bad=fixture('admin');assert.equal((await runReportExtension({payload:{method:'clientPortalExternalReportUpload',args:[company,'invalid',{}]},subject:'qa',transaction:bad.transaction})).status,400);assert.equal(bad.calls.length,0);
 });
+
+test('access record requires client identity, valid company scope and no client-supplied timestamp',async()=>{
+ const company='00000000-0000-4000-8000-000000000001';
+ const calls=[];
+ const make=role=>async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:true,company:{id:company}}}]};if(sql.includes('original_record_client_access_v1'))return {rows:[{result:{ok:true}}]};throw Error('unexpected SQL');});
+ const payload={method:'clientPortalRecordAccess',args:[company]};
+ for(const role of ['admin','tecnico']){calls.length=0;assert.equal((await runReportExtension({payload,subject:'qa',transaction:make(role)})).status,403);assert.equal(calls.length,1);}
+ calls.length=0;assert.equal((await runReportExtension({payload,subject:'qa',transaction:make('cliente')})).status,200);assert.deepEqual(calls.at(-1),['SELECT auditar_sst.original_record_client_access_v1($1::uuid) AS result',[company]]);
+ calls.length=0;assert.equal((await runReportExtension({payload:{...payload,args:[company,'2026-01-01']},subject:'qa',transaction:make('cliente')})).status,400);assert.equal(calls.length,0);
+});
