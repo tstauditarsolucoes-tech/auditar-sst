@@ -191,4 +191,22 @@ const liveButtons=liveHost.children.find(n=>n.className==='nc31-actions').childr
 assert.deepEqual(Array.from(liveButtons,b=>b.textContent),['Informar andamento','Solicitar novo prazo','Informar correção realizada']);
 liveButtons[2].onclick();
 assert.equal(liveHost.children.find(n=>n.className==='nc31-form').children[0].tag,'form');
+
+assert.ok(css.includes('V32 — focused client'));
+ctx.current={user:{role:'cliente'}};ctx.portalMode='individual';ctx.document.querySelector=()=>null;
+const cv={id:'company',name:'QA',dataLevel:'full',permissions:{naoConformidades:true,acoesCorretivas:true,indicadores:true,relatorios:true},summary:{openNcs:1,resolvedNcs:1,inspections:1},nonConformities:[{id:'finding',title:'QA pending',status:'open',priority:'critical'},{title:'QA resolved',status:'resolved',priority:'low'}],inspections:[{title:'QA publication',site:'QA sector',date:'2026-12-08T10:00:00Z'}]};
+assert.deepEqual(Array.from(ctx.nc32Views(cv)),['overview','actions','reports','history']);
+assert.deepEqual(Array.from(ctx.nc32Views({permissions:{}})),['overview']);
+const focused=ctx.nc32Home(cv);assert.equal(focused.children.find(n=>n.className==='nc30-client-tiles').children.length,4);
+const cp=ctx.nc25Plan(cv),modeButtons=cp.children.find(n=>n.className==='nc30-tabs');
+modeButtons.children[1].onclick();
+const board=cp.children.find(n=>n.className==='nc32-board');
+assert.ok(board);assert.equal(board.children.length,4);assert.match(board.children[0].children[0].textContent,/Pendentes \(1\)/);
+modeButtons.children[2].onclick();assert.ok(cp.children.find(n=>n.className==='nc32-table-area'));
+ctx.document.querySelector=()=>({});assert.equal(ctx.nc32Busy(),true);
+modeButtons.children[0].onclick();assert.ok(cp.children.find(n=>n.className==='nc32-table-area'));
+ctx.document.querySelector=()=>null;assert.equal(ctx.nc32Busy(),false);
+modeButtons.children[0].onclick();assert.ok(cp.children.find(n=>n.className==='nc25-plan-list'));
+const publication=ctx.nc32PublicationView(cv);assert.equal(publication.children.find(n=>n.className==='nc32-publication-list').children.length,1);
+const noData=ctx.nc32Home({permissions:{},dataLevel:'summary'});assert.match(noData.children[1].textContent,/Carregando/);
 console.log('BUNDLED_CLIENT_RENDER_OK');
