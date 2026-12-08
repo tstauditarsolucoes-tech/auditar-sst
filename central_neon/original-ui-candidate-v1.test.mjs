@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-import {loadOriginalUiCandidate} from './original-ui-candidate-v1.mjs';
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {loadOriginalUiCandidate,loadEmbeddedOriginalUi} from './original-ui-candidate-v1.mjs';
 const directory=fileURLToPath(new URL('../reference_sources/vercel-auditar-sst-dpl_3ZmYC3wMNGjcLDsnspAgyp94ksqa/',import.meta.url));
 const origin='https://example.test';
 test('recovered original UI exact bytes and routes',async()=>{
@@ -20,4 +22,18 @@ test('recovered original UI exact bytes and routes',async()=>{
 test('UI candidate cannot mount by default or production',async()=>{
  await assert.rejects(loadOriginalUiCandidate({directory,environment:'homologacao'}),/candidate_disabled/);
  await assert.rejects(loadOriginalUiCandidate({directory,environment:'production',compatibilityReady:true}),/candidate_disabled/);
+});
+test('professional layer preserves all original scripts, form IDs and supports rollback',async()=>{
+ const names=['src/public/index.html','src/public/cliente-original.js','src/public/auditar-transport.js'];
+ const source={};
+ for(const n of names)source[n]=(await readFile(resolve(directory,n))).toString('base64');
+ const css=await readFile(new URL('../feature_sources/panel-professional-v15.css',import.meta.url));source.professionalCss=css.toString('base64');
+ const base=loadEmbeddedOriginalUi({source,environment:'homologacao',compatibilityReady:true});
+ const pro=loadEmbeddedOriginalUi({source,environment:'homologacao',compatibilityReady:true,professional:true});
+ const old=await base(new Request(origin+'/')).text(),html=await pro(new Request(origin+'/')).text();
+ assert.equal(html.replace('<link rel="stylesheet" href="/panel-professional-v15.css">\r\n',''),old);
+ for(const p of ['/cliente-original.js','/auditar-transport.js'])assert.equal(await pro(new Request(origin+p)).text(),await base(new Request(origin+p)).text());
+ const r=pro(new Request(origin+'/panel-professional-v15.css'));assert.equal(r.status,200);assert.equal(r.headers.get('Content-Type'),'text/css; charset=utf-8');assert.deepEqual(Buffer.from(await r.arrayBuffer()),css);
+ assert.equal(base(new Request(origin+'/panel-professional-v15.css')),null);
+ assert.equal(pro(new Request(origin+'/panel-professional-v15.css',{method:'POST'})).status,405);
 });
