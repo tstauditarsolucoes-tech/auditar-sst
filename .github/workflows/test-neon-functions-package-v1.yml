@@ -1,0 +1,25 @@
+name: SST - pacote Neon Functions
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'central_neon/**'
+      - 'tools/package_neon_functions_v1.py'
+      - '.github/workflows/test-neon-functions-package-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 tools/package_neon_functions_v1.py .qa_neon/auditar-sst-functions.zip
+      - name: Conferir fontes empacotadas e manifesto
+        run: |
+          unzip -q .qa_neon/auditar-sst-functions.zip -d .qa_neon/source
+          for f in .qa_neon/source/*.mjs; do node --check "$f"; done
+          python3 -c "import hashlib,json,pathlib; p=pathlib.Path('.qa_neon/source'); m=json.loads((p/'SST-MANIFEST.json').read_text()); assert m['releaseEnabled'] is False; assert all(hashlib.sha256((p/f).read_bytes()).hexdigest()==h for f,h in m['files'].items())"
