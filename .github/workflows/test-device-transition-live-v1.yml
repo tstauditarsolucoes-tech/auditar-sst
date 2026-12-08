@@ -1,0 +1,38 @@
+name: SST - transicao nativa publicada
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-device-transition-live-v1.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Conferir rotas sem credenciais e bloqueio de envio
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,json
+          base='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
+          c='00000000-0000-4000-8000-000000000001'
+          for path,method,body,code in [
+              ('/api/v1/device/session','GET',None,401),
+              ('/api/v1/sync/capabilities','GET',None,401),
+              ('/api/v1/companies/'+c+'/sync/pull','GET',None,503),
+              ('/api/v1/companies/'+c+'/sync/push','POST',b'{}',503),
+              ('/api/v1/companies/'+c+'/sync/publish-inspection','POST',b'{}',503),
+              ('/api/v1/auth/device-login','POST',b'{}',429),
+              ('/api/legacy','POST',b'{"method":"clientPortalEvidencePhoto","args":["00000000-0000-4000-8000-000000000001"]}',401)]:
+              req=urllib.request.Request(base+path,data=body,method=method,headers={'Content-Type':'application/json','Origin':base})
+              try:
+                  urllib.request.urlopen(req,timeout=30)
+                  raise AssertionError('unexpected success: '+path)
+              except urllib.error.HTTPError as e:
+                  # Invalid empty login may be rejected before the limiter.
+                  assert e.code in ((400,429) if path.endswith('/device-login') else (code,)),(path,e.code)
+              print('DEVICE_ROUTE_PROTECTED',path)
+          with urllib.request.urlopen(base+'/panel-professional-v15.css',timeout=20) as r:
+              assert r.status==200 and b'--sst-navy' in r.read()
+          print('DEVICE_TRANSITION_LIVE_OK')
+          PY
