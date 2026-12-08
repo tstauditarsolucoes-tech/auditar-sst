@@ -229,4 +229,21 @@ class NeonCipaMemberApi {
   if(bytes.length<5||ascii.decode(bytes.take(5).toList(),allowInvalid:true)!='%PDF-')_fail('PDF inválido.');
   return Uint8List.fromList(bytes);
  }
+
+ Future<Map<String,dynamic>> publicationSignature(String id)async{
+  final r=await _call('GET',_publicationPath(id)+'/signature',token:_token);
+  if(r['meetingId']!=id||r['revision'] is! int||r['documentFingerprint'] is! String||
+   r['declarationVersion']!='cipa-minutes-agreement-v1'||r['eligible'] is! bool||r['signed'] is! bool||r['certifiedSignature']!=false)_fail('Assinatura inválida.');
+  return r;
+ }
+ Future<void> signPublication(String id,int revision,String fingerprint)async{
+  if(revision<1||!RegExp(r'^[a-f0-9]{64}$').hasMatch(fingerprint))_fail('Confira a versão atual da ata.');
+  await _call('POST',_publicationPath(id)+'/sign',token:_token,data:{'revision':revision,'documentFingerprint':fingerprint,'declarationVersion':'cipa-minutes-agreement-v1','confirmed':true});
+ }
+ Future<Map<String,dynamic>> publicationSignatures(String id)async{
+  if(_row('documents/'+id)['canManageShare']!=true)_fail('Acompanhamento não autorizado.');
+  final r=await _call('GET',_publicationPath(id)+'/signatures',token:_token);
+  if(r['meetingId']!=id||r['participants'] is! List||(r['participants'] as List).length>200||r['certifiedSignature']!=false)_fail('Lista inválida.');
+  return r;
+ }
 }

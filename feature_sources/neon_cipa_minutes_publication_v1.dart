@@ -10,8 +10,8 @@ class NeonCipaMinutesPublication extends StatefulWidget {
  State<NeonCipaMinutesPublication> createState()=>_NeonCipaMinutesPublicationState();
 }
 class _NeonCipaMinutesPublicationState extends State<NeonCipaMinutesPublication>{
- Map<String,dynamic>? publication,receipt;
- bool busy=false,privacy=false,readConfirmed=false;
+ Map<String,dynamic>? publication,receipt,signature,signatureSummary;
+ bool busy=false,privacy=false,readConfirmed=false,signConfirmed=false;
  String message='';
  Future<void> run(Future<void> Function() action)async{
   if(busy||!widget.api.hasSession)return;
@@ -22,8 +22,10 @@ class _NeonCipaMinutesPublicationState extends State<NeonCipaMinutesPublication>
  Future<void> load()async{
   final p=await widget.api.readPublication(widget.meetingId);
   final r=p['shared']==true?await widget.api.publicationReceipt(widget.meetingId):null;
+  final s=p['shared']==true?await widget.api.publicationSignature(widget.meetingId):null;
+  final summary=p['canManageShare']==true?await widget.api.publicationSignatures(widget.meetingId):null;
   if(!mounted||!widget.api.hasSession)return;
-  setState((){publication=p;receipt=r;privacy=false;readConfirmed=false;});
+  setState((){publication=p;receipt=r;signature=s;signatureSummary=summary;privacy=false;readConfirmed=false;signConfirmed=false;});
  }
  Future<void> download()async{
   final bytes=await widget.api.downloadPublication(widget.meetingId);
@@ -34,7 +36,7 @@ class _NeonCipaMinutesPublicationState extends State<NeonCipaMinutesPublication>
  }
  @override
  Widget build(BuildContext context){
-  final p=publication,r=receipt;
+  final p=publication,r=receipt,s=signature,summary=signatureSummary;
   return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
    OutlinedButton.icon(onPressed:busy?null:()=>run(load),icon:const Icon(Icons.article_outlined),label:Text(p==null?'Abrir ata validada':'Atualizar ata')),
    if(busy)const LinearProgressIndicator(),
@@ -55,6 +57,25 @@ class _NeonCipaMinutesPublicationState extends State<NeonCipaMinutesPublication>
       await widget.api.sharePublication(widget.meetingId,p['shareRevision'] as int,p['shared']!=true);await load();
      }),child:Text(p['shared']==true?'Revogar compartilhamento':'Liberar para membros autorizados')),
      const Text('Revogar bloqueia novas consultas, mas não remove cópias já salvas.'),
+    ],
+    if(summary!=null)...[
+     const Divider(),const Text('Acompanhamento das assinaturas dos presentes',style:TextStyle(fontWeight:FontWeight.bold)),
+     for(final row in (summary['participants'] as List).whereType<Map>())
+      Text(row['memberName'].toString()+' — '+(row['signed']==true?'Aceite registrado':'Pendente')),
+    ],
+    if(s!=null)...[
+     const Divider(),const Text('Minha assinatura eletrônica'),
+     if(s['signed']==true)Text('Aceite autenticado registrado em '+s['signedAt'].toString())
+     else if(s['eligible']!=true)const Text('Assinatura reservada aos participantes registrados como presentes.')
+     else if(r?['acknowledged']!=true)const Text('Confirme a leitura antes de assinar.')
+     else ...[
+      CheckboxListTile(value:signConfirmed,onChanged:busy?null:(v)=>setState(()=>signConfirmed=v==true),
+       title:const Text('Declaro que participei da reunião e concordo com o conteúdo desta versão da ata. Confirmo minha assinatura eletrônica pelo acesso individual.')),
+      FilledButton.icon(onPressed:busy||!signConfirmed?null:()=>run(()async{
+       await widget.api.signPublication(widget.meetingId,s['revision'] as int,s['documentFingerprint'] as String);await load();
+      }),icon:const Icon(Icons.draw_outlined),label:const Text('Assinar esta ata')),
+     ],
+     const Text('Aceite eletrônico autenticado, sem certificado ICP-Brasil. Não altera o registro de presença.'),
     ],
     if(r!=null)...[
      if(r['acknowledged']==true)const Text('Sua ciência foi registrada.')

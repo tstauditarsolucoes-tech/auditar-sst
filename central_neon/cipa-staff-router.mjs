@@ -6,7 +6,7 @@ const dimension=/^\/api\/v1\/companies\/([^/]+)\/cipa\/dimensioning$/;
 const meetings=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/meetings(?:\/([^/]+))?$/;
 const validator=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/attendance-validator(\/confirm-held)?$/;
 const minutes=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/minutes(\/validate)?$/;
-const publication=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/minutes-publication(?:\/(share|pdf|receipt|ack))?$/;
+const publication=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/minutes-publication(?:\/(share|pdf|receipt|ack|signature|sign|signatures))?$/;
 const attendance=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/attendance(?:\/([^/]+))?$/;
 const work=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/work-actions(?:\/([^/]+)\/(create|progress|review))?$/;
 const inspections=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/inspection-schedules(?:\/([^/]+)\/(create|cancel|submit))?$/;
@@ -39,13 +39,19 @@ export function createCipaStaffRouter({verify,transaction}){
   if(recommendation&&!uuid.test(recommendation[2]))return fail(400,'invalid_observation');
   if(memberProfile&&(!uuid.test(memberProfile[2])||(memberProfile[3]&&!uuid.test(memberProfile[3]))))return fail(400,'invalid_member_profile');
   if(published&&!uuid.test(published[2]))return fail(400,'invalid_meeting');
-  if(published?req.method!==(published[3]==='share'?'PUT':published[3]==='ack'?'POST':'GET'):memberProfile?req.method!==(memberProfile[3]?'PUT':'GET'):recommendation?req.method!==(recommendation[3]?'POST':'GET'):schedule?req.method!==(schedule[3]?'PUT':'GET'):action?req.method!==(action[3]?'PUT':'GET'):ata?(ata[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):delegation?(delegation[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]||presence?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
+  if(published?req.method!==(published[3]==='share'?'PUT':['ack','sign'].includes(published[3])?'POST':'GET'):memberProfile?req.method!==(memberProfile[3]?'PUT':'GET'):recommendation?req.method!==(recommendation[3]?'POST':'GET'):schedule?req.method!==(schedule[3]?'PUT':'GET'):action?req.method!==(action[3]?'PUT':'GET'):ata?(ata[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):delegation?(delegation[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]||presence?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
   try{
    if(published){
+    if(['signature','sign','signatures'].includes(published[3])){
+     const mode=published[3]==='sign'?'sign':published[3]==='signatures'?'summary':'read',data=mode==='sign'?await readMandate(req):null;
+     if(mode==='sign'&&(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['revision','documentFingerprint','declarationVersion','confirmed'].includes(k))||!Number.isSafeInteger(data.revision)||data.revision<1||data.confirmed!==true||data.declarationVersion!=='cipa-minutes-agreement-v1'||typeof data.documentFingerprint!=='string'||!/^[a-f0-9]{64}$/.test(data.documentFingerprint)))return fail(400,'invalid_signature');
+     const result=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_minutes_signature_v1($1::uuid,$2::uuid,$3,$4::jsonb) AS result',[m[1],published[2],mode,data===null?null:JSON.stringify(data)])).rows[0]?.result);
+     return result?.ok===true?json(200,result):fail(503,'central_unavailable');
+    }
     if(['receipt','ack'].includes(published[3])){
      const mode=published[3]==='ack'?'ack':'read',data=mode==='ack'?await readMandate(req):null;
      if(mode==='ack'&&(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['revision','documentFingerprint','confirmed'].includes(k))||!Number.isSafeInteger(data.revision)||data.revision<1||data.confirmed!==true||typeof data.documentFingerprint!=='string'||!/^[a-f0-9]{64}$/.test(data.documentFingerprint)))return fail(400,'invalid_receipt');

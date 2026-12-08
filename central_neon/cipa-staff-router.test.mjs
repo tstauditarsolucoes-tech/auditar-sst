@@ -191,3 +191,20 @@ test('minutes publication uses authenticated read, explicit privacy review and p
  const r=await h(req(path+'/pdf'));assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/pdf');assert.match(r.headers.get('cache-control'),/no-store/);assert.match(await r.text(),/^%PDF/);
  denied=true;assert.equal((await h(req(path+'/pdf'))).status,403);
 });
+
+test('individual signature requires explicit declaration and separate summary authorization',async()=>{
+ const meeting='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',path='/api/v1/companies/'+c+'/cipa/meetings/'+meeting+'/minutes-publication';
+ let denied=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_minutes_signature_v1/);assert.equal(args[0],c);assert.equal(args[1],meeting);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{ok:true,mode:args[2]}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ const p={revision:2,documentFingerprint:'a'.repeat(64),declarationVersion:'cipa-minutes-agreement-v1',confirmed:true};
+ assert.equal((await h(req(path+'/signature'))).status,200);
+ assert.equal((await h(req(path+'/sign','POST',{...p,confirmed:false}))).status,400);
+ const signed=await h(req(path+'/sign','POST',p));assert.equal(signed.status,200);assert.equal((await signed.json()).mode,'sign');
+ const summary=await h(req(path+'/signatures'));assert.equal((await summary.json()).mode,'summary');
+ denied=true;assert.equal((await h(req(path+'/signatures'))).status,403);
+});
