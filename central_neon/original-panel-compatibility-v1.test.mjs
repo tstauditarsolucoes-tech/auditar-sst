@@ -99,3 +99,14 @@ test('conversation routes use fixed modes and scope; inbox is read only, reads m
  }
  assert.equal((await runReportExtension({payload:{method:'clientPortalConversationRead',args:[company,'bad']},subject:'qa',transaction:make(true)})).status,400);
 });
+
+test('plan draft routes are scoped and use fixed read/write/delete modes',async()=>{
+ const c='00000000-0000-4000-8000-000000000001',id='00000000-0000-4000-8000-000000000002',calls=[];
+ const tx=scope=>async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql==='SET TRANSACTION READ ONLY')return {};if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role:'cliente'}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:scope,company:{id:c}}}]};if(sql.includes('original_plan_draft_v1'))return {rows:[{result:{ok:true}}]};throw Error('unexpected SQL');});
+ for(const [suffix,mode] of [['Read','read'],['Write','write'],['Delete','delete']]){
+ const payload={method:'clientPortalPlanDraft'+suffix,args:[c,id,{kind:'submit'}]};
+ calls.length=0;assert.equal((await runReportExtension({payload,subject:'qa',transaction:tx(true)})).status,200);
+ assert.equal(calls.at(-1)[1][2],mode);assert.equal(calls[0][0]==='SET TRANSACTION READ ONLY',mode==='read');
+ assert.equal((await runReportExtension({payload,subject:'qa',transaction:tx(false)})).status,403);
+ }
+});
