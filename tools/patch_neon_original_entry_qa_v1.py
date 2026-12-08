@@ -126,7 +126,7 @@ def apply(root,sources):
     # QA build must enter the existing application, not the pilot shell.
     main=main.replace('if (neonPilotEnabled)', 'if (neonPilotEnabled && !neonOriginalQa)',1)
     main="import 'neon_pilot/neon_original_session_v1.dart';\n"+main
-    for name in ('neon_original_session_v1.dart','neon_original_library_binding_v1.dart'):
+    for name in ('neon_original_session_v1.dart','neon_original_library_binding_v1.dart','neon_browser_transport_v1.dart'):
         shutil.copyfile(sources/name,pilot/name)
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')

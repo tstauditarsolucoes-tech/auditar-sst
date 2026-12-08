@@ -5,6 +5,7 @@ on:
     paths:
       - 'feature_sources/neon_browser_transport*_v1.dart'
       - 'feature_sources/neon_device_auth_v1.dart'
+      - 'feature_sources/neon_original_session_v1.dart'
       - 'central_neon/private-media.mjs'
       - 'central_neon/private-media.test.mjs'
       - 'feature_sources/neon_sync_transport_v1.dart'
@@ -28,7 +29,7 @@ jobs:
       - name: Montar contratos existentes para navegador
         run: |
           mkdir -p .qa_web/test
-          cp feature_sources/neon_{device_auth,sync_transport,browser_transport,browser_transport_test}_v1.dart .qa_web/test/
+          cp feature_sources/neon_{device_auth,sync_transport,browser_transport,browser_transport_test,original_session}_v1.dart .qa_web/test/
           mv .qa_web/test/neon_browser_transport_test_v1.dart .qa_web/test/browser_transport_test.dart
           cat > .qa_web/pubspec.yaml <<'EOF'
           name: sst_browser_contract_qa

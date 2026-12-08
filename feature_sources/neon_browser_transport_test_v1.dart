@@ -11,6 +11,16 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 const epoch='sst-homologacao-20261208-v1';
 String get token=>'qa.'+base64Url.encode(utf8.encode(jsonEncode({'sub':'qa','exp':DateTime.now().millisecondsSinceEpoch~/1000+3600}))).replaceAll('=','')+'.qa';
 void main(){
+ test('original login requires exact configured HTTPS page origin',(){
+  final configured=Uri.parse(root);
+  NeonBrowserTransport.validateOriginalOrigin(configured,Uri.parse('$root/app/'));
+  for(final page in ['http://qa.example/app/','https://other.example/app/','https://qa.example:444/app/','https://user@qa.example/app/']){
+   expect(()=>NeonBrowserTransport.validateOriginalOrigin(configured,Uri.parse(page)),throwsA(isA<CentralSyncException>()));
+  }
+  for(final invalid in ['$root/api/','$root?key=x','$root#secret','http://qa.example']){
+   expect(()=>NeonBrowserTransport.validateOriginalOrigin(Uri.parse(invalid),Uri.parse(root)),throwsA(isA<CentralSyncException>()));
+  }
+ });
  test('original auth and knowledge contract',()async{
   final jwt=token;var calls=0;
   final b=NeonBrowserTransport(documentUri:Uri.parse('$root/web/'),client:()=>MockClient((r)async{

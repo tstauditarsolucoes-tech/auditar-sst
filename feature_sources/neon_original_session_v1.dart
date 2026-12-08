@@ -1,6 +1,8 @@
 // Same original login and HomeScreen; this is a closed-by-default QA cutover.
 // No JWT enters the old auth file, SQLite, or Apps Script transport.
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'neon_device_auth_v1.dart';
+import 'neon_browser_transport_v1.dart';
 const neonOriginalQa=bool.fromEnvironment('SST_NEON_ORIGINAL_QA',defaultValue:false);
 const neonOriginalOrigin=String.fromEnvironment('SST_NEON_ORIGIN');
 const neonOriginalEpoch=String.fromEnvironment('SST_NEON_EPOCH');
@@ -12,7 +14,12 @@ class NeonOriginalSession {
     if(!neonOriginalQa)throw StateError('Migração não habilitada.');
     if(!identifier.contains('@'))throw StateError('Nesta homologação, utilize o e-mail completo.');
     close();
-    final next=NeonDeviceAuth(origin:Uri.parse(neonOriginalOrigin),epoch:neonOriginalEpoch);
+    final configured=Uri.parse(neonOriginalOrigin);
+    // Keep the same original login screen; browser requests must use the
+    // authenticated API on the exact HTTPS page origin, never a legacy URL.
+    final next=kIsWeb
+        ? NeonBrowserTransport.originalPage(configured).auth(neonOriginalEpoch)
+        : NeonDeviceAuth(origin:configured,epoch:neonOriginalEpoch);
     _auth=next;
     try{
       final p=await next.login(identifier,password);

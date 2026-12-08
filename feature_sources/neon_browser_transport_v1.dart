@@ -20,6 +20,18 @@ class NeonBrowserTransport {
   }
   factory NeonBrowserTransport.currentPage()=>NeonBrowserTransport(
     documentUri:Uri.base,client:()=>BrowserClient()..withCredentials=false);
+  static void validateOriginalOrigin(Uri configured,Uri page){
+    if(configured.scheme!='https'||configured.host.isEmpty||
+       configured.userInfo.isNotEmpty||configured.hasQuery||configured.hasFragment||
+       (configured.path.isNotEmpty&&configured.path!='/')||
+       page.scheme!='https'||page.host.isEmpty||page.userInfo.isNotEmpty||
+       page.origin!=configured.origin)_fail('invalid_configuration');
+  }
+  factory NeonBrowserTransport.originalPage(Uri configured){
+    final page=Uri.base;
+    validateOriginalOrigin(configured,page);
+    return NeonBrowserTransport(documentUri:page,client:()=>BrowserClient()..withCredentials=false);
+  }
   void _guard(String method,Uri uri,String? token,String? body){
     if(uri.scheme!='https'||uri.origin!=origin.origin||uri.userInfo.isNotEmpty||
        uri.hasFragment||!uri.path.startsWith('/api/v1/')||
