@@ -1,0 +1,50 @@
+name: SST - transferencia do pacote Neon QA
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/prepare-neon-qa-handoff-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  handoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Transferir somente o ZIP publico ja validado em blobs Git
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, urllib.request, json, hashlib, zipfile, io, base64
+          repo = 'tstauditarsolucoes-tech/auditar-sst'
+          assert os.environ['GITHUB_REPOSITORY'] == repo
+          assert os.environ['GITHUB_REF'] == 'refs/heads/feature/neon-central-integracao-20261207'
+          api = 'https://api.github.com/repos/' + repo
+          headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+          with urllib.request.urlopen(urllib.request.Request(api + '/actions/artifacts/16184843329/zip', headers=headers), timeout=45) as r:
+              outer = r.read(2000000)
+          assert hashlib.sha256(outer).hexdigest() == '13b29353918240cdc15474e8ddd49df37e7296d82ead23fe6af56d2eb8f76577'
+          with zipfile.ZipFile(io.BytesIO(outer)) as z:
+              assert z.namelist() == ['function.zip'] and z.testzip() is None
+              data = z.read('function.zip')
+          assert hashlib.sha256(data).hexdigest() == 'ba1808412ccb4d39c5cfacaa5792ae2941ceb74ff8fc4cbb2107aec65fc49a5b'
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              assert z.namelist() == ['index.mjs'] and z.testzip() is None
+          encoded = base64.b64encode(data).decode('ascii')
+          # Only publish blob identifiers, not code in logs. No branch or tag is changed.
+          for i in range(0, len(encoded), 16000):
+              chunk = encoded[i:i+16000]
+              req = urllib.request.Request(api + '/git/blobs', data=json.dumps({'content':chunk,'encoding':'utf-8'}).encode(), headers={**headers,'Content-Type':'application/json'}, method='POST')
+              with urllib.request.urlopen(req,timeout=30) as r:
+                  result = json.load(r)
+              assert result['sha'] == hashlib.sha1(('blob '+str(len(chunk))+'\0').encode()+chunk.encode()).hexdigest()
+              print('SST_QA_CHUNK', i//16000, result['sha'], len(chunk))
+          print('SST_QA_HANDOFF_OK', len(encoded), hashlib.sha256(data).hexdigest())
+          PY
