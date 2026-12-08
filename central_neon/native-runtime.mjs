@@ -1,3 +1,4 @@
+import {createClientLoginRouter} from './client-login-router.mjs';
 // Composition root for the new SST native API. No deployment side effects.
 // A protected preview must supply a least-privilege pool, jose and platform IP.
 import {createCipaMemberRouter} from './cipa-member-router.mjs';
@@ -20,6 +21,7 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
   algorithms:env.SST_AUTH_ALGORITHMS?.split(',').map(x=>x.trim()),origin:env.SST_AUTH_ORIGIN,jose,fetcher});
  const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
  const native=createNativeRouter({...auth,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH});
+ const clientLogin=createClientLoginRouter({...auth,transaction,limitLogin});
  const panels=createPanelRouter({verify:auth.verify,transaction});
  const treatments=createTreatmentRouter({verify:auth.verify,transaction});
  const operations=createOperationsRouter({verify:auth.verify,transaction});
@@ -29,5 +31,5 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
  const operationalDrafts=createOperationalDraftRouter({verify:auth.verify,transaction});
  const cipaStaff=createCipaStaffRouter({verify:auth.verify,transaction});
  const cipaMember=createCipaMemberRouter({...auth,transaction,limitLogin});
- return async request=>await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
+ return async request=>await clientLogin(request)??await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
 }
