@@ -4,6 +4,8 @@ on:
     branches: ['feature/neon-central-integracao-20261207']
     paths:
       - 'central_neon/**'
+      - 'feature_sources/panel-professional-v15.css'
+      - 'tools/embed-original-ui-v1.mjs'
       - '.github/workflows/test-neon-functions-bundle-v1.yml'
   workflow_dispatch:
 permissions:
@@ -34,6 +36,7 @@ jobs:
           node --check .qa_neon_functions/index.mjs
           node --input-type=module -e 'const {default:h}=await import("./.qa_neon_functions/index.mjs"); const r=await h.fetch(new Request("https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech/api/health"));const d=await r.json();if(r.status!==200||d.configured!==false||d.apiEnabled!==false||d.storageEnabled!==false)throw Error("unsafe bundle");console.log("NEON_BUNDLE_CLOSED_OK")'
           SST_ORIGINAL_PANEL_QA=true SST_ENVIRONMENT=homologacao NEON_BRANCH_ID=br-noisy-mode-bess53yc node --input-type=module -e 'import{createHash}from"node:crypto";const {default:h}=await import("./.qa_neon_functions/index.mjs");const b="https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech";for(const [p,d]of[["/","6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196"],["/cliente-original.js","4deba2d7356c37320bf30ff9f04c6939c497855f"],["/auditar-transport.js","fc3d1ada58669e570a930956246eb38b5071d9e9"]]){const r=await h.fetch(new Request(b+p));if(r.status!==200||createHash("sha1").update(Buffer.from(await r.arrayBuffer())).digest("hex")!==d)throw Error("original UI mismatch")}const r=await h.fetch(new Request(b+"/api/legacy",{method:"POST",headers:{Origin:b,"Content-Type":"application/json"},body:JSON.stringify({method:"clientPortalStartData",args:[]})}));if(r.status!==401)throw Error("unauthorized read");console.log("ORIGINAL_PANEL_BUNDLE_OK")'
+          SST_PROFESSIONAL_UI=true SST_ORIGINAL_PANEL_QA=true SST_ENVIRONMENT=homologacao NEON_BRANCH_ID=br-noisy-mode-bess53yc node --input-type=module -e 'import{createHash}from"node:crypto";const{default:h}=await import("./.qa_neon_functions/index.mjs");const b="https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech";const html=await (await h.fetch(new Request(b+"/"))).text();const base=html.replace("<link rel=\"stylesheet\" href=\"/panel-professional-v15.css\">\r\n","");if(createHash("sha1").update(base).digest("hex")!=="6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196")throw Error("original markup changed");const r=await h.fetch(new Request(b+"/panel-professional-v15.css"));if(r.status!==200||!(await r.text()).includes("--sst-navy"))throw Error("missing theme");console.log("PROFESSIONAL_UI_BUNDLE_OK")'
           (cd .qa_neon_functions && zip -j function.zip index.mjs && sha256sum function.zip)
       - name: Disponibilizar ZIP de homologacao
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
