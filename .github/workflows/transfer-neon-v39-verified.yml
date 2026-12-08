@@ -1,4 +1,4 @@
-name: SST - transferir pacote V40 homologado
+name: SST - transferir correcao V41 homologada
 on:
   push:
     branches: ['feature/neon-central-integracao-20261207']
@@ -21,8 +21,8 @@ jobs:
     steps:
       - name: Retrieve previously published public CI artifact
         run: |
-          gh run download 48179197082 -n auditar-sst-neon-functions-qa -D /tmp/verified
-          echo 'dfca102287b3fc6105d59926903c57d53e86ff4ac3b1823b1863e469a06e22a6  /tmp/verified/function.zip' | sha256sum -c -
+          gh run download 48180899895 -n auditar-sst-neon-functions-qa -D /tmp/verified
+          echo '79700cee7de5e1506f347411fd90ec816eff57471a24dc80c8860bd0607b7cb6  /tmp/verified/function.zip' | sha256sum -c -
       - name: Transfer verified bundle segment
         run: |
           python3 - <<'PY'
@@ -31,6 +31,6 @@ jobs:
           i=int(os.environ['PART'])
           part=b[i*84000:(i+1)*84000]
           for j in range(0,len(part),1000):
-              print(f'NEONV40:{i}:{j:06d}:{part[j:j+1000]}')
-          print(f'NEONV40END:{i}:{len(part)}')
+              print(f'NEONV41:{i}:{j:06d}:{part[j:j+1000]}')
+          print(f'NEONV41END:{i}:{len(part)}')
           PY
