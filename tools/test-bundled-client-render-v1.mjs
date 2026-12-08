@@ -289,4 +289,15 @@ ctx.nc41CompanyMode='management';assert.equal(ctx.nc32Client(cv),false);assert.e
 ctx.current={user:{role:'cliente'}};assert.equal(ctx.nc41Management(),false);assert.equal(ctx.nc32Client(cv),true);
 ctx.current={user:{role:'tecnico'}};assert.equal(ctx.nc41Management(),false);
 ctx.nc41CompanyMode='staff';
+for(const mode of ['staff','preview','management']){
+ assert.equal(ctx.nc42NavAllowed('cliente',mode,{permissions:{}},'reports'),'overview');
+ assert.equal(ctx.nc42NavAllowed('cliente',mode,cv,'groups'),'overview');
+ assert.equal(ctx.nc42NavAllowed('cliente',mode,cv,'corrections'),'actions');
+}
+assert.equal(ctx.nc42NavAllowed('admin','management',cv,'reports'),'overview');
+assert.equal(ctx.nc42NavAllowed('admin','preview',cv,'groups'),'overview');
+assert.equal(ctx.nc42NavAllowed('admin','staff',cv,'corrections'),'corrections');
+assert.equal(ctx.nc42NavAllowed('tecnico','staff',cv,'reports'),'reports');
+assert.equal(ctx.nc42NavAllowed('unknown','staff',cv,'reports'),'overview');
+assert.equal(ctx.nc42NavAllowed('cliente','staff',null,'actions'),'overview');
 console.log('BUNDLED_CLIENT_RENDER_OK');
