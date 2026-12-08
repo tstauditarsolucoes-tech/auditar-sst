@@ -16,6 +16,7 @@ function fixture(){
    else if(sql.includes('account_status'))result={registered:true,active:true,role:'tecnico'};
    else if(sql.includes('device_sync_pull'))result={ok:true,changes:[],version:0,nextSinceVersion:0,hasMore:false};
    else if(sql.includes('device_sync_push'))result={ok:true,accepted:1};
+   else if(sql.includes('publish_synced_inspection'))result={ok:true,status:'published',inspectionId:other,findings:1};
    else if(sql.includes('private_media_allowed'))result=false;
    else throw Error('unexpected SQL');
    return {rows:[{result}]};
@@ -26,7 +27,7 @@ function fixture(){
 test('login, limiter, profile, capabilities and preserved legacy routes',async()=>{
  const f=fixture();
  assert.equal(await f.handle(f.req('/api/legacy')),null);
- assert.equal(await f.handle(f.req('/api/v1/companies/'+c+'/sync/publish-inspection','POST',{})),null);
+ assert.equal((await f.handle(f.req('/api/v1/companies/'+c+'/sync/publish-inspection','POST',{}))).status,409);
  assert.equal((await f.handle(f.req('/api/v1/auth/device-login','POST',{email:'qa@example.com',password:'qa'}))).status,200);
  f.limit();assert.equal((await f.handle(f.req('/api/v1/auth/device-login','POST',{email:'qa@example.com',password:'qa'}))).status,429);
  assert.equal((await f.handle(f.req('/api/v1/device/session'))).status,200);
@@ -53,4 +54,21 @@ test('media delegated to request-scoped PostgreSQL authorization',async()=>{
  const p='/api/v1/companies/'+c+'/media/pdf/qa/'+other+'?epoch='+epoch;
  assert.equal((await f.handle(f.req(p))).status,403);
  assert.ok(f.calls.some(x=>x.sql.includes('private_media_allowed')&&x.subject==='qa'));
+});
+
+test('explicit publication, version validation, company scope and stable hash',async()=>{
+ const f=fixture(),p='/api/v1/companies/'+c+'/sync/publish-inspection?epoch='+epoch;
+ const body={operation_id:other,recordId:'qa-inspection',serverVersion:12,
+  inspection:{title:'Vistoria QA',site:'Obra QA',inspectedAt:'2026-12-07T09:00:00-03:00'},
+  findings:[{recordId:'qa-nc',serverVersion:13,title:'Proteção',description:'Adequar proteção',priority:'high'}]};
+ assert.equal((await f.handle(f.req(p,'POST',body))).status,200);
+ const call=f.calls.at(-1);
+ assert.ok(call.sql.includes('publish_synced_inspection'));assert.equal(call.args[2],12);
+ assert.equal(call.args[6],createHash('sha256').update('publish-inspection:'+c+':').update(JSON.stringify(body)).digest('hex'));
+ await f.handle(f.req(p,'POST',body));assert.equal(f.calls.at(-1).args[6],call.args[6]);
+ assert.equal((await f.handle(f.req(p,'POST',{...body,serverVersion:0}))).status,400);
+ assert.equal((await f.handle(f.req(p,'POST',{...body,findings:[body.findings[0],body.findings[0]]}))).status,400);
+ assert.equal((await f.handle(f.req(p.replace(c,other),'POST',body))).status,403);
+ assert.equal((await f.handle(f.req(p.replace(epoch,'old'),'POST',body))).status,409);
+ f.revoke();assert.equal((await f.handle(f.req(p,'POST',body))).status,403);
 });

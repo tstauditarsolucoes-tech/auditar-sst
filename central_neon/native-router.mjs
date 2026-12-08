@@ -7,7 +7,7 @@ import {syncEpochGate,hasDuplicateChanges} from './sync_epoch.mjs';
 import {createPostgresMediaRoute} from './private-media-postgres.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const epoch=/^[A-Za-z0-9_-]{16,100}$/;
-const route=/^\/api\/v1\/companies\/([^/]+)\/sync\/(pull|push)$/;
+const route=/^\/api\/v1\/companies\/([^/]+)\/sync\/(pull|push|publish-inspection)$/;
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const json=(status,data)=>Response.json(data,{status,headers});
 const error=(status,code)=>json(status,{ok:false,error:code});
@@ -42,6 +42,24 @@ function validPush(b,c){
   (x.deleted?x.payload==null:(x.payload&&typeof x.payload==='object'&&!Array.isArray(x.payload)))))return false;
  return !hasDuplicateChanges(b.changes);
 }
+function validPublication(b){
+ const obj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ const keys=(v,allowed)=>Object.keys(v).every(k=>allowed.includes(k));
+ const str=(v,max,min=0)=>typeof v==='string'&&v.length<=max&&v.trim().length>=min;
+ const id=v=>str(v,200,1)&&v.trim()===v;
+ const version=v=>Number.isSafeInteger(v)&&v>0;
+ const timestamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v));
+ if(!obj(b)||!keys(b,['recordId','serverVersion','inspection','findings','operation_id'])||
+  !id(b.recordId)||!version(b.serverVersion)||typeof b.operation_id!=='string'||!uuid.test(b.operation_id)||
+  !obj(b.inspection)||!keys(b.inspection,['title','site','inspectedAt'])||
+  !str(b.inspection.title,500,1)||!str(b.inspection.site??'',500)||!timestamp(b.inspection.inspectedAt)||
+  !Array.isArray(b.findings)||b.findings.length>100)return false;
+ const seen=new Set();
+ return b.findings.every(f=>obj(f)&&keys(f,['recordId','serverVersion','title','description','recommendation','priority','dueAt'])&&
+  id(f.recordId)&&!seen.has(f.recordId)&&seen.add(f.recordId)&&version(f.serverVersion)&&
+  str(f.title,500,1)&&str(f.description,12000,1)&&str(f.recommendation??'',12000)&&
+  ['low','medium','high','critical'].includes(f.priority)&&((f.dueAt??'')===''||timestamp(f.dueAt)));
+}
 export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch}){
  if(typeof verify!=='function'||typeof login!=='function'||typeof transaction!=='function'||
   typeof limitLogin!=='function'||!epoch.test(syncEpoch??''))throw new TypeError('native API configuration required');
@@ -51,9 +69,9 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
   const u=new URL(request.url),p=u.pathname,m=route.exec(p);
   if(/^\/api\/v1\/companies\/[^/]+\/media\//.test(p))return media(request);
   const loginPath=p==='/api/v1/auth/device-login',profilePath=p==='/api/v1/device/session',capPath=p==='/api/v1/sync/capabilities';
-  // Preserve the original portal, legacy and publish-inspection handlers.
+  // Preserve unrelated portal and legacy handlers.
   if(!m&&!loginPath&&!profilePath&&!capPath)return null;
-  if(request.method!==((loginPath||m?.[2]==='push')?'POST':'GET'))return error(405,'method_not_allowed');
+  if(request.method!==((loginPath||['push','publish-inspection'].includes(m?.[2]))?'POST':'GET'))return error(405,'method_not_allowed');
   try{
    if(loginPath){
     const input=await readJson(request,8192);
@@ -83,6 +101,16 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
     const result=await call(subject,'SELECT auditar_sst.device_sync_pull($1::uuid,$2::bigint,$3::integer) AS result',[company,Number(since),Number(limit)]);
     return result?.ok===true?json(200,result):error(503,'central_unavailable');
    }
+   if(m[2]==='publish-inspection'){
+    const input=await readJson(request,490000);
+    if(!input||!validPublication(input.body))return error(400,'invalid_publication');
+    const b=input.body;
+    // Include operation domain and company in hash; retry of same body is stable.
+    const hash=createHash('sha256').update('publish-inspection:'+company+':').update(input.raw).digest('hex');
+    const result=await call(subject,'SELECT auditar_sst.publish_synced_inspection($1::uuid,$2,$3::bigint,$4::jsonb,$5::jsonb,$6::uuid,$7) AS result',
+     [company,b.recordId,b.serverVersion,JSON.stringify(b.inspection),JSON.stringify(b.findings),b.operation_id,hash]);
+    return result?.ok===true&&result.status==='published'?json(200,result):error(503,'central_unavailable');
+   }
    const input=await readJson(request,900000);
    if(!input||!validPush(input.body,company))return error(400,'invalid_batch');
    const b=input.body,hash=createHash('sha256').update(input.raw).digest('hex');
@@ -90,8 +118,8 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
     [company,b.deviceId,b.platform,b.operation_id,hash,JSON.stringify(b.changes)]);
    return result?.ok===true?json(200,result):error(503,'central_unavailable');
   }catch(e){
-   return error(e?.code==='42501'?403:e?.code==='23505'?409:e?.code==='22023'?400:503,
-    e?.code==='42501'?'forbidden':e?.code==='23505'?'sync_conflict':e?.code==='22023'?'invalid_request':'central_unavailable');
+   return error(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008'].includes(e?.code)?400:503,
+    e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?'sync_conflict':['22023','22007','22008'].includes(e?.code)?'invalid_request':'central_unavailable');
   }
  };
 }
