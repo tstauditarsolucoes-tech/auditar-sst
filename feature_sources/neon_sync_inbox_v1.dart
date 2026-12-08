@@ -15,6 +15,8 @@ const _tables=<String>{
 bool _version(Object? n)=>n is int && n>=0 && n<=9007199254740991;
 Never _fail(String code)=>throw CentralSyncException(code);
 
+typedef RemoteRecordWriter = Future<void> Function(Transaction tx, Map<String,dynamic> row);
+
 class NeonInbox {
   final NeonOutbox outbox;
   NeonInbox(this.outbox);
@@ -50,7 +52,7 @@ CREATE TABLE IF NOT EXISTS neon_remote_v1(
     where:'scope=?',whereArgs:[scope],orderBy:'table_name,record_id');
 
   Future<Map<String,int>> applyPage(int since,Map<String,dynamic> page,
-      {int limit=100}) async {
+      {int limit=100, RemoteRecordWriter? applyOperational}) async {
     final next=page['nextSinceVersion'], high=page['version'], changes=page['changes'];
     if(page['ok']!=true || !_version(since) || !_version(next) || !_version(high) ||
         (next as int)<since || next>(high as int) || page['hasMore']!=(next<high) ||
@@ -123,6 +125,9 @@ CREATE TABLE IF NOT EXISTS neon_remote_v1(
           } else {skipped++;}
           continue;
         }
+        // A reviewed adapter may apply the clean row in the same transaction.
+        // It must use only tx, never the outer Database or network.
+        if(applyOperational!=null) await applyOperational(tx,Map.unmodifiable(row));
         await tx.insert('neon_known_v1',{
           'scope':scope,'table_name':table,'record_id':id,'server_version':v
         },conflictAlgorithm:ConflictAlgorithm.replace);
@@ -134,11 +139,11 @@ CREATE TABLE IF NOT EXISTS neon_remote_v1(
     });
   }
 
-  Future<Map<String,int>> receiveOnce(NeonSyncTransport transport,{int limit=100}) async {
+  Future<Map<String,int>> receiveOnce(NeonSyncTransport transport,{int limit=100, RemoteRecordWriter? applyOperational}) async {
     if(transport.expectedAccount!=outbox.account ||
         transport.expectedEpoch!=outbox.epoch) _fail('scope_mismatch');
     final since=await cursor();
     final page=await transport.pull(outbox.companyId,since,limit:limit);
-    return applyPage(since,page,limit:limit);
+    return applyPage(since,page,limit:limit,applyOperational:applyOperational);
   }
 }
