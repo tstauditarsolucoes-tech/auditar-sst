@@ -26,3 +26,14 @@ test('login restricts provider to approved account and uses durable shared limit
  let auth=0,db=0,closed=0;const h=createDeviceTransition({env,Pool:class{async end(){closed++}},makeAuth:()=>({verify:async()=> 'qa',login:async()=>{auth++;return null}}),preflight:async()=>({ok:true}),makeDatabase:()=>({transaction:async(s,fn)=>fn(async(sql,args)=>{db++;assert.equal(s,'');assert.ok(sql.includes('native_login_allow_v1'));assert.ok(args.every(x=>/^[a-f0-9]{64}$/.test(x)));return {rows:[{allowed:true}]}})}),makeRouter:({limitLogin,login})=>async r=>{assert.equal(await limitLogin({request:r,email:'other@example.test'}),false);assert.equal(await login('other@example.test','password'),null);assert.equal(await limitLogin({request:r,email:env.SST_ADMIN_QA_EMAIL}),true);await login(env.SST_ADMIN_QA_EMAIL,'password');return Response.json({ok:true})}});
  assert.equal((await h(req('/api/v1/auth/device-login','POST'))).status,200);assert.deepEqual([auth,db,closed],[1,1,1]);
 });
+test('administrative native reads explicitly gated and use existing authorized panel router',async()=>{
+ let closed=0,touched=0;const opts={Pool:class{async end(){closed++}},makeAuth:()=>({verify:async()=> 'qa'}),preflight:async()=>{touched++;return {ok:true}},makeDatabase:()=>({transaction:async()=>{}}),makePanel:({verify})=>async r=>{assert.equal(await verify('a.b.c'),'qa');return Response.json({ok:true,data:{}})}};
+ const path='/api/v1/panels/admin/overview';
+ assert.equal((await createDeviceTransition({...opts,env})(req(path))).status,503);assert.equal(touched,0);
+ const h=createDeviceTransition({...opts,env:{...env,SST_DEVICE_ADMIN_READ_QA:'true'}});
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req('/api/v1/panels/admin/supervision?days=30&limit=50'))).status,200);
+ assert.equal((await h(req('/api/v1/panels/admin/supervision?days=30&days=90'))).status,400);
+ assert.equal((await h(req(path,'GET','bad'))).status,401);
+ assert.equal(closed,2);assert.equal(touched,2);
+});
