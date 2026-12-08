@@ -18,6 +18,8 @@ export function createExternalReportObjectBridge({transaction,storage,enabled=fa
   // Recheck authorization and current draft before transfer. Only exact content is allowed.
   const check=await manifest('metadata');
   if(check?.ok!==true||check.objectKey!==key||check.sha256!==m.sha256||check.size!==m.size)throw Error('draft changed');
+  const reservation=await transaction(subject,async q=>(await q('SELECT auditar_sst.reserve_external_report_object_v1($1::uuid,$2::uuid,$3,$4::integer) AS result',[company,reportId,m.sha256,m.size])).rows[0]?.result);
+  if(reservation?.ok!==true||reservation.reserved!==true||reservation.companyId!==company||reservation.reportId!==reportId||reservation.sha256!==m.sha256||reservation.size!==m.size)throw Error('reservation failed');
   try{await storage.put({bucket,key,body:bytes,contentType:'application/pdf',ifNoneMatch:'*'});}catch(e){if(e?.$metadata?.httpStatusCode!==412)throw e;}
   const read=await storage.get({bucket,key,maxBytes:m.size});
   if(!Buffer.isBuffer(read)||read.length!==m.size||createHash('sha256').update(read).digest('hex')!==m.sha256)throw Error('object integrity error');
