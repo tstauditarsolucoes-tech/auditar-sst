@@ -149,3 +149,13 @@ test('deadline center is read-only, admin-only, and scoped to one company',async
  assert.equal((await runReportExtension({payload,subject:'qa',transaction:tx('admin',false)})).status,403);
  assert.equal((await runReportExtension({payload:{...payload,args:['invalid']},subject:'qa',transaction:tx('admin')})).status,400);
 });
+
+test('notification read receipt is authenticated, company scoped, and accepts only fixed UUID arguments',async()=>{
+ const c='00000000-0000-4000-8000-000000000001',n='00000000-0000-4000-8000-000000000043',calls=[];
+ const transaction=async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role:'cliente'}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:true,company:{id:c}}}]};if(sql.includes('original_alert_mark_read_v1'))return {rows:[{result:{ok:true,notificationId:n}}]};throw Error('unexpected SQL');});
+ const payload={method:'clientPortalNotificationMarkRead',args:[c,n]};
+ assert.equal((await runReportExtension({payload,subject:'qa',transaction})).status,200);
+ assert.deepEqual(calls.at(-1)[1],[c,n]);
+ assert.equal((await runReportExtension({payload:{...payload,args:[c,'invalid']},subject:'qa',transaction})).status,400);
+ assert.equal((await runReportExtension({payload:{...payload,args:[c,n,{}]},subject:'qa',transaction})).status,400);
+});
