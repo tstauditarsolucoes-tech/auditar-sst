@@ -25,7 +25,9 @@ Never _fail(String code)=>throw CentralSyncException(code);
 
 class NeonCoreSqliteAdapter {
  final String companyId;
- NeonCoreSqliteAdapter(this.companyId) {
+ final String localCompanyId;
+ NeonCoreSqliteAdapter(this.companyId,{String? originalCompanyId}):localCompanyId=originalCompanyId??companyId {
+  if(localCompanyId.trim().isEmpty||localCompanyId.length>200)_fail('invalid_company');
   if(!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',caseSensitive:false).hasMatch(companyId)) _fail('invalid_company');
  }
  /// Verify the reviewed minimum schema before enabling a pilot binding.
@@ -45,16 +47,16 @@ class NeonCoreSqliteAdapter {
  Future<void> _directParent(Transaction tx,String table,Object? id)async{
   final parent=await _find(tx,table,id);
   if(parent==null)_fail('missing_parent');
-  if(parent['company_id']!=companyId)_fail('scope_mismatch');
+  if(parent['company_id']!=localCompanyId)_fail('scope_mismatch');
  }
  Future<void> _scope(Transaction tx,String table,Map<String,Object?> row)async{
   if(table=='companies'){
-   if(row['id']!=companyId)_fail('scope_mismatch');
+   if(row['id']!=localCompanyId)_fail('scope_mismatch');
    return;
   }
   if(_direct.contains(table)){
-   if(row['company_id']!=companyId)_fail('scope_mismatch');
-   if(await _find(tx,'companies',companyId)==null)_fail('missing_parent');
+   if(row['company_id']!=localCompanyId)_fail('scope_mismatch');
+   if(await _find(tx,'companies',localCompanyId)==null)_fail('missing_parent');
    if(table=='workers'||table=='inspections'){
     if(row['sector_id']!=null && row['sector_id']!='')await _directParent(tx,'sectors',row['sector_id']);
    }
@@ -83,7 +85,7 @@ class NeonCoreSqliteAdapter {
  Future<void> write(Transaction tx,Map<String,dynamic> envelope)async{
   final table=envelope['table'],id=envelope['id'],payload=envelope['payload'];
   if(table is! String||!_required.containsKey(table))_fail('unsupported_table');
-  if(id is! String||id.trim().isEmpty||id.length>200||envelope['companyId']!=companyId)_fail('scope_mismatch');
+  if(id is! String||id.trim().isEmpty||id.length>200||envelope['companyId']!=localCompanyId)_fail('scope_mismatch');
   if(envelope['deleted']==true)_fail('delete_requires_review');
   if(envelope['deleted']!=false||payload is! Map<String,dynamic>)_fail('invalid_payload');
   final info=await tx.rawQuery('PRAGMA table_info($table)');
@@ -93,7 +95,7 @@ class NeonCoreSqliteAdapter {
   for(final entry in payload.entries){
    final key=entry.key,v=entry.value;
    if(key=='id'){if(v!=id)_fail('scope_mismatch');continue;}
-   if(key=='companyId'){if(v!=companyId)_fail('scope_mismatch');continue;}
+   if(key=='companyId'){if(v!=localCompanyId)_fail('scope_mismatch');continue;}
    if((_localOnly[table]??const <String>{}).contains(key)){
     if(v!=null&&v!='')_fail('private_file_requires_upload');
     continue;
