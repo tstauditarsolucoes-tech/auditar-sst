@@ -1,0 +1,41 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'neon_device_auth_v1.dart';
+import 'neon_sync_transport_v1.dart';
+import 'neon_operational_drafts_v1.dart';
+import 'sst_risk_documents_models_v1.dart';
+import 'sst_pet_nr33_models_v1.dart';
+const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',epoch='sst-homologacao-20261207';
+void check(bool b,String msg){if(!b)throw StateError(msg);}
+Future<void> fails(Future<void> Function() f,String code)async{try{await f();}on CentralSyncException catch(e){check(e.code==code,e.code);return;}throw StateError('expected '+code);}
+Future<void> main()async{
+ final token=['e30',base64Url.encode(utf8.encode(jsonEncode({'sub':'qa','exp':DateTime.now().millisecondsSinceEpoch~/1000+3600}))).replaceAll('=',''),'sig'].join('.');
+ final auth=NeonDeviceAuth(origin:Uri.parse('https://qa.example'),epoch:epoch,sender:(m,u,t,b)async=>CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':token,'profile':{'ok':true,'account':'qa','name':'QA','role':'tecnico','requiresCompanyAssignment':false,'companies':[{'id':c,'name':'QA','role':'technician'}]}})));
+ await auth.login('qa@example.com','password');
+ final stored=<String,String>{};
+ var corrupt=false,requests=0;
+ final client=NeonOperationalDrafts(auth:auth,company:c,sender:(m,u,t,b)async{
+  requests++;final parts=u.pathSegments,kind=parts[4],id=parts[5],key=kind+'/'+id;
+  final data=b==null?null:jsonDecode(b) as Map<String,dynamic>;
+  final old=stored[key],conflict=data!=null&&old!=null&&data['snapshot']!=old&&data['baseVersion']==0;
+  if(data!=null&&!conflict)stored[key]=data['snapshot'] as String;
+  final raw=stored[key];
+  return CentralResponse(conflict?409:200,jsonEncode({'ok':!conflict,'code':conflict?'DRAFT_CONFLICT':null,'kind':kind,'draftId':id,'revision':raw==null?0:1,'snapshot':raw,'fingerprint':raw==null?null:corrupt?'wrong':sha256.convert(utf8.encode(raw)).toString(),'status':'draft','authorizesWork':false}));
+ });
+ for(final kind in SstRiskDocKind.values){
+  final d=SstRiskDocDraft(id:'qa-doc-1',kind:kind,companyId:c,activity:'QA');
+  final r=await client.saveRisk(d,baseVersion:0);
+  check(r.revision==1&&!r.conflict,'save');
+  check(client.restoreRisk(kind,await client.readRisk(kind,d.id)).activity=='QA','restore');
+  final conflict=await client.saveRisk(d.copyWith(activity:'changed'),baseVersion:0);
+  check(conflict.conflict,'conflict');
+  await fails(()async{client.restoreRisk(kind,conflict);},'draft_requires_review');
+ }
+ final pet=SstPetDraft(id:'qa-pet-1',companyId:c,userId:'qa',values:{'activity':'QA'});
+ final r=await client.savePet(pet,baseVersion:0);
+ check(client.restorePet(r).value('activity')=='QA','PET restore');
+ await fails(()async{await client.savePet(const SstPetDraft(id:'qa-pet-2',companyId:c,userId:'other'),baseVersion:0);},'scope_mismatch');
+ corrupt=true;await fails(()async{await client.readPet(pet.id);},'invalid_response');
+ final before=requests;auth.logout();await fails(()async{await client.readPet(pet.id);},'authentication_required');check(requests==before,'revoked session blocked');
+ print('NEON_OPERATIONAL_DRAFTS_TEST_OK');
+}
