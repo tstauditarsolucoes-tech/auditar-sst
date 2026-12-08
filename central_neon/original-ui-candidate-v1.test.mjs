@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {Script} from 'node:vm';
+import {patchOriginalNavigation} from './original-panel-navigation-fix-v1.mjs';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
@@ -23,7 +25,7 @@ test('UI candidate cannot mount by default or production',async()=>{
  await assert.rejects(loadOriginalUiCandidate({directory,environment:'homologacao'}),/candidate_disabled/);
  await assert.rejects(loadOriginalUiCandidate({directory,environment:'production',compatibilityReady:true}),/candidate_disabled/);
 });
-test('professional layer preserves all original scripts, form IDs and supports rollback',async()=>{
+test('professional layer patches navigation only and preserves form IDs and rollback',async()=>{
  const names=['src/public/index.html','src/public/cliente-original.js','src/public/auditar-transport.js'];
  const source={};
  for(const n of names)source[n]=(await readFile(resolve(directory,n))).toString('base64');
@@ -32,7 +34,14 @@ test('professional layer preserves all original scripts, form IDs and supports r
  const pro=loadEmbeddedOriginalUi({source,environment:'homologacao',compatibilityReady:true,professional:true});
  const old=await base(new Request(origin+'/')).text(),html=await pro(new Request(origin+'/')).text();
  assert.equal(html.replace('<link rel="stylesheet" href="/panel-professional-v15.css">\r\n',''),old);
- for(const p of ['/cliente-original.js','/auditar-transport.js'])assert.equal(await pro(new Request(origin+p)).text(),await base(new Request(origin+p)).text());
+ const original=await base(new Request(origin+'/cliente-original.js')).text();
+ const patched=await pro(new Request(origin+'/cliente-original.js')).text();
+ assert.notEqual(patched,original);
+ assert.equal(patched,patchOriginalNavigation(original));
+ assert.equal(await pro(new Request(origin+'/auditar-transport.js')).text(),await base(new Request(origin+'/auditar-transport.js')).text());
+ assert.doesNotThrow(()=>new Script(patched));
+ assert.throws(()=>patchOriginalNavigation('not the original'),/anchor_mismatch/);
+ assert.throws(()=>patchOriginalNavigation(patched),/anchor_mismatch/);
  const r=pro(new Request(origin+'/panel-professional-v15.css'));assert.equal(r.status,200);assert.equal(r.headers.get('Content-Type'),'text/css; charset=utf-8');assert.deepEqual(Buffer.from(await r.arrayBuffer()),css);
  assert.equal(base(new Request(origin+'/panel-professional-v15.css')),null);
  assert.equal(pro(new Request(origin+'/panel-professional-v15.css',{method:'POST'})).status,405);
