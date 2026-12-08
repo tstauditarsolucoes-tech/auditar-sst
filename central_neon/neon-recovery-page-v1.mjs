@@ -22,9 +22,9 @@ const js="const base="+JSON.stringify(auth+'/neondb/auth')+";\n"+[
 ].join('\n');
 export function recoveryPage(request,env){
  const u=new URL(request.url);
- if(u.origin!==origin||u.search||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||env.SST_ENVIRONMENT!=='homologacao'||env.SST_RECOVERY_UI!=='true'||request.method!=='GET')return null;
+ if(u.origin!==origin||[...u.searchParams.keys()].some(k=>!['utm_source','utm_medium','utm_campaign'].includes(k))||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||env.SST_ENVIRONMENT!=='homologacao'||env.SST_RECOVERY_UI!=='true'||request.method!=='GET')return null;
  const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src "+auth+"; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
- if(u.pathname===path)return new Response(html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+ if(u.pathname===path||u.pathname===path+'/')return new Response(html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
  if(u.pathname===path+'.js')return new Response(js,{headers:{...headers,'Content-Type':'application/javascript; charset=utf-8'}});
  if(u.pathname===path+'.css')return new Response(css,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
  return null;
