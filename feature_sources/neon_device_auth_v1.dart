@@ -266,6 +266,47 @@ class NeonDeviceAuth {
       })().timeout(const Duration(seconds:25));
     }finally{client.close(force:true);}
   }
+  bool _agendaTaskValid(dynamic x,String companyId){
+    return x is Map&&x['companyId']==companyId&&x['id'] is String&&_companyUuid.hasMatch(x['id'] as String)&&x['technicianId'] is String&&_companyUuid.hasMatch(x['technicianId'] as String)&&x['title'] is String&&x['description'] is String&&x['scheduledAt'] is String&&DateTime.tryParse(x['scheduledAt'] as String)!=null&&x['dueAt'] is String&&((x['dueAt'] as String).isEmpty||DateTime.tryParse(x['dueAt'] as String)!=null)&&const ['planned','in_progress','blocked','done','cancelled'].contains(x['status']);
+  }
+  Future<Map<String,dynamic>> companyAgenda(String companyId)async{
+    final d=await _agendaRequest(companyId);
+    final tasks=d['tasks'];
+    if(tasks is! List||tasks.length>300||tasks.any((x)=>!_agendaTaskValid(x,companyId))||d['truncated'] is! bool||d['generatedAt'] is! String)_denied('invalid_response');
+    return d;
+  }
+  Future<Map<String,dynamic>> createVisit(String companyId,{required String technicianId,required String title,required String description,required DateTime scheduledAt,DateTime? dueAt,required String requestId,required bool confirmed})async{
+    if(_profile?.globalAdmin!=true)_denied('forbidden');
+    if(!_companyUuid.hasMatch(technicianId)||title.trim().length<4||title.length>140||description.length>1800||!RegExp(r'^[A-Za-z0-9_-]{8,120}$').hasMatch(requestId)||(dueAt!=null&&dueAt.isBefore(scheduledAt))||!confirmed)_denied('invalid_request');
+    final d=await _agendaRequest(companyId,data:{'operation':'create','companyId':companyId,'technicianId':technicianId,'title':title.trim(),'description':description.trim(),'scheduledAt':scheduledAt.toUtc().toIso8601String(),if(dueAt!=null)'dueAt':dueAt.toUtc().toIso8601String(),'requestId':requestId},adminOnly:true);
+    final task=d['task'];
+    if(!_agendaTaskValid(task,companyId)||task['technicianId']!=technicianId||task['title']!=title.trim())_denied('invalid_response');
+    return Map<String,dynamic>.from(task as Map);
+  }
+  Future<Map<String,dynamic>> updateVisitStatus(String companyId,String taskId,{required String status,required String reason,required bool confirmed})async{
+    if(!_companyUuid.hasMatch(taskId)||!const ['in_progress','blocked','done','cancelled'].contains(status)||reason.length>500||(const ['blocked','done'].contains(status)&&reason.trim().length<5)||!confirmed)_denied('invalid_request');
+    if(status=='cancelled'&&_profile?.role!='admin')_denied('forbidden');
+    final d=await _agendaRequest(companyId,data:{'operation':'status','taskId':taskId,'status':status,'reason':reason.trim()},adminOnly:status=='cancelled');
+    final task=d['task'];
+    if(!_agendaTaskValid(task,companyId)||task['id']!=taskId||task['status']!=status)_denied('invalid_response');
+    return Map<String,dynamic>.from(task as Map);
+  }
+  Future<Map<String,dynamic>> _agendaRequest(String companyId,{Map<String,dynamic>? data,bool adminOnly=false})async{
+    final t=_token,p=_profile,g=_generation;
+    bool allowed(DeviceProfile? x)=>x!=null&&(!adminOnly||x.globalAdmin)&&const ['admin','tecnico'].contains(x.role)&&x.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role));
+    if(t==null||p==null||!_companyUuid.hasMatch(companyId)||!allowed(p))_denied('forbidden');
+    try{
+      _claims(t);
+      final r=await _request(data==null?'GET':'POST','/api/v1/operations/agenda',t,data==null?null:jsonEncode(data),external:true,query:data==null?{'companyId':companyId}:null);
+      if(g!=_generation||_profile?.account!=p.account||!allowed(_profile))_denied('session_closed');
+      final d=r['data'];
+      if(d is! Map<String,dynamic>||d['ok']!=true)_denied('invalid_response');
+      return d;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
   Future<Map<String,dynamic>> adminOverview()async{
     final d=await _adminRead('overview');
     const keys=['users','activeUsers','companies','pendingCorrections','inspections','verifiedDocuments','syncRecords'];
