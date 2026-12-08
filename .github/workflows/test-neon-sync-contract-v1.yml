@@ -5,6 +5,9 @@ on:
     paths:
       - 'feature_sources/neon_sync_transport_v1.dart'
       - 'feature_sources/neon_sync_transport_test_v1.dart'
+      - 'feature_sources/neon_device_auth_v1.dart'
+      - 'feature_sources/neon_device_auth_test_v1.dart'
+      - 'central_neon/device-auth*'
       - 'central_neon/sync_epoch*'
       - '.github/workflows/test-neon-sync-contract-v1.yml'
   workflow_dispatch:
@@ -37,3 +40,6 @@ jobs:
       - run: dart analyze feature_sources/neon_sync_transport_v1.dart
       - run: dart analyze feature_sources/neon_sync_transport_test_v1.dart
       - run: dart feature_sources/neon_sync_transport_test_v1.dart
+      - run: dart analyze feature_sources/neon_device_auth_v1.dart
+      - run: dart analyze feature_sources/neon_device_auth_test_v1.dart
+      - run: dart feature_sources/neon_device_auth_test_v1.dart
