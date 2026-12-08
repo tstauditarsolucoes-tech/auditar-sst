@@ -1,0 +1,38 @@
+name: SST - rota PDF publicada e bloqueada
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-neon-pdf-route-closed-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Validar HTTP sem credencial nem dados reais
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, json
+          base = 'https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
+          def req(path, method='GET', data=None):
+              request=urllib.request.Request(base+path,method=method,data=data,headers={'Content-Type':'application/json'} if data is not None else {})
+              try:
+                  with urllib.request.urlopen(request,timeout=30) as r:
+                      return r.status,json.load(r)
+              except urllib.error.HTTPError as e:
+                  return e.code,json.load(e)
+          status,d=req('/api/health')
+          assert status==200 and d.get('configured') is False and d.get('apiEnabled') is False and d.get('storageEnabled') is False
+          print('HEALTH_CLOSED_OK')
+          status,d=req('/api/v1/device/session')
+          assert status==503 and d.get('error')=='homologation_disabled'
+          print('SESSION_CLOSED_OK')
+          status,d=req('/api/v1/companies/00000000-0000-4000-8000-000000000001/external-reports/00000000-0000-4000-8000-000000000002/storage-check','POST',b'{"confirmedNewDataSource":true}')
+          assert status==503 and d.get('error')=='homologation_disabled'
+          print('PDF_ROUTE_CLOSED_OK')
+          status,d=req('/api/qa/infrastructure')
+          assert status==404
+          print('TEMPORARY_PROBE_CLOSED_OK')
+          PY
