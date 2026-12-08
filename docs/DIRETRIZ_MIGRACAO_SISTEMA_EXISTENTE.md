@@ -36,3 +36,26 @@ Os testes isolados de interface e sincronização anteriores foram aprovados (in
 - Auditar Ponto RH também permanece fora desta migração.
 
 A presente atualização é documental e de verificação de catálogo, sem alteração de código operacional, usuários, banco, CIPA, EPI ou implantação. Próxima etapa depende de recuperar fontes verificáveis e preparar servidor de destino com credenciais restritas.
+
+## Reenvio do ZIP original do Apps Script — 08/12/2026
+
+Recebido drive-download-20261207T195358Z-1-001.zip, 199783 bytes, SHA-256 d1c29623998cdd4d8cc007b881671810eb158dbdd0f7643af41317d609fc1b8b. Verificação CRC de todos os membros sem erros. 14 arquivos, 12 conteúdos distintos após ignorar diferenças de espaços nas extremidades; 519 declarações textuais de função nas 12 fontes. Contagem por expressão regular, não análise AST/executabilidade.
+
+| Fonte de referência | Declarações de função | Uso |
+|---|---:|---|
+| gs central.txt | 93 | Central, API legada, sincronização, Drive e IA |
+| ClientPortal.txt | 174 | Interface HTML original Apps Script |
+| ClientPortalBackend.txt | 82 | Backend do cliente |
+| multiuser.txt | 34 | Usuários e permissões |
+| GrupoEmpresariais.txt | 66 | Grupos e unidades |
+| clientPortalmanager.txt | 30 | Administração de painéis |
+| ClientPortalTreatments.gs | 8 | Tratativas |
+| WorksiteFollowupCloud.gs | 2 | Obras |
+| OperationalAgendaV1.txt | 8 | Agenda |
+| biblioteca tecnica.txt | 2 | Biblioteca |
+| igmil, alertas.txt | 19 | E-mails e alertas |
+| tratativas.txt | 1 | Supervisão técnica |
+
+As cópias .txt de WorksiteFollowupCloud e ClientPortalTreatments são equivalentes às .gs após trim. O arquivo ClientPortal.txt tem 316909 bytes e SHA-1 17640e74a5e803f1d2ca2a50e70c3488b1eb6886; script inline extraído sem alterações tem 182393 bytes e SHA-1 5116e7b0d006256fea99ba4a6a05405b62d0acf0. Não coincidem com os hashes da referência Vercel (index.html 6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196 e cliente-original.js 4deba2d7356c37320bf30ff9f04c6939c497855f). O ZIP é fonte legada válida para paridade funcional, não recuperação comprovada dos arquivos exatos da publicação. Não substituir painel às cegas.
+
+Dependências Apps Script detectadas: SpreadsheetApp, DriveApp, PropertiesService, ScriptApp, LockService, CacheService, HtmlService, ContentService, Utilities, Session, GmailApp, MailApp, UrlFetchApp e google.script.run no HTML. Migrar por equivalência, não executar os .gs diretamente como Node.js. EpiSync, Index gerencial, Votacao e appsscript.json não estão neste ZIP; histórico anterior relata recebimento separado, mas os bytes integrais dessas fontes não foram verificados nesta etapa (manifesto textual está no histórico). Não versionar fontes brutas sem revisão de segredos/dados pessoais. Não houve publicação, alteração de banco, CIPA ou EPI. 
