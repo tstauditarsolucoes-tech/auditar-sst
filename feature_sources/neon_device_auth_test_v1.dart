@@ -94,5 +94,36 @@ Future<void> main()async{
  libraryMode='denied';
  await fails(()async{await library.knowledgeModels(limit:20);},'forbidden');
  check(library.profile==null,'revocation closes session');
+ // Original IA transport, selected local company resolved in authenticated profile.
+ final aiProfile=CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,
+  'token':t,'profile':{'ok':true,'account':'qa1','name':'QA','role':'tecnico',
+  'companies':[{'id':c,'name':'QA','role':'technician','legacyId':'legacy-a'}],
+  'requiresCompanyAssignment':false}}));
+ var aiCalls=0,aiMode='ok';
+ final aiPending=Completer<CentralResponse>();
+ final ai=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+  sender:(_,__,___,____)async=>aiProfile,
+  aiSender:(method,uri,bearer,body)async{
+   aiCalls++;
+   check(method=='POST'&&uri.path=='/api/v1/companies/'+c+'/ai/assistant'&&bearer==t,'AI scope and auth');
+   final data=jsonDecode(body!);
+   check(data['companyId']==c&&data['mode']=='checklist_photo'&&data['images'][0]=='qa-image','original payload preserved');
+   if(aiMode=='rate')return const CentralResponse(429,'');
+   if(aiMode=='pending')return aiPending.future;
+   return CentralResponse(200,jsonEncode({'ok':true,'result':{'description':'QA'},'model':'qa'}));
+  });
+ final payload=<String,dynamic>{'mode':'checklist_photo','images':['qa-image']};
+ await fails(()async{await ai.originalAi('legacy-a',payload);},'authentication_required');
+ await ai.login('qa@example.com','qa-password');
+ await fails(()async{await ai.originalAi(other,payload);},'forbidden');
+ await fails(()async{await ai.originalAi('legacy-a',{...payload,'companyId':other});},'forbidden');
+ await fails(()async{await ai.originalAi('legacy-a',{...payload,'syncKey':'qa'});},'invalid_request');
+ check(aiCalls==0,'invalid AI requests not sent');
+ check((await ai.originalAi('legacy-a',payload))['ok']==true,'AI response');
+ aiMode='rate';await fails(()async{await ai.originalAi(c,payload);},'ai_rate_limit');
+ aiMode='pending';final pendingAi=ai.originalAi(c,payload);ai.logout();
+ aiPending.complete(CentralResponse(200,jsonEncode({'ok':true,'result':{},'model':'qa'})));
+ await fails(()async{await pendingAi;},'session_closed');
+ check(aiCalls==3,'AI never automatically retried');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }
