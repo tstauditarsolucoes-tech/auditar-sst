@@ -149,3 +149,84 @@
 #dashboard .nc20-empty{padding:16px;text-align:center;background:#f5f8fb;border-radius:8px}
 #dashboard .nc20-center [hidden]{display:none!important}
 @media(max-width:600px){#dashboard .nc20-home,#dashboard .nc20-center{padding:12px}#dashboard .nc20-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* V21 — visual hierarchy and responsive layout, no changes to navigation or data. */
+@media screen {
+ body:has(#dashboard:not(.hidden)){--sst-bg:#f2f5f8;--sst-border:#dce4ec;--sst-side:244px;--sst-top:68px;--sst-text:#20364b}
+ body:has(#dashboard:not(.hidden)) .site-head{background:#102f4f!important;border-bottom:3px solid #2b9d75!important}
+ body:has(#dashboard:not(.hidden)) .portal-nav{padding:16px 12px;background:#102f4f!important}
+ .portal-nav nav button{min-height:42px;border-radius:8px;letter-spacing:.005em;white-space:normal;text-align:left}
+ .portal-nav nav button.nav-active,.portal-nav nav button.v57-active{background:#265674!important;box-shadow:inset 3px 0 #63d7a4!important}
+ .portal-nav nav button span{line-height:1.35}
+ #dashboard .welcome-strip{background:#fff;border:1px solid var(--sst-border);border-radius:14px;padding:18px 20px;box-shadow:0 2px 8px #102f4f08}
+ #dashboard .welcome-strip h1{font-size:clamp(23px,2vw,30px);color:#102f4f;margin:0 0 5px}
+ #dashboard .welcome-strip .muted{font-size:14px}
+ #dashboard .welcome-tools{flex-wrap:wrap}
+ #dashboard .welcome-tools button,#dashboard .v53-company-actions button{min-height:40px}
+ #dashboard .v53-breadcrumb{padding:8px 0 12px;gap:10px;font-size:13px}
+ #dashboard .unified-company{padding:0;background:transparent;border:0;box-shadow:none;min-width:0}
+ #dashboard .v51-controlbar{background:#fff;border:1px solid var(--sst-border);padding:12px;border-radius:12px}
+ #dashboard .v51-period.active{background:#e1f2eb!important;color:#145d48!important;border-color:#a7d7c5!important}
+ #dashboard .exec-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+ #dashboard .exec-card{border:1px solid var(--sst-border);background:#fff;border-radius:12px;box-shadow:0 2px 8px #102f4f08}
+ #dashboard .exec-card .metric-value{font-size:30px;letter-spacing:-.035em}
+ #dashboard .exec-card .metric-hint{font-size:12px}
+ #dashboard .nc20-home,#dashboard .nc20-center{padding:20px;margin:12px 0;border-radius:14px}
+ #dashboard .nc20-heading h2{font-size:21px;font-weight:750;letter-spacing:-.02em}
+ #dashboard .nc20-heading p{font-size:13px}
+ #dashboard .nc20-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px}
+ #dashboard button.nc20-card{position:relative;padding:16px;min-height:122px;border:1px solid var(--sst-border);border-left:4px solid var(--nc-color);background:var(--nc-bg);border-radius:12px;transition:box-shadow .15s ease,transform .15s ease}
+ #dashboard button.nc20-card:hover{background:var(--nc-bg);box-shadow:0 4px 12px #102f4f18;transform:translateY(-2px)}
+ #dashboard .nc20-card span{font-size:14px;font-weight:700;color:var(--nc-color)}
+ #dashboard .nc20-card strong{font-size:34px}
+ #dashboard .nc20-card small{font-size:12px}
+ #dashboard .nc20-controls{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));padding:14px;background:#f6f8fa;border:1px solid var(--sst-border);border-radius:10px}
+ #dashboard .nc20-field{font-size:13px}
+ #dashboard .nc20-field :is(input,select){min-height:42px}
+ #dashboard .nc20-item{padding:16px 18px;background:#fff;box-shadow:0 1px 3px #102f4f08}
+ #dashboard .nc20-item h3{font-size:16px;line-height:1.4}
+ #dashboard .nc20-details{font-size:14px}
+ #dashboard .nc20-details summary{padding:8px 0}
+ #dashboard .nc20-status{font-size:12px;border-radius:6px;background:#edf2f7;padding:5px 8px}
+ #dashboard .v56-chart-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+ #dashboard .v56-chart-card{padding:18px;background:#fff}
+ #dashboard .v56-chart-title h3,#dashboard .v54-module-head h3{font-size:17px;font-weight:700}
+ #dashboard .v56-legend-row,#dashboard .v56-bar-row span{font-size:13px}
+ #dashboard .v56-home-head h2{font-size:21px;color:#102f4f}
+ #dashboard .v56-home-head p{font-size:13px}
+ #dashboard .v54-module-layout{gap:14px}
+ #dashboard .v54-module,#dashboard .executive-box{padding:18px}
+ #dashboard .improvement-card{padding:16px;border:1px solid var(--sst-border);border-radius:12px;background:white}
+ #dashboard .improvement-card h4{font-size:16px;line-height:1.4}
+ #dashboard .improvement-card p,#dashboard .v54-row p{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+ #dashboard .v55-photo-card img{object-fit:contain;background:#edf2f7;border-radius:8px;max-width:100%}
+ #dashboard .portal-table{font-size:13px}
+ #dashboard .portal-table th{background:#edf3f7;color:#243c53;font-weight:700}
+ #dashboard .portal-table td{overflow-wrap:anywhere}
+ #dashboard .v53-company{padding:18px}
+ #dashboard .v53-company h4{font-size:17px}
+ #dashboard .v53-mini{border:1px solid #e0e8ef;border-radius:9px}
+ #dashboard .v53-kpi b{font-size:30px}
+ #dashboard .v53-empty,#dashboard .v56-empty-chart{font-size:13px;line-height:1.5;border-radius:10px}
+ @media(min-width:901px) and (max-width:1150px){body:has(#dashboard:not(.hidden)){--sst-side:210px}}
+ @media(max-width:900px){
+  body:has(#dashboard:not(.hidden)) .portal-nav{padding:8px 10px}
+  .portal-nav nav button{white-space:nowrap;min-height:44px}
+  #dashboard .welcome-strip{padding:14px;gap:12px}
+  #dashboard .welcome-tools{width:100%;align-items:flex-end}
+  #dashboard .context-picker-label{flex:1;min-width:0}
+  #dashboard .context-picker-label select{width:100%;min-width:0;max-width:none}
+  #dashboard .nc20-home,#dashboard .nc20-center,#dashboard .v54-module,#dashboard .v56-chart-card{padding:14px}
+  #dashboard .nc20-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #dashboard button.nc20-card{min-height:108px;padding:12px}
+  #dashboard .nc20-card strong{font-size:29px}
+  #dashboard .nc20-controls{grid-template-columns:1fr;padding:10px}
+  #dashboard .nc20-item{padding:12px}
+  #dashboard .v56-chart-grid{grid-template-columns:minmax(0,1fr)}
+  #dashboard .exec-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dashboard .exec-card .metric-value{font-size:24px}
+  #dashboard .portal-table{font-size:12px}
+ }
+ @media(max-width:360px){#dashboard .exec-metrics{grid-template-columns:1fr}}
+ @media(prefers-reduced-motion:reduce){#dashboard button.nc20-card{transition:none!important;transform:none!important}}
+}
