@@ -11,6 +11,16 @@ const routes=Object.freeze({
  clientPortalEvidenceQueue:{sql:'SELECT auditar_sst.original_evidence_queue_v1($1::uuid) AS result',argc:1},
  clientPortalAdminStats:{sql:'SELECT auditar_sst.legacy_portal_admin_stats() AS result',argc:0,admin:true},
  agBootstrap:{sql:'SELECT auditar_sst.business_catalog() AS result',argc:0,admin:true},
+ agAvailablePanels:{sql:`WITH catalogs AS (
+ SELECT auditar_sst.legacy_portal_catalog(NULL,false) AS companies, auditar_sst.business_catalog() AS groups
+ ), panels AS (
+ SELECT jsonb_build_object('id',c->>'id','name',c->>'name','cnpj',c->>'cnpj','linkedUnitId',
+ coalesce((SELECT min(u->>'id') FROM jsonb_array_elements(groups->'units') u WHERE u->>'companyId'=c->>'id'),''))
+ AS panel FROM catalogs CROSS JOIN LATERAL jsonb_array_elements(companies->'companies') c
+ WHERE companies->>'ok'='true' AND groups->>'ok'='true'
+ AND (SELECT count(*) FROM jsonb_array_elements(groups->'units') u WHERE u->>'companyId'=c->>'id')<=1
+ )
+ SELECT jsonb_build_object('ok',true,'panels',coalesce(jsonb_agg(panel ORDER BY panel->>'name',panel->>'id'),'[]'::jsonb)) AS result FROM panels`,argc:0,admin:true},
  clientPortalTreatmentTopics:{sql:'SELECT auditar_sst.treatment_topics($1::uuid) AS result',argc:1},
  clientPortalTreatmentList:{sql:'SELECT auditar_sst.treatment_list($1::uuid,$2::text) AS result',argc:2},
  clientTreatmentEmailPrefsGet:{sql:'SELECT auditar_sst.treatment_email_preferences($1::uuid,NULL::jsonb) AS result',argc:1}
