@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/backup_sst_server_v1.py'
       - 'tools/test_backup_sst_server_v1.py'
+      - 'tools/test_sst_backup_restore_roundtrip_v1.sh'
       - '.github/workflows/test-sst-backup-v1.yml'
   workflow_dispatch:
 permissions:
@@ -12,9 +13,14 @@ permissions:
 jobs:
   backup-qa:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - run: python3 tools/test_backup_sst_server_v1.py
+
+      - name: Instalar age
+        run: sudo apt-get update && sudo apt-get install -y age
+      - name: Restaurar backup criptografado em PostgreSQL 18 descartável
+        run: bash tools/test_sst_backup_restore_roundtrip_v1.sh
