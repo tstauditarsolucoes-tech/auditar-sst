@@ -19,7 +19,7 @@ jobs:
               with urllib.request.urlopen(base+path,timeout=30) as r:
                   assert r.status==200 and hashlib.sha1(r.read()).hexdigest()==sha
                   assert 'no-store' in r.headers['Cache-Control']
-          for method,args,code in [('clientPortalStartData',[],401),('agUnifiedLogin',[],400),('agUnifiedLogin',['unknown@example.test','not-a-real-password'],401)]:
+          for method,args,code in [('clientPortalStartData',[],401),('clientPortalAdminPendingValidations',[],401),('clientPortalEvidenceQueue',['00000000-0000-4000-8000-000000000001'],401),('agUnifiedLogin',[],400),('agUnifiedLogin',['unknown@example.test','not-a-real-password'],401)]:
               req=urllib.request.Request(base+'/api/legacy',data=json.dumps({'method':method,'args':args}).encode(),method='POST',headers={'Origin':base,'Content-Type':'application/json'})
               try:
                   urllib.request.urlopen(req,timeout=30)
