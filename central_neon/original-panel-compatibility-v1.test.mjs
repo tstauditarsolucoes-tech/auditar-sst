@@ -6,12 +6,13 @@ import {createOriginalPanelCompatibility} from './original-panel-compatibility-v
 const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech',email='admin@example.test';
 const env={NEON_BRANCH_ID:'br-noisy-mode-bess53yc',SST_ENVIRONMENT:'homologacao',SST_ORIGINAL_PANEL_QA:'true',SST_ADMIN_QA_EMAIL:email,SST_LOGIN_LIMIT_SECRET:'x'.repeat(32),SST_DATABASE_URL:'postgresql://auditar_sst_native_login:qa@ep-divine-butterfly-bea0o7k0.c-9.us-east-2.aws.neon.tech/neondb'};
 const req=(method,args=[],token='',site=origin)=>new Request(origin+'/api/legacy',{method:'POST',headers:{Origin:site,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({method,args})});
-function fixture({allowed=true,role='admin',authOK=true}={}){
+function fixture({allowed=true,role='admin',authOK=true,clientEligible=false}={}){
  let calls=[],authCalls=0,closed=0;const sessions=new Map();
  const transaction=async(subject,fn)=>fn(async(sql,args=[])=>{
  calls.push([subject,sql,args]);let result;
  if(sql.includes('native_login_allow_v1'))return {rows:[{allowed}]};
  if(sql.includes('device_session'))result={ok:true,role,globalLegacyAccess:true,account:'qa-subject',name:'Administrador QA'};
+ else if(sql.includes('original_client_login_profile_v1'))result=clientEligible?{ok:true,role:'cliente',name:'Cliente QA',account:'qa-subject'}:{ok:false};
  else if(sql.includes('original_panel_session_v1')){
  const [mode,h,ttl]=args;
  if(mode==='issue'){assert.equal(subject,'qa-subject');assert.ok(ttl<=600&&ttl>0);sessions.set(h,subject);result={ok:true};}
@@ -36,7 +37,7 @@ test('original login contract, hashed session, authenticated read and actual log
 });
 test('bad origin and unknown account rejected without auth; no session on denied or invalid login',async()=>{
  const f=fixture();assert.equal((await f.h(req('agUnifiedLogin',[email,'qa-password'],'','https://other.test'))).status,403);
- assert.equal((await f.h(req('agUnifiedLogin',['other@example.test','qa-password']))).status,401);assert.equal(f.calls.length,0);
+ assert.equal((await f.h(req('agUnifiedLogin',['other@example.test','qa-password']))).status,403);assert.equal(f.sessions.size,0);
  for(const opts of [{allowed:false},{role:'tecnico'},{authOK:false}]){
  const x=fixture(opts);assert.notEqual((await x.h(req('agUnifiedLogin',[email,'qa-password']))).status,200);assert.equal(x.sessions.size,0);
  }
@@ -79,4 +80,10 @@ test('live plan mutations enforce client/staff roles and company scope',async()=
  assert.equal(calls.at(-1)[1][2],mode);assert.match(calls.at(-1)[0],/original_live_plan_v1/);
  }
  calls.length=0;assert.equal((await runReportExtension({payload:{method:'clientPortalLivePlanRead',args:[c,f]},subject:'qa',transaction:make('cliente')})).status,200);assert.equal(calls[0][0],'SET TRANSACTION READ ONLY');
+});
+
+test('verified assigned client can authenticate; other accounts receive no session',async()=>{
+ const f=fixture({clientEligible:true}),r=await f.h(req('agUnifiedLogin',['client@example.test','qa-password']));assert.equal(r.status,200);const d=await r.json();assert.equal(d.user.role,'cliente');assert.equal(f.sessions.size,1);
+ const denied=fixture(),x=await denied.h(req('agUnifiedLogin',['unknown@example.test','qa-password']));assert.equal(x.status,403);assert.equal(denied.sessions.size,0);
+ const invalid=fixture({clientEligible:true,authOK:false});assert.equal((await invalid.h(req('agUnifiedLogin',['client@example.test','wrong']))).status,401);assert.equal(invalid.sessions.size,0);
 });
