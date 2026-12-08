@@ -128,3 +128,14 @@ test('published PDF reads restricted to client with exact UUID scope',async()=>{
  assert.equal((await h(req('clientPortalPublishedPdfFile',[company,'GERAL',id]))).status,400);
  const staff=fixture();assert.equal((await createLegacyReadRouter({...staff,enabled:true})(req('clientPortalPublishedPdfList',[company]))).status,403);
 });
+
+test('global alert center is admin-only and company alerts use one scoped UUID',async()=>{
+ const adm=fixture(),h=createLegacyReadRouter({...adm,enabled:true});
+ assert.equal((await h(req('clientPortalAdminAlerts',[]))).status,200);
+ assert.deepEqual(adm.calls.at(-1),['SELECT auditar_sst.original_alert_center_v1(NULL) AS result',[]]);
+ const f=fixture('cliente',false),client=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await client(req('clientPortalAdminAlerts',[]))).status,403);
+ assert.equal((await client(req('clientPortalCompanyAlerts',[company]))).status,200);
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_alert_center_v1($1::uuid) AS result',[company]]);
+ assert.equal((await client(req('clientPortalCompanyAlerts',['GERAL']))).status,400);
+});
