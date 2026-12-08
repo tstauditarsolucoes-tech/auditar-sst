@@ -48,12 +48,12 @@ jobs:
               assert z.namelist() == ['index.mjs'] and z.testzip() is None
           encoded = base64.b64encode(data).decode('ascii')
           # Only publish blob identifiers, not code in logs. No branch or tag is changed.
-          for i in range(0, len(encoded), 32000):
-              chunk = encoded[i:i+32000]
+          for i in range(0, len(encoded), 96000):
+              chunk = encoded[i:i+96000]
               req = urllib.request.Request(api + '/git/blobs', data=json.dumps({'content':chunk,'encoding':'utf-8'}).encode(), headers={**headers,'Content-Type':'application/json'}, method='POST')
               with urllib.request.urlopen(req,timeout=30) as r:
                   result = json.load(r)
               assert result['sha'] == hashlib.sha1(('blob '+str(len(chunk))+'\0').encode()+chunk.encode()).hexdigest()
-              print('SST_QA_CHUNK', i//32000, result['sha'], len(chunk))
+              print('SST_QA_CHUNK', i//96000, result['sha'], len(chunk))
           print('SST_QA_HANDOFF_OK', len(encoded), hashlib.sha256(data).hexdigest())
           PY
