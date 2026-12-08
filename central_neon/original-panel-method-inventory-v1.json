@@ -1,0 +1,220 @@
+{
+  "source": "src/public/cliente-original.js",
+  "sha1": "4deba2d7356c37320bf30ff9f04c6939c497855f",
+  "scope": "homologacao",
+  "total": 53,
+  "methods": [
+    {
+      "method": "agAvailablePanels",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agBootstrap",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "agBulkUnits",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agGetFile",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agGetPanelPdf",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agGroupRollup",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agLogout",
+      "status": "auth_contract_pending"
+    },
+    {
+      "method": "agPhotoEvidenceFile",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agPhotoEvidenceList",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agPublishVisit",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agSaveAction",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agSaveCipa",
+      "status": "cipa_paused"
+    },
+    {
+      "method": "agSaveGroup",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agSaveGroupUser",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agSaveUnit",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agSaveVisit",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agSyncGroupsFromApp",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agUnifiedLogin",
+      "status": "auth_contract_pending"
+    },
+    {
+      "method": "agUnitCompanyLogo",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agUnitPortalData",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agUploadFile",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "agVerifyEvidence",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminArchivePanel",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminArchivedPanels",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminCopyPanelConfig",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminPanelConfig",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminPendingValidations",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminRestorePanel",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminSaveClient",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminSaveManagementRecord",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminSavePanelConfig",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalAdminStats",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "clientPortalAdminUsers",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "clientPortalCompanyData",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "clientPortalCompanyLogo",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalData",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "clientPortalEvidencePhoto",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalEvidenceQueue",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalLogout",
+      "status": "auth_contract_pending"
+    },
+    {
+      "method": "clientPortalMyEvidence",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalPhotoEvidenceFile",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalPhotoEvidenceList",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalReportPdf",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalReviewEvidence",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalStartData",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "clientPortalSubmitEvidence",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalSubmitRequest",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalTreatmentInbox",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalTreatmentList",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "clientPortalTreatmentPost",
+      "status": "pending_mapping"
+    },
+    {
+      "method": "clientPortalTreatmentTopics",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "clientTreatmentEmailPrefsGet",
+      "status": "read_adapter_implemented"
+    },
+    {
+      "method": "clientTreatmentEmailPrefsSet",
+      "status": "pending_mapping"
+    }
+  ]
+}
