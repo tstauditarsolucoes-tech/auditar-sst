@@ -86,4 +86,17 @@ const photoGrid=host.children[0].children.find(n=>n.className==='nc25-photo-grid
 assert.equal(photoGrid.children.length,2);
 assert.equal(photoGrid.children[0].children[1].textContent,'Fotografia não disponível neste registro.');
 assert.equal(photoGrid.children[1].children[1].textContent,'Visualizar fotografia');
+assert.ok(css.includes('V26 — report library'));
+ctx.current={user:{role:'cliente'}};
+const companyReport={id:'company',permissions:{relatorios:true,naoConformidades:true,indicadores:true},inspections:[{title:'Relatório técnico',site:'Setor A',date:'2026-01-01'}]};
+const reportClient=ctx.nc26Reports(companyReport);assert.equal(reportClient.children.some(n=>n.className==='nc26-admin'),false);
+assert.equal(reportClient.children.find(n=>n.className==='nc26-report-list').children.length,1);
+ctx.current={user:{role:'admin'}};
+const reportAdmin=ctx.nc26Reports(companyReport);assert.ok(reportAdmin.children.some(n=>n.className==='nc26-admin'));
+const follow=ctx.nc26Followup(companyReport);follow.isConnected=true;
+ctx.call=(method,args,done)=>{assert.equal(method,'clientPortalFollowupOverview');assert.deepEqual(Array.from(args),['session','company']);done({ok:true,total:201,summary:{open:1,possibleRecurrences:1,external:1},items:[{title:'Proteção',site:'Produção',priority:'critical',status:'open',possible_recurrence_visits:2}]});};
+follow.children.find(n=>n.tag==='button').onclick();
+const out=follow.children.at(-1);
+assert.ok(out.children.some(n=>n.textContent.includes('1 de 201')));
+assert.ok(out.children.some(n=>n.children?.some(x=>x.textContent==='Produção')));
 console.log('BUNDLED_CLIENT_RENDER_OK');
