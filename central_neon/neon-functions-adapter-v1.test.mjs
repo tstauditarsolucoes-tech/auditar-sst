@@ -127,3 +127,12 @@ test('invalid JWT prevents internal and correction storage access',async()=>{
  for(const path of [internalPath,correctionPath])assert.equal((await h(mediaReq(path))).status,401);
  assert.equal(touched,0);
 });
+
+test('legacy reads require independent flag and verified JWT before DB',async()=>{
+ let touched=0;
+ const r=()=>new Request(origin+'/api/legacy',{method:'POST',headers:{Origin:origin,Authorization:'Bearer a.b.c','Content-Type':'application/json'},body:'{"method":"clientPortalData","args":[]}'});
+ const options={Pool:class{constructor(){touched++;}},makeAuth:()=>({verify:async()=>{throw Error('invalid');}}),preflight:async()=>{touched++;return {ok:true};}};
+ assert.equal((await createNeonFunctionsHandler({...options,env})(r())).status,503);
+ assert.equal((await createNeonFunctionsHandler({...options,env:{...env,SST_LEGACY_READ_QA:'true'}})(r())).status,401);
+ assert.equal(touched,0);
+});
