@@ -521,3 +521,13 @@
  @media(max-width:760px){#dashboard .nc32-board{grid-template-columns:1fr;overflow:visible}#dashboard .nc32-client-toolbar,#dashboard .nc32-attention,#dashboard .nc32-publications,#dashboard .nc32-home .nc30-client-hero{padding:12px}#dashboard .nc32-home .nc30-client-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}body.nc32-client-mode .v51-mobile-nav{display:flex;justify-content:space-around}#dashboard .nc32-alert{font-size:13px}}
  @media(prefers-reduced-motion:reduce){#dashboard .nc32-home,#dashboard .nc32-publications{animation:none!important}}
 }
+
+/* V33 — published document library. */
+@media screen {
+ #dashboard .nc33-pdf-library{margin-top:20px;padding-top:18px;border-top:1px solid #dce4ec}
+ #dashboard .nc33-pdf-list{display:grid;gap:8px}
+ #dashboard .nc33-pdf-list .nc29-row{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;margin:0}
+ #dashboard .nc33-pdf-info{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
+ #dashboard .nc33-pdf-list button{flex:0 0 auto;color:#176b54;background:#edf6f3;border:1px solid #b8d0c8;border-radius:8px;padding:10px 14px}
+ @media(max-width:600px){#dashboard .nc33-pdf-list .nc29-row{align-items:stretch;flex-direction:column}}
+}
