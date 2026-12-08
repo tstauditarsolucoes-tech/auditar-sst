@@ -67,7 +67,7 @@ Future<void> main()async{
   await bridge.saveNewRonda(id:ronda,originalRow:row(ronda),stagePhotos:()async{stages++;return photos;});
   final saved=(await db.query('sst_records',where:'id=?',whereArgs:[ronda])).single;
   final rondaPayload=jsonDecode(saved['payload'] as String) as Map;
-  check(rondaPayload['description']=='Original note'&&!rondaPayload.containsKey('photoPath')&&rondaPayload['photoAssets'].length==2,'two photo manifest in original row');
+  check(rondaPayload['description']=='Original note'&&rondaPayload['photoPath']=='/home/qa/private.jpg'&&rondaPayload['photoPath2']=='/home/qa/private2.jpg'&&rondaPayload['photoAssets'].length==2,'two photo manifest in original row');
   final pending=(await out.pending()).map((r)=>jsonDecode(r['change_json'] as String) as Map).singleWhere((r)=>r['id']==ronda);
   check(pending['payload']['company_id']==c,'ronda mapped company');
   check(!jsonEncode(pending).contains('/home/qa/'),'no local paths');

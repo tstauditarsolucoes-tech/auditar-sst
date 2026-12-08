@@ -75,6 +75,11 @@ class NeonOriginalSaveBridge {
   final raw=row['payload'];
   final sanitized=NeonOriginalRondaCodec.outbound(raw);
   final payload=jsonDecode(sanitized) as Map<String,dynamic>;
+  final localPayload=jsonDecode(raw as String) as Map<String,dynamic>;
+  for(final key in const ['photoPath','photoPath2']){
+   final value=localPayload[key];
+   if(value!=null&&value is! String)_fail('invalid_ronda_payload');
+  }
   if(payload.containsKey('photoAssets'))_fail('invalid_ronda_payload');
   await save(table:'sst_records',id:id,write:(tx)async{
    // This seam is for new records only. Existing edits need a separate
@@ -87,7 +92,13 @@ class NeonOriginalSaveBridge {
    final encoded=NeonOriginalRondaCodec.outbound(jsonEncode({...payload,'photoAssets':manifest}));
    // The original schema remains authoritative; save and outbox share
    // the same SQLite transaction, retaining all original non-media fields.
-   await tx.insert('sst_records',{...row,'payload':encoded});
+   final local=jsonDecode(encoded) as Map<String,dynamic>;
+   // Existing device-local references remain local. Mapping strips them
+   // from the outgoing record; browser capture does not need paths.
+   for(final key in const ['photoPath','photoPath2']){
+    if(localPayload[key] is String)local[key]=localPayload[key];
+   }
+   await tx.insert('sst_records',{...row,'payload':jsonEncode(local)});
   });
  }
  void close(){_closed=true;}
