@@ -6,6 +6,11 @@ on:
     paths:
       - '.github/workflows/test-neon-assembled-v1.yml'
       - 'tools/patch_neon_original_entry_qa_v1.py'
+      - 'tools/patch_neon_ronda_ai_bytes_v1.py'
+      - 'tools/patch_neon_ronda_report_evidence_v1.py'
+      - 'tools/patch_neon_pilot_entry_v1.py'
+      - 'tools/test_neon_assembled_entry_v1.py'
+      - 'feature_sources/neon_*.dart'
       - 'tools/audit_original_windows_web_v1.py'
       - 'tools/audit_original_save_calls_v1.py'
   workflow_dispatch:
