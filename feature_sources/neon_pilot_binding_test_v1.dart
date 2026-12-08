@@ -41,6 +41,7 @@ Future<void> main()async{
   await fails(()async{await attach(legacy);},'pilot_database_not_empty');
   check((await legacy.query('companies')).single['name']=='historical','legacy preserved');
   final binding=await attach(db);
+  await fails(()async{await attach(db);},'pilot_already_attached');
   await binding.recordEdit({'table':'companies','id':company,'companyId':company,'deleted':false,
     'localVersion':1,'baseServerVersion':0,'payload':{'name':'New QA'}});
   check((await db.query('companies')).single['name']=='New QA','new edit');

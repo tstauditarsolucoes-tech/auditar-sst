@@ -67,3 +67,11 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 - Cliente Dart neon_device_auth_v1: token somente em memória, perfil de empresa validado, transporte limitado à empresa selecionada, encerramento local da sessão e bloqueio de troca de conta. Não é cache de login offline e não revoga sessão no provedor; integração com telas e armazenamento seguro ainda pendentes.
 - neon_core_sqlite_adapter_v1: oito tabelas reconhecidas no DDL original: companies, worksites, sectors, workers, inspections, answers, non_conformities e action_plans. Valida schema em tempo de execução, campos obrigatórios e escopo; filhos da vistoria não têm company_id próprio, exigem pai válido. Atualiza sem REPLACE e preserva caminhos locais de assinatura/ASO/logo. Exclusões automáticas, outros módulos, campos novos, mapeamento legado e ordenação/deferimento de dependências em páginas ainda exigem revisão. Se o pai faltar ou o schema divergir, aborta a transação. Não ativar em base com histórico; o teste usa DDL reduzido de homologação, não a montagem real.
 - CI da autenticação e dos adaptadores foi configurada; novos resultados ainda precisam ser conferidos. Nenhum APK/EXE gerado, sem alterar main, aplicativos existentes, Gestão EPI ou Apps Script. 
+
+
+## Interface piloto e vínculo operacional de sessão
+
+- Runs 47956933945 e 47956934323: cinco jobs SUCCESS (contrato Node/Dart e interface Flutter Linux/Windows). Run 47956450164: adaptador SQLite Linux/Windows SUCCESS.
+- `neon_pilot_binding_v1.dart`: vincula sessão individual, empresa, epoch, dispositivo e plataforma a banco privado fornecido pelo chamador. Recusa banco legado com dados, tabelas não revisadas ou vínculo de outra conta. Não abre banco do aplicativo instalado. Uma vinculação ativa por objeto Database no processo; o chamador ainda deve impedir abertura concorrente do mesmo arquivo por outros processos.
+- Usa adaptador das oito tabelas, gravação transacional e revalidação de autorização antes da sincronização. Bloqueia reutilização de transporte após troca de sessão. Não implementa login offline, provisionamento do arquivo, criptografia local nem UI operacional. Não substitui a tela original.
+- Novos testes de vínculo, bloqueio de histórico, fila preservada e revogação de acesso. CI ainda a conferir. Sem ativação, migração, publicação ou APK/EXE.

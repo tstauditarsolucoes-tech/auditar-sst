@@ -19,6 +19,7 @@ const _aux = <String>{
 Never _fail(String code) => throw CentralSyncException(code);
 
 class NeonPilotBinding {
+  static final _attached = <Database>{};
   final NeonDeviceAuth _auth;
   final NeonOperationalSync _sync;
   final DeviceProfile _profile;
@@ -36,6 +37,8 @@ class NeonPilotBinding {
     required String platform, required String Function() newOperationId,
     CentralSender? sender,
   }) async {
+    if (!_attached.add(db)) _fail('pilot_already_attached');
+    try {
     final profile = auth.profile;
     if (profile == null) _fail('authentication_required');
     final transport = auth.transportFor(companyId,sender:sender);
@@ -72,6 +75,7 @@ class NeonPilotBinding {
     final result = NeonPilotBinding._(auth,sync,profile,companyId);
     try { result._check(); } catch (_) { await sync.close(); rethrow; }
     return result;
+    } catch (_) { _attached.remove(db); rethrow; }
   }
 
   void _check() {
@@ -95,7 +99,7 @@ class NeonPilotBinding {
   }
 
   /// Revalidate membership before each bounded network synchronization.
-  /// A failed refresh closes this binding; explicit reattachment is required.
+  /// An authentication failure closes this binding; connection errors may be retried.
   Future<Map<String,int>> synchronize() async {
     if (_refreshing) _fail('authentication_busy');
     _refreshing = true;
@@ -114,7 +118,8 @@ class NeonPilotBinding {
   }
 
   Future<void> close() async {
+    if (_closed) return;
     _closed = true;
-    await _sync.close();
+    try { await _sync.close(); } finally { _attached.remove(_sync.outbox.db); }
   }
 }
