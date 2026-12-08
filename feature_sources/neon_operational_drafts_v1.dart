@@ -1,6 +1,7 @@
 // Explicit online save/read of the original draft models. No legacy import,
 // implicit overwrite, signature transport, or authorization of work.
 import 'dart:convert';
+import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'neon_device_auth_v1.dart';
 import 'neon_sync_transport_v1.dart';
@@ -19,10 +20,11 @@ class NeonOperationalDrafts {
  final DeviceAuthSender _sender;
  final String company;
  bool _busy=false;
- NeonOperationalDrafts({required NeonDeviceAuth auth,required this.company,required DeviceAuthSender sender})
-  :_auth=auth,_session=auth.transportFor(company),_sender=sender;
+ NeonOperationalDrafts({required NeonDeviceAuth auth,required this.company,DeviceAuthSender? sender})
+  :_auth=auth,_session=auth.transportFor(company),_sender=sender??_https;
  Never _fail(String code)=>throw CentralSyncException(code);
  String get account=>_session.expectedAccount;
+ Future<void> requireCurrentSession()async{if(await _session.token()==null)_fail('authentication_required');}
  Future<NeonDraftRevision> _request(String kind,String id,{int? base,String? snapshot})async{
   if(_busy)_fail('draft_busy');
   if(!const ['apr','ar','pt','pet'].contains(kind)||!RegExp(r'^[A-Za-z0-9_-]{5,80}$').hasMatch(id))_fail('invalid_draft');
@@ -75,6 +77,33 @@ class NeonOperationalDrafts {
   // original snapshot and never rewrite signatures or measurement values.
   SstPetDraft.fromJson(jsonDecode(raw) as Map<String,dynamic>,expectedCompany:company,expectedUser:account);
   return _request('pet',draft.id,base:baseVersion,snapshot:raw);
+ }
+ static Future<CentralResponse> _https(String method,Uri uri,String? token,String? body)async{
+  if(uri.scheme!='https'||token==null||uri.userInfo.isNotEmpty)throw const CentralSyncException('invalid_configuration');
+  final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
+  try{
+   return await (()async{
+    final req=await client.openUrl(method,uri);
+    req.followRedirects=false;
+    req.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
+    req.headers.set(HttpHeaders.acceptHeader,'application/json');
+    if(body!=null){
+     final bytes=utf8.encode(body);
+     if(bytes.length>420000)throw const CentralSyncException('invalid_draft');
+     req.headers.contentType=ContentType.json;
+     req.contentLength=bytes.length;
+     req.add(bytes);
+    }
+    final res=await req.close();
+    if(res.statusCode!=200&&res.statusCode!=409)return CentralResponse(res.statusCode,'');
+    final bytes=<int>[];
+    await for(final chunk in res){
+     if(bytes.length+chunk.length>450000)throw const CentralSyncException('invalid_response');
+     bytes.addAll(chunk);
+    }
+    return CentralResponse(res.statusCode,utf8.decode(bytes));
+   })().timeout(const Duration(seconds:25));
+  }finally{client.close(force:true);}
  }
  // Restoration is explicit: caller decides whether to replace a local draft.
  SstRiskDocDraft restoreRisk(SstRiskDocKind kind,NeonDraftRevision remote){
