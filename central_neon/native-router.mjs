@@ -30,10 +30,10 @@ async function readJson(request,max){
   return {body,raw};
  }catch{return null;}finally{reader.releaseLock();}
 }
-function validPush(b,c){
+function validPush(b,c,allowWebSync=false){
  if(!b||typeof b!=='object'||Array.isArray(b)||!uuid.test(b.operation_id??'')||
   typeof b.deviceId!=='string'||!b.deviceId.trim()||b.deviceId.length>200||
-  !['android','windows'].includes(b.platform)||!Array.isArray(b.changes)||
+  !(['android','windows'].includes(b.platform)||(allowWebSync===true&&b.platform==='web'))||!Array.isArray(b.changes)||
   b.changes.length<1||b.changes.length>250)return false;
  const validVersion=v=>Number.isSafeInteger(v)&&v>=0;
  if(!b.changes.every(x=>x&&typeof x==='object'&&!Array.isArray(x)&&typeof x.table==='string'&&
@@ -60,7 +60,7 @@ function validPublication(b){
   str(f.title,500,1)&&str(f.description,12000,1)&&str(f.recommendation??'',12000)&&
   ['low','medium','high','critical'].includes(f.priority)&&((f.dueAt??'')===''||timestamp(f.dueAt)));
 }
-export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch}){
+export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false}){
  if(typeof verify!=='function'||typeof login!=='function'||typeof transaction!=='function'||
   typeof limitLogin!=='function'||!epoch.test(syncEpoch??''))throw new TypeError('native API configuration required');
  const media=createPostgresMediaRoute({verify,transaction,syncEpoch});
@@ -112,7 +112,7 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
     return result?.ok===true&&result.status==='published'?json(200,result):error(503,'central_unavailable');
    }
    const input=await readJson(request,900000);
-   if(!input||!validPush(input.body,company))return error(400,'invalid_batch');
+   if(!input||!validPush(input.body,company,allowWebSync))return error(400,'invalid_batch');
    const b=input.body,hash=createHash('sha256').update(input.raw).digest('hex');
    const result=await call(subject,'SELECT auditar_sst.device_sync_push($1::uuid,$2,$3,$4::uuid,$5,$6::jsonb) AS result',
     [company,b.deviceId,b.platform,b.operation_id,hash,JSON.stringify(b.changes)]);
