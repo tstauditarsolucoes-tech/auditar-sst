@@ -61,6 +61,9 @@ Future<void> main()async{
      }
      response={'ok':true,'processed':changes.length,'accepted':changes.length,'version':serverVersion,
        'acceptedChanges':accepted,'conflicts':[]};
+    }else if(uri.path.endsWith('/publish-inspection')){
+     final request=jsonDecode(body!) as Map<String,dynamic>;
+     response={'ok':true,'status':'published','inspectionId':company,'findings':(request['findings'] as List).length};
     }else if(uri.path.endsWith('/pull')){
      final since=int.parse(uri.queryParameters['sinceVersion']!);
      response={'ok':true,'version':serverVersion,'nextSinceVersion':serverVersion,'hasMore':false,
@@ -125,10 +128,21 @@ Future<void> main()async{
   check(bundle['cursor']==7,'bundle roundtrip');
   check(remote.skip(3).map((r)=>r['table']).join(',')=='inspections,answers,non_conformities,action_plans','parents precede children');
   check((await db.query('action_plans')).single['id']=='bundle-action','group persisted');
+  final presentation={'title':'Vistoria QA','inspectedAt':'2026-12-07T12:00:00Z'};
+  await reopened.preparePublication(inspectionId:'bundle-inspection',inspection:presentation,
+   findings:[{'recordId':'bundle-nc','title':'NC QA','description':'QA','priority':'high'}]);
+  await fails(()=>reopened.recordEdit(change('answers','extra-answer',{'inspection_id':'bundle-inspection','question_id':'q2','status':'Conforme'})),'publication_locked');
+  check((await db.query('neon_pending_v1')).isEmpty,'locked edit rollback');
+  final published=await reopened.sendPublication('bundle-inspection');
+  check(published['status']=='published','publication bound');
+  await reopened.close();
+  final afterPublication=await attach(db);
+  check((await afterPublication.sendPublication('bundle-inspection'))['inspectionId']==company,'receipt survives reopening');
+  await fails(()=>afterPublication.recordEdit(change('answers','extra-answer',{'inspection_id':'bundle-inspection','question_id':'q2','status':'Conforme'})),'publication_locked');
+  await afterPublication.close();
   auth.logout();
   await auth.login('qa@example.com','password');
-  await fails(()async{await reopened.recordEdit({});},'authentication_required');
-  await reopened.close();
+  await fails(()async{await afterPublication.recordEdit({});},'session_closed');
  }finally{auth.logout();await db.close();await legacy.close();}
  print('NEON_PILOT_BINDING_TEST_OK');
 }

@@ -7,6 +7,7 @@ import 'neon_sync_transport_v1.dart';
 import 'neon_sync_outbox_v1.dart';
 import 'neon_operational_sync_v1.dart';
 import 'neon_core_sqlite_adapter_v1.dart';
+import 'neon_publication_v1.dart';
 
 const _business = <String>{
   'companies','worksites','sectors','workers','inspections','answers',
@@ -14,7 +15,7 @@ const _business = <String>{
 };
 const _aux = <String>{
   'neon_binding_v1','neon_operational_scope_v1','neon_cursor_v1',
-  'neon_remote_v1','neon_pending_v1','neon_batch_v1','neon_known_v1',
+  'neon_remote_v1','neon_pending_v1','neon_batch_v1','neon_known_v1','neon_publication_v1',
 };
 Never _fail(String code) => throw CentralSyncException(code);
 
@@ -23,10 +24,12 @@ class NeonPilotBinding {
   final NeonDeviceAuth _auth;
   final NeonOperationalSync _sync;
   final DeviceProfile _profile;
+  final NeonPublication _publication;
+  Future<void>? _publicationActive;
   final String companyId;
   bool _closed = false;
   bool _refreshing = false;
-  NeonPilotBinding._(this._auth,this._sync,this._profile,this.companyId);
+  NeonPilotBinding._(this._auth,this._sync,this._profile,this.companyId,this._publication);
 
   /// A new database must contain only the eight reviewed, empty tables.
   /// A previously bound database may be reopened by the same identity only.
@@ -71,9 +74,14 @@ class NeonPilotBinding {
     });
     if (!identical(auth.profile,profile)) _fail('session_changed');
     final sync = NeonOperationalSync(outbox:outbox,transport:transport,
-      writeLocal:adapter.write,writeRemote:adapter.write);
+      writeLocal:(tx,row)async{
+        await NeonPublication.guardLocalEdit(tx,outbox.scope,row);
+        await adapter.write(tx,row);
+      },writeRemote:adapter.write);
     await sync.initialize();
-    final result = NeonPilotBinding._(auth,sync,profile,companyId);
+    final publication=NeonPublication(outbox:outbox,transport:transport);
+    await publication.initialize();
+    final result = NeonPilotBinding._(auth,sync,profile,companyId,publication);
     try { await result._verifySession(); } catch (_) { await sync.close(); rethrow; }
     return result;
     } catch (_) { _attached.remove(db); rethrow; }
@@ -105,10 +113,34 @@ class NeonPilotBinding {
     await _sync.recordEdits(changes);
   }
 
+  /// Serialize publication with sync; local edits use transactional guards.
+  Future<T> _publish<T>(Future<T> Function() work) async {
+    _check();
+    if(_publicationActive!=null||_refreshing)_fail('publication_busy');
+    final run=(()async{
+      await _verifySession();
+      await _auth.refreshProfile();
+      await _verifySession();
+      final result=await work();
+      _check();
+      return result;
+    })();
+    final completion=run.then<void>((_) {},onError:(Object e,StackTrace s){});
+    _publicationActive=completion;
+    try{return await run;}finally{
+      if(identical(_publicationActive,completion))_publicationActive=null;
+    }
+  }
+  Future<void> preparePublication({required String inspectionId,
+    required Map<String,dynamic> inspection,required List<Map<String,dynamic>> findings}) =>
+    _publish(()=>_publication.prepare(inspectionId:inspectionId,inspection:inspection,findings:findings));
+  Future<Map<String,dynamic>> sendPublication(String inspectionId) =>
+    _publish(()=>_publication.send(inspectionId));
+
   /// Revalidate membership before each bounded network synchronization.
   /// An authentication failure closes this binding; connection errors may be retried.
   Future<Map<String,int>> synchronize() async {
-    if (_refreshing) _fail('authentication_busy');
+    if (_refreshing || _publicationActive!=null) _fail('authentication_busy');
     _refreshing = true;
     try {
       await _verifySession();
@@ -127,6 +159,6 @@ class NeonPilotBinding {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    try { await _sync.close(); } finally { _attached.remove(_sync.outbox.db); }
+    try { await _publicationActive; await _sync.close(); } finally { _attached.remove(_sync.outbox.db); }
   }
 }

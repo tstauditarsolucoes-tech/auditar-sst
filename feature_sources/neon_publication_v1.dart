@@ -17,6 +17,24 @@ class NeonPublication {
  Future<void> initialize()async{
   await outbox.db.execute('CREATE TABLE IF NOT EXISTS neon_publication_v1(scope TEXT NOT NULL, inspection_id TEXT NOT NULL, body TEXT NOT NULL, receipt TEXT, PRIMARY KEY(scope,inspection_id))');
  }
+ // Run inside the very same transaction as each local write. Check the old
+ // parent as well as the proposed parent so moving a child cannot bypass it.
+ // Published snapshots remain immutable locally until explicit revision support.
+ static Future<void> guardLocalEdit(Transaction tx,String scope,Map<String,dynamic> row)async{
+  final table=row['table'],id=row['id'],payload=row['payload'];
+  final parents=<String>{};
+  if(table=='inspections'&&id is String)parents.add(id);
+  if(const ['answers','non_conformities','action_plans'].contains(table)&&id is String){
+   final old=await tx.query(table as String,columns:['inspection_id'],where:'id=?',whereArgs:[id],limit:1);
+   if(old.isNotEmpty&&old.single['inspection_id'] is String)parents.add(old.single['inspection_id'] as String);
+   if(payload is Map&&payload['inspection_id'] is String)parents.add(payload['inspection_id'] as String);
+  }
+  for(final parent in parents){
+   if((await tx.query('neon_publication_v1',columns:['inspection_id'],where:'scope=? AND inspection_id=?',whereArgs:[scope,parent],limit:1)).isNotEmpty){
+    throw const CentralSyncException('publication_locked');
+   }
+  }
+ }
  Future<int> _confirmed(Transaction tx,String table,String id)async{
   const where='scope=? AND table_name=? AND record_id=?';
   final args=[outbox.scope,table,id];
