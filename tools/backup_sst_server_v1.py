@@ -27,6 +27,14 @@ def backup(env):
     service = env.get("SST_BACKUP_PGSERVICE", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", service):
         raise RuntimeError("invalid_service")
+    host = env.get("SST_BACKUP_DB_HOST", "")
+    if host != "ep-divine-butterfly-bea0o7k0.c-9.us-east-2.aws.neon.tech":
+        raise RuntimeError("wrong_homologation_host")
+    role = env.get("SST_BACKUP_DB_ROLE", "")
+    if role != "auditar_sst_backup":
+        raise RuntimeError("dedicated_backup_role_required")
+    # Explicit conninfo overrides conflicting service settings.
+    conninfo = f"service={service} host={host} port=5432 dbname=neondb user={role} sslmode=verify-full connect_timeout=15"
     recipient = env.get("SST_BACKUP_AGE_RECIPIENT", "")
     if not re.fullmatch(r"age1[0-9a-z]{58}", recipient):
         raise RuntimeError("invalid_recipient")
@@ -52,7 +60,7 @@ def backup(env):
         ciphertext = staging / "sst.dump.age"
         dump = subprocess.Popen(
             ["pg_dump", "--format=custom", "--schema=auditar_sst", "--no-password",
-             "--lock-wait-timeout=15s"], stdout=subprocess.PIPE,
+             "--lock-wait-timeout=15s", "--dbname", conninfo], stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, env=child)
         try:
             with ciphertext.open("xb") as out:
