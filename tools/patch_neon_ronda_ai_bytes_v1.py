@@ -38,8 +38,14 @@ def adapt_ronda_ai_bytes(source):
         first_call=first.group().replace('final bytes','bytes',1).replace('await file.readAsBytes()','first',1)
         old,n=re.subn(first_pattern,lambda m:m.group().replace('final bytes','bytes',1),old)
         if n!=1: raise ValueError('Ambiguous async compression')
-        image_pattern=r"final images = <String>\[\s*('data:image/jpeg;base64,\$\{base64Encode\(bytes\)\}',)\s*\];"
-        old,n=re.subn(image_pattern,lambda m:'images.add('+m.group(1)[:-1]+');',old)
+        # dart format may collapse the single element and drop its trailing
+        # comma. Also accept a named image value, but only when it is built
+        # from the same already-compacted bytes. Reject any other payload.
+        image_pattern=r"final\s+images\s*=\s*<String>\s*\[\s*('data:image/jpeg;base64,\$\{base64Encode\(bytes\)\}')\s*,?\s*\]\s*;"
+        old,n=re.subn(image_pattern,lambda m:'images.add('+m.group(1)+');',old)
+        if n==0:
+            named_pattern=r"final\s+image\s*=\s*('data:image/jpeg;base64,\$\{base64Encode\(bytes\)\}')\s*;\s*final\s+images\s*=\s*<String>\s*\[\s*image\s*,?\s*\]\s*;"
+            old,n=re.subn(named_pattern,lambda m:'images.add('+m.group(1)+');',old)
         if n!=1: raise ValueError('Original async image list changed')
         second_pattern=r'final thumb\s*=\s*await _preparePhotoForAiAsync\(\s*await second\.readAsBytes\(\),\s*maxDimension:\s*560,\s*quality:\s*48,\s*maxBytes:\s*420000,\s*\);'
         second=re.search(second_pattern,old)

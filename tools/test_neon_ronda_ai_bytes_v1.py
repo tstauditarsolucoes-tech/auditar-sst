@@ -56,3 +56,18 @@ try:
 except ValueError: pass
 else: raise AssertionError('Unknown checklist method must fail closed')
 print('ORIGINAL_CHECKLIST_AI_BYTES_AND_COMPANY_SCOPE_OK')
+
+# The complete assembled application is formatted after earlier patches.
+# Test the single-element list both with and without the trailing comma.
+image_line="      final images = <String>[\n        'data:image/jpeg;base64,\${base64Encode(bytes)}',\n      ];".replace(r'\$', '$')
+assert modern.count(image_line)==1
+for image_variant in (
+    "      final images = <String>['data:image/jpeg;base64,\${base64Encode(bytes)}'];".replace(r'\$', '$'),
+    "      final images = <String>[\n        'data:image/jpeg;base64,\${base64Encode(bytes)}'\n      ];".replace(r'\$', '$'),
+    "      final image = 'data:image/jpeg;base64,\${base64Encode(bytes)}';\n      final images = <String>[image];".replace(r'\$', '$'),
+):
+    formatted=modern.replace(image_line,image_variant,1)
+    result=adapt_ronda_ai_bytes(prefix+formatted+suffix)
+    assert result.count("images.add('data:image/jpeg;base64,\${base64Encode(bytes)}');".replace(r'\$', '$'))==2
+    assert result[result.index('      final area = ['):]==(formatted+suffix)[formatted.index('      final area = ['):]
+print('ORIGINAL_RONDA_IMAGE_LIST_FORMAT_VARIANTS_OK')
