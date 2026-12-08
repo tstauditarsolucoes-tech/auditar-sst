@@ -79,6 +79,17 @@ Future<void> main()async{
   check((await db.query('sst_records',where:'id=?',whereArgs:[broken])).isEmpty,'logout rolled back ronda');
   allowed=true;
   check((await out.pending()).length==2,'only valid rows queued');
+  // Original Ronda also accepts text-only observations.
+  const textId='ffffffff-ffff-4fff-8fff-ffffffffffff';
+  final textRow={...row(textId),'payload':jsonEncode({'roundType':'RONDA_EXPRESSA','roundId':'qa-round','description':'Observação somente por texto'})};
+  await bridge.saveNewRonda(id:textId,originalRow:textRow);
+  final textSaved=(await db.query('sst_records',where:'id=?',whereArgs:[textId])).single;
+  check((jsonDecode(textSaved['payload'] as String)['photoAssets'] as List).isEmpty,'text-only row accepted');
+  await fails(()=>bridge.saveNewRonda(id:broken,originalRow:row(broken)),'private_file_requires_upload');
+  await fails(()=>bridge.saveNewRonda(id:broken,originalRow:row(broken),stagePhotos:()async=>[photos.first]),'private_file_requires_upload');
+  await fails(()=>bridge.saveNewRonda(id:broken,originalRow:{...textRow,'id':broken},stagePhotos:()async=>[]),'invalid_ronda_payload');
+  check((await db.query('sst_records',where:'id=?',whereArgs:[broken])).isEmpty,'missing evidence blocks save');
+  check((await out.pending()).length==3,'text-only row queued; no incomplete photos');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}

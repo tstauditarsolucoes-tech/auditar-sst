@@ -64,7 +64,7 @@ class NeonOriginalSaveBridge {
  /// On rollback keep staged bytes available for retry; never delete evidence.
  Future<void> saveNewRonda({
   required String id,required Map<String,Object?> originalRow,
-  required Future<List<Map<String,dynamic>>> Function() stagePhotos,
+  Future<List<Map<String,dynamic>>> Function()? stagePhotos,
  })async{
   _check();if(!_ready)_fail('not_initialized');
   if(!_adapter.allowRonda||!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(id)||
@@ -86,10 +86,18 @@ class NeonOriginalSaveBridge {
    // manifest replacement policy; do not enroll historical photos.
    if((await tx.query('sst_records',where:'id=?',whereArgs:[id],limit:1)).isNotEmpty)_fail('record_conflict');
    _check();
-   final manifest=await stagePhotos();
+   final manifest=stagePhotos==null?<Map<String,dynamic>>[]:await stagePhotos();
    _check();
-   if(manifest.isEmpty||manifest.length>2)_fail('invalid_ronda_payload');
+   if(manifest.length>2||(stagePhotos!=null&&manifest.isEmpty))_fail('invalid_ronda_payload');
    final encoded=NeonOriginalRondaCodec.outbound(jsonEncode({...payload,'photoAssets':manifest}));
+   // A text-only record is legitimate, but a local photo must never be
+   // silently discarded. Every populated original photo slot needs a manifest.
+   for(final entry in const {1:'photoPath',2:'photoPath2'}.entries){
+    final path=localPayload[entry.value];
+    if(path is String&&path.trim().isNotEmpty&&!manifest.any((m)=>m['slot']==entry.key)){
+     _fail('private_file_requires_upload');
+    }
+   }
    // The original schema remains authoritative; save and outbox share
    // the same SQLite transaction, retaining all original non-media fields.
    final local=jsonDecode(encoded) as Map<String,dynamic>;
