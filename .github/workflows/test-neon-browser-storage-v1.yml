@@ -4,6 +4,10 @@ on:
     branches: ['feature/neon-central-integracao-20261207']
     paths:
       - 'feature_sources/neon_browser_qa_store*_v1.dart'
+      - 'feature_sources/neon_browser_qa_ronda_v1.dart'
+      - 'feature_sources/neon_browser_transport_v1.dart'
+      - 'feature_sources/neon_media_queue_v1.dart'
+      - 'feature_sources/neon_original_ronda_photos_v1.dart'
       - '.github/workflows/test-neon-browser-storage-v1.yml'
   workflow_dispatch:
 permissions:
@@ -23,7 +27,7 @@ jobs:
       - name: Montar banco de teste separado sem dados reais
         run: |
           mkdir -p .qa_web_storage/web
-          cp feature_sources/neon_{browser_qa_store,browser_qa_store_probe,sync_transport,sync_inbox,sync_outbox}_v1.dart .qa_web_storage/web/
+          cp feature_sources/neon_{browser_qa_store,browser_qa_store_probe,browser_qa_ronda,browser_transport,device_auth,media_queue,original_ronda_photos,sync_transport,sync_inbox,sync_outbox}_v1.dart .qa_web_storage/web/
           cat > .qa_web_storage/pubspec.yaml <<'EOF'
           name: sst_browser_storage_qa
           publish_to: none
@@ -31,6 +35,7 @@ jobs:
             sdk: '>=3.7.0 <4.0.0'
           dependencies:
             crypto: 3.0.6
+            http: ^1.3.0
             sqflite_common_ffi_web: 1.0.0
             sqflite_common: ^2.5.4
           EOF
