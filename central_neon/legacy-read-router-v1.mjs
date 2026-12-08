@@ -9,6 +9,9 @@ const routes=Object.freeze({
  clientPortalAdminArchivedPanels:{sql:'SELECT auditar_sst.original_panel_archived_v1() AS result',argc:0,admin:true},
  clientPortalAdminPendingValidations:{sql:'SELECT auditar_sst.original_admin_pending_v1() AS result',argc:0,admin:true},
  clientPortalEvidencePhoto:{sql:'SELECT auditar_sst.original_evidence_photo_v1($1::uuid) AS result',argc:1},
+ clientPortalFindingCorrections:{sql:"SELECT auditar_sst.finding_correction_evidence_v1($1::uuid,$2::uuid,'list',NULL::jsonb) AS result",argc:2,uuidOnly:true},
+ clientPortalFindingPhotoBefore:{sql:"SELECT auditar_sst.finding_correction_evidence_v1($1::uuid,$2::uuid,'photo',jsonb_build_object('correctionId',$3::uuid,'kind','before')) AS result",argc:3,uuidOnly:true},
+ clientPortalFindingPhotoAfter:{sql:"SELECT auditar_sst.finding_correction_evidence_v1($1::uuid,$2::uuid,'photo',jsonb_build_object('correctionId',$3::uuid,'kind','after')) AS result",argc:3,uuidOnly:true},
  clientPortalEvidenceQueue:{sql:'SELECT auditar_sst.original_evidence_queue_v1($1::uuid) AS result',argc:1},
  clientPortalAdminStats:{sql:'SELECT auditar_sst.legacy_portal_admin_stats() AS result',argc:0,admin:true},
  agBootstrap:{sql:'SELECT auditar_sst.business_catalog() AS result',argc:0,admin:true},
@@ -47,7 +50,7 @@ export function createLegacyReadRouter({verify,transaction,enabled=false,tokenFo
   const p=await body(request);if(!p)return fail(400,'Solicitação inválida.');
   if(!Object.hasOwn(routes,p.method))return fail(404,'Função ainda não habilitada.');
   const route=routes[p.method];
-  if(p.args.length!==route.argc||(route.argc>=1&&(typeof p.args[0]!=='string'||!uuid.test(p.args[0])))||(route.argc===2&&(typeof p.args[1]!=='string'||(p.args[1]!=='GERAL'&&!uuid.test(p.args[1])))))return fail(400,'Parâmetros inválidos.');
+  if(p.args.length!==route.argc||p.args.some((arg,i)=>typeof arg!=='string'||(!uuid.test(arg)&&!(i===1&&!route.uuidOnly&&route.argc===2&&arg==='GERAL'))))return fail(400,'Parâmetros inválidos.');
   const tokenPattern=tokenFormat==='opaque'?/^Bearer ([0-9a-f]{64})$/:/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/;
   const token=tokenPattern.exec(request.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'Sessão inválida.');
