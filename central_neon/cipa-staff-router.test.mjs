@@ -126,3 +126,19 @@ test('work action progress and review use distinct scoped operations',async()=>{
  assert.equal((await h(req(path+'/'+id+'/progress','PUT',{baseVersion:1,status:'review_requested',evidenceNote:'QA'}))).status,200);
  denied=true;assert.equal((await h(req(path+'/'+id+'/review','PUT',{baseVersion:2,decision:'verify',reviewNote:'QA'}))).status,403);
 });
+
+test('inspection scheduling and assigned member report use scoped DB',async()=>{
+ const mandate='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',id='cccccccc-cccc-4ccc-cccc-cccccccccccc',path='/api/v1/companies/'+c+'/cipa/mandates/'+mandate+'/inspection-schedules';
+ let denied=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_inspection_schedules_v1/);assert.equal(args[0],c);assert.equal(args[1],mandate);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{ok:true,mode:args[2]}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path+'/'+id+'/create','PUT',{baseVersion:0,memberId:id,sector:'Panificação',dueOn:'2027-01-01',note:''}))).status,200);
+ assert.equal((await h(req(path+'/'+id+'/submit','PUT',{baseVersion:1,location:'QA',detail:'QA observation'}))).status,200);
+ assert.equal((await h(req(path+'/'+id+'/submit','PUT',{baseVersion:1,location:'QA',detail:'QA observation',status:'Validado'}))).status,400);
+ denied=true;assert.equal((await h(req(path+'/'+id+'/submit','PUT',{baseVersion:1,location:'QA',detail:'QA observation'}))).status,403);
+});
