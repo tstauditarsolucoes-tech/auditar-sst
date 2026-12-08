@@ -89,3 +89,9 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 - Run 47958393138: contrato Node de mídia privada SUCCESS. Armazenamento simulado, não publicado.
 - `neon_media_queue_v1.dart`: banco exclusivo por conta/empresa/epoch, persistência de bytes e SHA-256, identificador imutável, confirmação estrita, retry após reabertura, revalidação da sessão antes do envio, limite de 3 MiB/arquivo e 30 MiB pendentes por base. Após confirmação retém recibo e libera apenas a cópia da fila, sem tocar original. Não armazena token.
 - O callback de transporte ainda exige implementação HTTP e rota autorizada no servidor. Não há envio automático, login offline após reinício, criptografia em repouso, integração de UI ou coordenação com sincronização do registro pai. O chamador deve garantir banco privado protegido, autorização e abertura única do arquivo. Testes usam PDF sintético e servidor simulado; CI a conferir. Sem migração ou alteração das instalações e Gestão EPI.
+
+
+## Contrato HTTP de mídia
+
+- Rota proposta PUT/GET /api/v1/companies/:uuid/media/:kind/:recordId/:assetId?epoch=...; JWT individual verificado via dependência, binário com Content-Type e x-content-sha256, limite durante leitura de stream, sem redirecionamento no cliente. `private-media-route.mjs` e `neon_media_http_v1.dart` conectam os contratos; não publicados.
+- Ainda exige montagem da API integral, autorização SQL real, storage privado e configuração do servidor. A conexão Neon disponível retornou projeto denominado ponto auditar; nenhuma alteração realizada no banco. Não reutilizar banco do ponto sem confirmar ambiente/schema. Testes HTTP usam Request/Response e storage em memória; cliente Dart é analisado no workflow da fila, sem rede real.

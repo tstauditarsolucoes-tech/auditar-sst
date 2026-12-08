@@ -4,6 +4,7 @@ on:
     branches: ['feature/neon-central-integracao-20261207']
     paths:
       - 'feature_sources/neon_media_queue*_v1.dart'
+      - 'feature_sources/neon_media_http_v1.dart'
       - 'feature_sources/neon_device_auth_v1.dart'
       - 'feature_sources/neon_sync_transport_v1.dart'
       - '.github/workflows/test-neon-media-queue-v1.yml'
@@ -30,7 +31,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p .qa_media/bin
-          cp feature_sources/neon_{device_auth,sync_transport,media_queue,media_queue_test}_v1.dart .qa_media/bin/
+          cp feature_sources/neon_{device_auth,sync_transport,media_queue,media_queue_test,media_http}_v1.dart .qa_media/bin/
           cat > .qa_media/pubspec.yaml <<'EOF'
           name: sst_media_queue_qa
           publish_to: none
