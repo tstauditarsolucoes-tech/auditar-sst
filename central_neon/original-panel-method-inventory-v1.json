@@ -94,11 +94,12 @@
     },
     {
       "method": "clientPortalAdminArchivePanel",
-      "status": "pending_mapping"
+      "status": "pending_mapping",
+      "note": "Database operation tested with synthetic rollback; API write grant and route blocked until portal access paths are integrated."
     },
     {
       "method": "clientPortalAdminArchivedPanels",
-      "status": "pending_mapping"
+      "status": "read_adapter_implemented"
     },
     {
       "method": "clientPortalAdminCopyPanelConfig",
@@ -114,7 +115,8 @@
     },
     {
       "method": "clientPortalAdminRestorePanel",
-      "status": "pending_mapping"
+      "status": "pending_mapping",
+      "note": "Database operation tested with synthetic rollback; API write grant and route blocked until portal access paths are integrated."
     },
     {
       "method": "clientPortalAdminSaveClient",
