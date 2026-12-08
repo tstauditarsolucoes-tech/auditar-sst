@@ -18,8 +18,9 @@ class DeviceCompany {
 }
 class DeviceProfile {
   final String account,name,role;
+  final bool globalAdmin;
   final List<DeviceCompany> companies;
-  DeviceProfile(this.account,this.name,this.role,List<DeviceCompany> companies)
+  DeviceProfile(this.account,this.name,this.role,List<DeviceCompany> companies,{this.globalAdmin=false})
     : companies=List.unmodifiable(companies);
   bool get needsCompanyAssignment=>companies.isEmpty;
 }
@@ -66,7 +67,7 @@ class NeonDeviceAuth {
       companies.add(DeviceCompany(r['id'] as String,r['name'] as String,r['role'] as String,r['legacyId'] as String?));
     }
     if(p['requiresCompanyAssignment']!=companies.isEmpty) _denied('invalid_profile');
-    return DeviceProfile(p['account'] as String,p['name'] as String,p['role'] as String,companies);
+    return DeviceProfile(p['account'] as String,p['name'] as String,p['role'] as String,companies,globalAdmin:p['role']=='admin'&&p['globalLegacyAccess']==true);
   }
   Future<Map<String,dynamic>> _request(String method,String path,String? bearer,String? body,{bool external=false,Map<String,String>? query})async{
     CentralResponse res;
@@ -264,6 +265,37 @@ class NeonDeviceAuth {
         return data;
       })().timeout(const Duration(seconds:25));
     }finally{client.close(force:true);}
+  }
+  Future<Map<String,dynamic>> adminOverview()async{
+    final d=await _adminRead('overview');
+    const keys=['users','activeUsers','companies','pendingCorrections','inspections','verifiedDocuments','syncRecords'];
+    if(keys.any((k)=>d[k] is! int||(d[k] as int)<0))_denied('invalid_response');
+    return d;
+  }
+  Future<Map<String,dynamic>> technicianSupervision({int days=30,int limit=50})async{
+    if(days<1||days>90||limit<1||limit>200)_denied('invalid_request');
+    final d=await _adminRead('supervision',query:{'days':days.toString(),'limit':limit.toString()});
+    final t=d['technicians'],events=d['events'],summary=d['summary'];
+    if(d['ok']!=true||t is! List||t.length>10000||events is! List||events.length>limit||summary is! Map||summary['technicians']!=t.length||summary['recent'] is! int||(summary['recent'] as int)<0||(summary['recent'] as int)>t.length||d['generatedAt'] is! String||d['info'] is! String)_denied('invalid_response');
+    const keys=['inspections','nonConformities','actionPlans','photos','other'];
+    if(t.any((x)=>x is! Map||x['id'] is! String||!_companyUuid.hasMatch(x['id'] as String)||x['name'] is! String||x['active'] is! bool||x['status'] is! String||x['lastActivityAt'] is! String||x['platforms'] is! List||x['productivity'] is! Map||keys.any((k)=>x['productivity'][k] is! int||x['productivity'][k]<0)))_denied('invalid_response');
+    if(events.any((x)=>x is! Map||x['userName'] is! String||x['at'] is! String||!const ['record_sync','record_delete'].contains(x['action'])||x['entityType'] is! String))_denied('invalid_response');
+    return d;
+  }
+  Future<Map<String,dynamic>> _adminRead(String suffix,{Map<String,String>? query})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!p.globalAdmin||p.role!='admin')_denied('forbidden');
+    try{
+      _claims(t);
+      final r=await _request('GET','/api/v1/panels/admin/'+suffix,t,null,external:true,query:query);
+      if(g!=_generation||_profile?.account!=p.account||_profile?.globalAdmin!=true)_denied('session_closed');
+      final data=r['data'];
+      if(data is! Map<String,dynamic>)_denied('invalid_response');
+      return data;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
   }
   Future<Map<String,dynamic>> _companyRead(String companyId,String suffix,{Map<String,String>? query})async{
     final t=_token,p=_profile,g=_generation;
