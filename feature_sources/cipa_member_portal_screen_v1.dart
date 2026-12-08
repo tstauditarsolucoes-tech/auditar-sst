@@ -38,6 +38,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
   final Set<String> _confirmedReads={};
   final GlobalKey _meetingsSection=GlobalKey();
   final GlobalKey _tasksSection=GlobalKey();
+  final GlobalKey _remindersSection=GlobalKey();
 
   void _goTo(GlobalKey section) {
     final target=section.currentContext;
@@ -302,6 +303,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
       (item)=>!_isGuidedInspection(item)).toList(growable:false);
     return Scaffold(
       appBar:AppBar(title:const Text('Minha CIPA'),actions:[
+        if(widget.neonPilot)IconButton(onPressed:()=>_goTo(_remindersSection),tooltip:'Lembretes: '+view.pendingReminders.toString(),icon:Badge(isLabelVisible:view.pendingReminders>0,label:Text(view.pendingReminders.toString()),child:const Icon(Icons.notifications_outlined))),
         if(widget.onRefresh!=null)IconButton(
           onPressed:busy?null:()=>_submit(widget.onRefresh!),
           tooltip:'Atualizar',icon:const Icon(Icons.refresh)),
@@ -324,6 +326,14 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
         ]),
         CipaMemberAccessHeader(profile:profile,profilePhoto:widget.profilePhoto,
           companyName:widget.companyName,mandateLabel:widget.mandateLabel),
+        if(widget.neonPilot)KeyedSubtree(key:_remindersSection,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('Minha central de lembretes (${view.pendingReminders})',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
+          const Text('Prazos calculados pela Central, no horário de Fortaleza. Atualize o painel para consultar a situação atual. Não envia avisos com o app fechado.'),
+          if(view.remindersTruncated)const Text('Exibindo até 200 lembretes prioritários. Consulte as seções para ver os demais registros.'),
+          if(view.reminders.isEmpty)const ListTile(leading:Icon(Icons.check_circle_outline),title:Text('Nenhum lembrete pendente.')),
+          for(final item in view.reminders)ListTile(leading:Icon(item.reminderUrgency==1?Icons.priority_high:Icons.notifications_none_outlined),title:Text(item.title),subtitle:Text([item.description,item.status,if(item.dueDate!=null)'Prazo: ${item.dueDate!.day}/${item.dueDate!.month}/${item.dueDate!.year}'].join('\n'))),
+          if(widget.onRefresh!=null)OutlinedButton.icon(onPressed:busy?null:()=>_submit(widget.onRefresh!),icon:const Icon(Icons.refresh),label:const Text('Atualizar lembretes')),
+        ])))),
         Card(child:Padding(padding:const EdgeInsets.all(16),
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Text('O que você quer fazer hoje?',
@@ -465,7 +475,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
           actions:widget.neonPilot?(item)=>item.canExport&&widget.documentDetails!=null?widget.documentDetails!(item):const SizedBox.shrink():null),
         _section('Outras observações',Icons.visibility_outlined,
           otherObservations,actions:_observationActions),
-        _section('Lembretes',Icons.alarm_outlined,view.reminders),
+        if(!widget.neonPilot)_section('Lembretes',Icons.alarm_outlined,view.reminders),
           ],
         )),
         const Card(child:ExpansionTile(

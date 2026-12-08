@@ -86,7 +86,8 @@ class NeonCipaMemberApi {
   final rows=<CipaMemberItem>[],cache=<String,Map<String,dynamic>>{};
   const sections={'meetings':CipaMemberItemType.meeting,'actions':CipaMemberItemType.action,
    'documents':CipaMemberItemType.document,'observations':CipaMemberItemType.observation,
-   'scheduledInspections':CipaMemberItemType.scheduledInspection};
+   'scheduledInspections':CipaMemberItemType.scheduledInspection,
+   'reminders':CipaMemberItemType.reminder};
   for(final section in sections.entries){
    final list=r[section.key];
    if(list is! List||list.length>200){logout();_fail('Lista inválida.');}
@@ -114,13 +115,16 @@ class NeonCipaMemberApi {
      canValidate:section.key=='meetings'&&raw['canValidate']==true,
      canExport:section.key=='documents'&&raw['canExport']==true,
      hasScheduledRecommendation:section.key=='observations'&&raw['hasScheduledRecommendation']==true,
+     reminderUrgency:section.key=='reminders'&&raw['urgency'] is int?raw['urgency'] as int:4,
      feedback:_str(raw['feedback']),reviewId:_str(raw['reviewId']),feedbackRead:raw['feedbackRead']==true,
      date:DateTime.tryParse(_str(raw['date'])),dueDate:DateTime.tryParse(_str(raw['dueDate']))));
    }
   }
   _profile=verified;_rows=cache;
   return CipaMemberPortalRules.build(verifiedProfile:verified,records:rows,
-   companyLabel:_str(r['companyName']),mandateLabel:_str(r['mandateTitle']));
+   companyLabel:_str(r['companyName']),mandateLabel:_str(r['mandateTitle']),
+   reminderDate:_str(r['reminderDate']),remindersTruncated:r['remindersTruncated']==true,
+   remindersTotal:r['remindersTotal'] is int?r['remindersTotal'] as int:null);
  }
  Map<String,dynamic> _row(String key){
   if(!hasSession)_fail('Entre novamente.');

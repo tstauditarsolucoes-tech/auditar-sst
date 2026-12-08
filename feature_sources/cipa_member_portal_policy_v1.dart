@@ -27,6 +27,7 @@ class CipaMemberItem {
     this.canValidate = false,
     this.canExport = false,
     this.hasScheduledRecommendation = false,
+    this.reminderUrgency = 4,
     this.status = '',
     this.assignedMemberId = '',
     this.visibleToAllMembers = false,
@@ -37,6 +38,7 @@ class CipaMemberItem {
   final CipaMemberItemType type;
   final bool visibleToAllMembers,feedbackRead,canValidate,canExport,hasScheduledRecommendation;
   final DateTime? date,dueDate;
+  final int reminderUrgency;
 }
 
 class CipaMemberView {
@@ -52,6 +54,7 @@ class CipaMemberView {
     required this.observations,
     required this.reminders,
     this.scheduledInspections=const [],
+    this.reminderDate='',this.remindersTruncated=false,this.remindersTotal,
   });
   final CipaMemberAccessProfile profile;
   final String companyLabel,mandateLabel;
@@ -59,7 +62,10 @@ class CipaMemberView {
       observations,reminders,scheduledInspections;
   int get pendingActions => myActions.where(
     (item)=>item.status!='Resolvida' && item.status!='Concluída').length;
-  int get pendingReminders => reminders.length;
+  final String reminderDate;
+  final bool remindersTruncated;
+  final int? remindersTotal;
+  int get pendingReminders => remindersTotal??reminders.length;
 }
 
 enum CipaMemberCapability {
@@ -108,6 +114,7 @@ class CipaMemberPortalRules {
     required Iterable<CipaMemberItem> records,
     String companyLabel='Empresa vinculada à CIPA',
     String mandateLabel='Mandato atual',
+    String reminderDate='',bool remindersTruncated=false,int? remindersTotal,
   }) {
     final memberId=verifiedProfile.memberId;
     final visible=records.where((r)=>
@@ -123,6 +130,12 @@ class CipaMemberPortalRules {
           a.dueDate??a.date??DateTime(9999)).compareTo(
           b.dueDate??b.date??DateTime(9999)));
     }
+    final orderedReminders=select(CipaMemberItemType.reminder)..sort((a,b){
+      final priority=a.reminderUrgency.compareTo(b.reminderUrgency);
+      if(priority!=0)return priority;
+      final date=(a.dueDate??DateTime(9999)).compareTo(b.dueDate??DateTime(9999));
+      return date!=0?date:a.id.compareTo(b.id);
+    });
     return CipaMemberView(
       profile:verifiedProfile,
       companyLabel:companyLabel,
@@ -133,7 +146,7 @@ class CipaMemberPortalRules {
       trainings:select(CipaMemberItemType.training,onlyMine:true),
       documents:select(CipaMemberItemType.document),
       observations:select(CipaMemberItemType.observation,onlyMine:true),
-      reminders:select(CipaMemberItemType.reminder),
+      reminders:orderedReminders,reminderDate:reminderDate,remindersTruncated:remindersTruncated,remindersTotal:remindersTotal,
       scheduledInspections:select(CipaMemberItemType.scheduledInspection,
         onlyMine:true),
     );

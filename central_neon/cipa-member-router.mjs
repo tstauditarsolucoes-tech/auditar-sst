@@ -11,7 +11,7 @@ async function readLogin(req){
  }catch{return null;}finally{reader.releaseLock();}
 }
 export function createCipaMemberRouter({verify,login,transaction,limitLogin}){
- const profile=subject=>transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_member_portal_v2() AS result',[])).rows[0]?.result);
+ const profile=subject=>transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_member_portal_reminders_v1() AS result',[])).rows[0]?.result);
  const valid=r=>r?.ok===true&&r.protocol==='cipa-member-v2'&&r.memberOnly===true&&typeof r.profile?.memberId==='string';
  return async req=>{
   const p=new URL(req.url).pathname,isLogin=p==='/api/v1/cipa/member/login';

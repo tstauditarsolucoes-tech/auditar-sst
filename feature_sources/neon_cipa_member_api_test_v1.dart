@@ -15,7 +15,7 @@ void main(){
    if(req.url.path.endsWith('/login'))return qaJson({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'});
    expect(req.headers['Authorization'],'Bearer qa.qa.qa');
    if(revoked)return http.Response('{}',403);
-   if(req.url.path.endsWith('/dashboard'))return qaJson({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'companyName':'QA','mandateTitle':'QA','meetings':[],'actions':[],'documents':[],'observations':[],'scheduledInspections':[row(l),row(other)]});
+   if(req.url.path.endsWith('/dashboard'))return qaJson({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'companyName':'QA','mandateTitle':'QA','meetings':[],'actions':[],'documents':[],'observations':[],'reminders':[],'scheduledInspections':[row(l),row(other)]});
    expect(req.url.path,'/api/v1/companies/'+c+'/cipa/mandates/'+m+'/inspection-schedules/'+id+'/submit');
    expect(jsonDecode(req.body)['baseVersion'],1);sent++;return http.Response('{"ok":true}',200);
   }));
@@ -38,7 +38,7 @@ void main(){
   final api=NeonCipaMemberApi(endpoint:'https://qa.example',client:MockClient((req)async{
    final path=req.url.path;
    if(path.endsWith('/login'))return qaJson({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'});
-   if(path.endsWith('/dashboard'))return qaJson({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'meetings':[{...row(l),'canValidate':true,'title':'QA meeting'}],'actions':[],'documents':[],'observations':[],'scheduledInspections':[]});
+   if(path.endsWith('/dashboard'))return qaJson({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'meetings':[{...row(l),'canValidate':true,'title':'QA meeting'}],'actions':[],'documents':[],'observations':[],'reminders':[],'scheduledInspections':[]});
    calls.add(path);
    final data=jsonDecode(req.body) as Map;
    if(path.endsWith('/confirm-held'))expect(data,{'confirmed':true});
@@ -52,5 +52,20 @@ void main(){
   await api.saveMinutes(id,0,'QA decisions');
   await api.validateMinutes(id,1,'a'*64);
   expect(calls.length,4);api.dispose();
+ });
+
+ test('server reminders are scoped and prioritized; no delivery claimed',()async{
+  final api=NeonCipaMemberApi(endpoint:'https://qa.example',client:MockClient((req)async{
+   if(req.url.path.endsWith('/login'))return qaJson({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'});
+   return qaJson({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'meetings':[],'actions':[],'documents':[],'observations':[],'scheduledInspections':[],
+    'remindersTotal':2,'remindersTruncated':false,'reminderDate':'2026-12-08','pushConfigured':false,'reminders':[
+     {...row(l),'title':'Reunião próxima','urgency':3,'dueDate':'2026-12-10'},
+     {...row(l),'id':other,'title':'Vistoria atrasada','urgency':1,'dueDate':'2026-12-07'},
+     {...row(other),'id':u,'title':'Outro membro','urgency':1}
+    ]});
+  }));
+  final v=await api.login('qa@example.com','qa');
+  expect(v.reminders.length,2);expect(v.reminders.first.title,'Vistoria atrasada');
+  expect(v.pendingReminders,2);expect(v.reminderDate,'2026-12-08');api.dispose();
  });
 }
