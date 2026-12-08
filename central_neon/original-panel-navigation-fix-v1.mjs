@@ -27,7 +27,15 @@ const changes = [
   ],
   [
     "function vSectionJump(key){\n if(key==='groups'){",
-    "function vSectionJump(key){\n if(v53AdminUser&&current&&current.user&&current.user.role==='admin'){\n  if(key==='groups'){v53AdminOpen('groups');return;}\n  if(v53AdminView!=='company'){\n   if(key==='overview'){v53AdminOpen('overview');return;}\n   v53AdminOpen('companies');setMessage('Selecione uma empresa para consultar este módulo.');return;\n  }\n }\n if(key==='groups'){"
+    "function vSectionJump(key){\n if(current&&current.user&&current.user.role==='admin'){\n  if(!v53AdminUser||portalMode!=='individual'){\n   portalMode='individual';sessionStorage.setItem('auditar_portal_mode','individual');\n   activePortalView='overview';sessionStorage.setItem('auditar_portal_view','overview');\n   v53AdminView=key==='groups'?'groups':key==='overview'?'overview':'companies';\n   $('groupWorkspace').classList.add('hidden');load();return;\n  }\n  if(key==='groups'){v53AdminOpen('groups');return;}\n  if(v53AdminView!=='company'){\n   if(key==='overview'){v53AdminOpen('overview');return;}\n   v53AdminOpen('companies');setMessage('Selecione uma empresa para consultar este módulo.');return;\n  }\n }\n if(key==='groups'){"
+  ],
+  [
+    "document.querySelectorAll('[data-v53-admin-tab]').forEach(b=>b.classList.toggle('v53-active',b.dataset.v53AdminTab===v53AdminView));",
+    "document.querySelectorAll('[data-v53-admin-tab]').forEach(b=>b.classList.toggle('v53-active',b.dataset.v53AdminTab===v53AdminView));\n  bar.style.display=v53AdminView==='company'?'none':'';"
+  ],
+  [
+    "const requested=token;call('agBootstrap',[token],res=>{groupBusy=false;if(requested!==token)return;",
+    "const requested=token;call('agBootstrap',[token],res=>{groupBusy=false;if(requested!==token||portalMode!=='group')return;"
   ]
 ];
 export function patchOriginalNavigation(source) {
