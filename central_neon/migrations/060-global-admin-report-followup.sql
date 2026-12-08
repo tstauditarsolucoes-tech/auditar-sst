@@ -59,6 +59,11 @@ BEGIN
  IF mode IN ('upload','publish') THEN
   PERFORM 1 FROM auditar_sst.companies WHERE id=c FOR UPDATE;
   IF NOT FOUND OR NOT (coalesce(auditar_sst.company_role(c) IN ('technician','auditar_admin'),false) OR EXISTS(SELECT 1 FROM auditar_sst.legacy_user_access l WHERE l.identity_id=a AND l.legacy_active AND l.legacy_role='admin' AND l.all_companies)) OR NOT auditar_sst.staff_access(a,c) THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
+  -- An already authorized global admin may lack an audit FK reference. An inactive
+  -- membership is used only to preserve attribution; it never grants company access.
+  IF EXISTS(SELECT 1 FROM auditar_sst.legacy_user_access l WHERE l.identity_id=a AND l.legacy_active AND l.legacy_role='admin' AND l.all_companies) THEN
+   INSERT INTO auditar_sst.memberships(company_id,identity_id,role,active) VALUES(c,a,'auditar_admin',false) ON CONFLICT(company_id,identity_id) DO NOTHING;
+  END IF;
  END IF;
  IF mode='list' THEN
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id),'[]') INTO result FROM (SELECT id,filename,sha256,status,inspection_id,created_at,published_at FROM auditar_sst.external_reports_v1 WHERE company_id=c ORDER BY created_at DESC,id LIMIT 201)x;
