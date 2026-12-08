@@ -456,6 +456,14 @@ class NeonDeviceAuth {
   }
   // Same shared technical library used by the original field assistant.
   // Read-only: never drains the legacy learning queue or imports its history.
+  // A verified server identity, not email or display name, binds the original cache.
+  Future<Map<String,dynamic>> knowledgeModelsForLegacyUser(String localUserId,{int cursor=0,int limit=80})async{
+    if(_profile?.matchesLegacyUser(localUserId)!=true)_denied('forbidden');
+    final g=_generation;
+    final data=await knowledgeModels(cursor:cursor,limit:limit);
+    if(g!=_generation||_profile?.matchesLegacyUser(localUserId)!=true)_denied('session_closed');
+    return data;
+  }
   Future<Map<String,dynamic>> knowledgeModels({int cursor=0,int limit=80})async{
     if(cursor<0||cursor>10000||limit<1||limit>80)_denied('invalid_request');
     final t=_token,p=_profile,g=_generation;
