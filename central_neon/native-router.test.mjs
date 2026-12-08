@@ -4,9 +4,9 @@ import {createHash} from 'node:crypto';
 import {createNativeRouter} from './native-router.mjs';
 const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',epoch='sst-homologacao-20261207';
 const base='https://central.example';
-function fixture(){
+function fixture({allowWebSync=false}={}){
  let calls=[],limited=false,revoked=false;
- const handle=createNativeRouter({syncEpoch:epoch,
+ const handle=createNativeRouter({syncEpoch:epoch,allowWebSync,
   verify:async t=>{if(t!=='qa.qa.qa')throw Error();return 'qa';},
   login:async()=>({token:'qa.qa.qa',subject:'qa'}),
   limitLogin:async()=>!limited,
@@ -71,4 +71,28 @@ test('explicit publication, version validation, company scope and stable hash',a
  assert.equal((await f.handle(f.req(p.replace(c,other),'POST',body))).status,403);
  assert.equal((await f.handle(f.req(p.replace(epoch,'old'),'POST',body))).status,409);
  f.revoke();assert.equal((await f.handle(f.req(p,'POST',body))).status,403);
+});
+
+test('Web writes independently gated; all three platforms retain same record and operation identities',async()=>{
+ const path='/api/v1/companies/'+c+'/sync/push?epoch='+epoch;
+ const change={table:'inspections',id:'qa-same-record',companyId:c,deleted:false,localVersion:1,baseServerVersion:0,payload:{area:'QA'}};
+ const body={operation_id:other,deviceId:'qa-browser',platform:'web',changes:[change]};
+ const disabled=fixture();
+ assert.equal((await disabled.handle(disabled.req(path,'POST',body))).status,400);
+ assert.ok(!disabled.calls.some(x=>x.sql.includes('device_sync_push')));
+ const enabled=fixture({allowWebSync:true});
+ for(const platform of ['android','windows','web']){
+  const payload={...body,platform};
+  assert.equal((await enabled.handle(enabled.req(path,'POST',payload))).status,200);
+  const first=enabled.calls.at(-1);
+  assert.equal(first.args[2],platform);assert.equal(first.args[3],other);
+  assert.equal(JSON.parse(first.args[5])[0].id,change.id);
+  assert.equal(first.args[4],createHash('sha256').update(JSON.stringify(payload)).digest('hex'));
+  assert.equal((await enabled.handle(enabled.req(path,'POST',payload))).status,200);
+  assert.deepEqual(enabled.calls.at(-1).args,first.args);
+ }
+ assert.equal((await enabled.handle(enabled.req(path,'POST',{...body,changes:[change,change]}))).status,400);
+ assert.equal((await enabled.handle(enabled.req(path,'POST',{...body,changes:[{...change,companyId:other}]}))).status,400);
+ enabled.revoke();
+ assert.equal((await enabled.handle(enabled.req(path,'POST',body))).status,403);
 });
