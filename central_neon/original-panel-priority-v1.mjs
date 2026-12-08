@@ -867,8 +867,8 @@ export function patchOriginalPriority(source){
  patch("portalLoading=false;if(token!==requestedToken)return;if(!res||!res.ok)","portalLoading=false;if(token!==requestedToken||nc32Busy())return;if(!res||!res.ok)");
  patch("if(token!==requestedToken||!full||!full.ok)return;","if(token!==requestedToken||nc32Busy()||!full||!full.ok)return;");
  patch("select.onchange=()=>{selectedClassicId=select.value;","select.onchange=()=>{if(nc32Busy()){select.value=selectedClassicId;setMessage('Conclua ou cancele a edição antes de mudar de empresa.',true);return;}selectedClassicId=select.value;");
- patch("function auditarTreatmentSetup(){","function auditarTreatmentSetup(){\n if(current?.user?.role==='cliente'){$('auditarTreatmentsShell').classList.add('hidden');return;}");
- patch("function showLogin(message){","function showLogin(message){\n document.body.classList.remove('nc32-client-mode');");
+ patch("function auditarTreatmentSetup(){","function auditarTreatmentSetup(){\n if(current?.user?.role==='cliente'||nc41Preview()||nc41Management()){$('auditarTreatmentsShell').classList.add('hidden');return;}");
+ patch("function showLogin(message){","function showLogin(message){\n nc41CompanyMode='staff';document.body.classList.remove('nc32-client-mode');");
  patch(' shell.append(v56HomeDashboard(company));',' renderNcCenter(company,shell);\n shell.append(v56HomeDashboard(company));');
  patch(" const priority=v=>/cr[ií]tic|imediat/.test(v)?0:/alta/.test(v)?1:/m[eé]dia/.test(v)?2:3;"," const priority=v=>['critical','high','medium','low','unknown'].indexOf(ncPriority(v));");
  patch("row.append(vNode('span','severity '+(high?'high':''),high?'ALTA':'ATENÇÃO'));","row.append(vNode('span','severity nc20-'+ncPriority(r.priority),({critical:'IMEDIATA',high:'ALTA',medium:'MÉDIA',low:'BAIXA',unknown:'NÃO CLASSIFICADA'})[ncPriority(r.priority)]));");
