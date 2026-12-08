@@ -6,6 +6,8 @@ const routes=Object.freeze({
  clientPortalData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,true) AS result',argc:0},
  clientPortalPublishedPdfList:{sql:'SELECT auditar_sst.original_client_pdfs_v1($1::uuid,NULL,NULL) AS result',argc:1,clientOnly:true},
  clientPortalPublishedPdfFile:{sql:'SELECT auditar_sst.original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid) AS result',argc:3,uuidOnly:true,clientOnly:true},
+ clientPortalAdminAlerts:{sql:'SELECT auditar_sst.original_alert_center_v1(NULL) AS result',argc:0,auditarAdmin:true},
+ clientPortalCompanyAlerts:{sql:'SELECT auditar_sst.original_alert_center_v1($1::uuid) AS result',argc:1},
  clientPortalCompanyManagement:{sql:'SELECT auditar_sst.original_company_management_v1($1::uuid) AS result',argc:1,auditarAdmin:true},
  clientPortalCompanyData:{sql:'SELECT auditar_sst.original_visible_catalog_v1($1::uuid,true) AS result',argc:1},
  clientPortalAdminUsers:{sql:'SELECT auditar_sst.legacy_client_users() AS result',argc:0,admin:true,array:true},
