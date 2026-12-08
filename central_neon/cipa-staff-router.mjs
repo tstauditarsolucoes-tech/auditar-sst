@@ -1,22 +1,41 @@
 // Technical CIPA overview only. Never read voter credentials or individual votes.
 const path=/^\/api\/v1\/companies\/([^/]+)\/cipa\/overview$/;
+const mandates=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates(?:\/([^/]+))?$/;
+async function readMandate(req){
+ if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!req.body||
+  (req.headers.has('content-encoding')&&req.headers.get('content-encoding')!=='identity'))return null;
+ const reader=req.body.getReader(),chunks=[];let n=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>32000){await reader.cancel();return null;}chunks.push(Buffer.from(value));}
+ return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,n)));
+ }catch{return null;}finally{reader.releaseLock();}
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const json=(status,data)=>Response.json(data,{status,headers});
 const fail=(status,error)=>json(status,{ok:false,error});
 export function createCipaStaffRouter({verify,transaction}){
  return async req=>{
-  const m=path.exec(new URL(req.url).pathname);if(!m)return null;
+  const url=new URL(req.url),mandate=mandates.exec(url.pathname),m=path.exec(url.pathname)??mandate;if(!m)return null;
   if(!uuid.test(m[1]))return fail(400,'invalid_company');
-  if(req.method!=='GET')return fail(405,'method_not_allowed');
+  if(mandate?.[2]&&!uuid.test(mandate[2]))return fail(400,'invalid_mandate');
+  if(req.method!==(mandate?.[2]?'PUT':'GET'))return fail(405,'method_not_allowed');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
   try{
+   if(mandate){
+    const data=mandate[2]?await readMandate(req):null;
+    if(mandate[2]&&(!data||typeof data!=='object'||Array.isArray(data)||!Number.isSafeInteger(data.baseVersion)||data.baseVersion<0||
+      Object.keys(data).some(k=>!['baseVersion','establishmentKey','title','startsOn','endsOn','status','electionId','notes'].includes(k))||
+      ['establishmentKey','title','startsOn','endsOn','status'].some(k=>typeof data[k]!=='string')||
+      (data.notes!=null&&typeof data.notes!=='string')||(data.electionId!=null&&data.electionId!==''&&!uuid.test(data.electionId))))return fail(400,'invalid_mandate');
+    const result=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_mandates_v1($1::uuid,$2,$3::uuid,$4::jsonb) AS result',[m[1],mandate[2]?'save':'list',mandate[2]??null,data===null?null:JSON.stringify(data)])).rows[0]?.result);
+    return result?.ok===true?json(200,result):fail(503,'central_unavailable');
+   }
    const r=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_staff_overview_v1($1::uuid) AS result',[m[1]])).rows[0]?.result);
    if(r?.ok!==true||!Array.isArray(r.elections)||!Array.isArray(r.mandateLinks)||r.elections.length>100||r.mandateLinks.length>100)return fail(503,'central_unavailable');
    return json(200,{ok:true,elections:r.elections,mandateLinks:r.mandateLinks,limit:100,source:'existing_neon_records'});
-  }catch(e){return fail(e?.code==='42501'?403:503,e?.code==='42501'?'forbidden':'central_unavailable');}
+  }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?'mandate_conflict':['22023','22007','22008','22P02'].includes(e?.code)?'invalid_mandate':'central_unavailable');}
  };
 }

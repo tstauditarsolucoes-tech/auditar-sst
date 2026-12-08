@@ -15,3 +15,19 @@ test('CIPA overview restricted to active technical scope; no ballots',async()=>{
  denied=true;assert.equal((await h(req())).status,403);
  assert.equal((await h(req('GET','bad.bad.bad'))).status,401);
 });
+
+test('mandate list/save use scoped SQL, optimistic revision and conflict',async()=>{
+ const id='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',base='/api/v1/companies/'+c+'/cipa/mandates';
+ let conflict=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_mandates_v1/);assert.equal(args[0],c);
+  if(conflict)throw Object.assign(Error(),{code:'23514'});
+  return {rows:[{result:args[1]==='list'?{ok:true,items:[]}:{ok:true,item:{id:args[2],revision:1}}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ const data={baseVersion:0,establishmentKey:'qa-unit',title:'QA',startsOn:'2026-12-08',endsOn:'2027-12-07',status:'planned'};
+ assert.equal((await h(req(base))).status,200);
+ assert.equal((await h(req(base+'/'+id,'PUT',data))).status,200);
+ assert.equal((await h(req(base+'/'+id,'PUT',{...data,baseVersion:-1}))).status,400);
+ conflict=true;assert.equal((await h(req(base+'/'+id,'PUT',data))).status,409);
+});
