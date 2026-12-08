@@ -4,9 +4,11 @@ import {createNeonFunctionsHandler} from './neon-functions-adapter-v1.mjs';
 import {createHostedProbe} from './neon-hosted-probe-v1.mjs';
 import {checkNativeDatabase} from './native-preflight.mjs';
 import {makeProbeStorage} from './neon-probe-storage-v1.mjs';
+import {recoveryPage} from './neon-recovery-page-v1.mjs';
 const handler=createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose,makeObjectStorage:makeProbeStorage});
 const probe=createHostedProbe({env:process.env,Pool:pg.Pool,preflight:checkNativeDatabase,makeStorage:makeProbeStorage});
 export default {async fetch(request){
+ const recovery=recoveryPage(request,process.env);if(recovery)return recovery;
  const u=new URL(request.url);
  if(u.origin==='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'&&u.pathname==='/api/qa/infrastructure'){
   const result=await probe(request);
