@@ -16,6 +16,7 @@ jobs:
           import urllib.request,urllib.error,json
           base='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
           c='00000000-0000-4000-8000-000000000001'
+          failures=[]
           for path,method,body,code in [
               ('/api/v1/device/session','GET',None,401),
               ('/api/v1/sync/capabilities','GET',None,401),
@@ -29,11 +30,12 @@ jobs:
                   urllib.request.urlopen(req,timeout=30)
                   raise AssertionError('unexpected success: '+path)
               except urllib.error.HTTPError as e:
-                  print('ROUTE_STATUS',path,e.code,flush=True)
+                  print('ROUTE_STATUS',path,e.code,json.loads(e.read()).get('error','unknown'),flush=True)
                   # Invalid empty login may be rejected before the limiter.
-                  assert e.code in ((400,429) if path.endswith('/device-login') else (code,)),(path,e.code)
+                  if e.code not in ((400,429) if path.endswith('/device-login') else (code,)): failures.append((path,e.code))
               print('DEVICE_ROUTE_PROTECTED',path)
           with urllib.request.urlopen(base+'/panel-professional-v15.css',timeout=20) as r:
               assert r.status==200 and b'--sst-navy' in r.read()
+          assert not failures,failures
           print('DEVICE_TRANSITION_LIVE_OK')
           PY
