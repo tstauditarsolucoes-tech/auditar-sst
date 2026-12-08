@@ -1,0 +1,29 @@
+// The recovered original UI is independent of the missing historical backend source.
+// This helper is for an explicit compatibility candidate, never a claim of full baseline recovery.
+import {readFile,realpath} from 'node:fs/promises';
+import {resolve,relative,sep} from 'node:path';
+import {createHash} from 'node:crypto';
+const assets=Object.freeze({
+ '/index.html':['src/public/index.html','6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196','text/html; charset=utf-8'],
+ '/cliente-original.js':['src/public/cliente-original.js','4deba2d7356c37320bf30ff9f04c6939c497855f','text/javascript; charset=utf-8'],
+ '/auditar-transport.js':['src/public/auditar-transport.js','fc3d1ada58669e570a930956246eb38b5071d9e9','text/javascript; charset=utf-8']
+});
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"};
+export async function loadOriginalUiCandidate({directory,compatibilityReady=false,environment}){
+ if(compatibilityReady!==true||environment!=='homologacao')throw Error('candidate_disabled');
+ const root=await realpath(directory),files=new Map();
+ for(const [route,[name,sha1,mime]] of Object.entries(assets)){
+  const full=await realpath(resolve(root,name));
+  if(relative(root,full)!==name.split('/').join(sep))throw Error('original_ui_path_mismatch');
+  const data=await readFile(full);
+  if(createHash('sha1').update(data).digest('hex')!==sha1)throw Error('original_ui_hash_mismatch');
+  files.set(route,{data,mime});
+ }
+ return request=>{
+  const u=new URL(request.url),path=u.pathname==='/'?'/index.html':u.pathname;
+  if(!files.has(path))return null;
+  if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
+  const {data,mime}=files.get(path);
+  return new Response(request.method==='HEAD'?null:data,{headers:{...headers,'Content-Type':mime,'Content-Length':String(data.length)}});
+ };
+}
