@@ -39,3 +39,20 @@ test('global admin only, filter validation and partial group response preserved'
  assert.equal((await f.handle(f.req(admin+'supervision?days=7&limit=20'))).status,200);
  assert.deepEqual(f.calls.at(-1).args,[7,20]);
 });
+
+test('client catalog and published details require individual client role and explicit scope',async()=>{
+ const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',path='/api/v1/panels/client/companies';
+ let role='cliente',denied=false;
+ const h=createPanelRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role,globalAdmin:false}}]};
+  assert.match(sql,/client_panel_catalog_v1/);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{ok:true,protocol:'client-panel-v1',...(args[0]===null?{companies:[{id}]}:{company:{id:args[0]}})}}]};
+ })});
+ const req=p=>new Request('https://qa.example'+p,{headers:{authorization:'Bearer qa.qa.qa'}});
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path+'/'+id))).status,200);
+ assert.equal((await h(req(path+'/invalid'))).status,400);
+ denied=true;assert.equal((await h(req(path+'/'+id))).status,403);
+ role='tecnico';assert.equal((await h(req(path))).status,403);
+});
