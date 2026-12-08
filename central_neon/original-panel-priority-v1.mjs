@@ -912,6 +912,8 @@ export function patchOriginalPriority(source){
  patch("['validations','✓','Validações'],['groups'","['validations','✓','Validações'],['agenda','▦','Agenda geral'],['groups'");
  patch("['validations','Validações'],['groups'","['validations','Validações'],['agenda','Agenda geral'],['groups'");
  patch("if(v53AdminView==='groups'){v53AdminGroups();return;}","if(v53AdminView==='agenda'){nc44GlobalAgenda();return;}if(v53AdminView==='groups'){v53AdminGroups();return;}");
+ patch("else if(v53AdminView==='groups')v53AdminGroups();","else if(v53AdminView==='agenda')nc44GlobalAgenda();else if(v53AdminView==='groups')v53AdminGroups();");
+ patch("function load(silent=false){","function load(silent=false){\n if(silent&&current?.user?.role==='admin'&&v53AdminView==='agenda')return;");
  patch("function v53AdminOpen(view){","function v53AdminOpen(view){\n if(v53AdminUser?.role!=='admin')return;nc42NavigationEpoch++;nc44AgendaFocus=null;nc41CompanyMode='staff';document.body.classList.remove('nc32-client-mode');");
  patch("v53OpenCompany(item.companyId);setTimeout","v53OpenCompany(item.companyId,'staff');setTimeout");
  patch("$('welcome').textContent='Painel individual aberto em modo administrador.';","$('welcome').textContent=nc41Preview()?'Prévia do painel do cliente (somente leitura).':nc41Management()?'Dashboard gerencial exclusivo da Auditar.':'Painel individual aberto em modo administrador.';");
