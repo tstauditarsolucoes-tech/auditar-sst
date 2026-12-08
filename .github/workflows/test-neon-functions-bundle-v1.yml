@@ -38,4 +38,5 @@ jobs:
           name: auditar-sst-neon-functions-qa
           path: central_neon/.qa_neon_functions/function.zip
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 7
