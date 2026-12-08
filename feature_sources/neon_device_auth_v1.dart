@@ -2,6 +2,8 @@
 // Token is memory-only, never persisted with SQLite or sent to another origin.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
 import 'neon_sync_transport_v1.dart';
 
 typedef DeviceAuthSender = Future<CentralResponse> Function(
@@ -26,13 +28,14 @@ class NeonDeviceAuth {
   final Uri origin;
   final String epoch;
   final DeviceAuthSender _send;
+  final Future<Uint8List> Function(Uri,String) _photoSend;
   String? _token;
   DeviceProfile? _profile;
   int _generation=0;
   bool _busy=false;
   bool _refreshBusy=false;
-  NeonDeviceAuth({required this.origin,required this.epoch,DeviceAuthSender? sender})
-    : _send=sender??_https {
+  NeonDeviceAuth({required this.origin,required this.epoch,DeviceAuthSender? sender,Future<Uint8List> Function(Uri,String)? photoSender})
+    : _send=sender??_https, _photoSend=photoSender??_httpsPhoto {
     if(origin.scheme!='https'||origin.host.isEmpty||origin.userInfo.isNotEmpty||
        origin.hasQuery||origin.hasFragment||(origin.path.isNotEmpty&&origin.path!='/')||
        !RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch)) _denied('invalid_configuration');
@@ -70,7 +73,7 @@ class NeonDeviceAuth {
     try{res=await _send(method,origin.replace(path:path,queryParameters:query),bearer,body).timeout(const Duration(seconds:30));}
     catch(_){_denied('connection_unavailable');}
     if(res.status!=200)_denied(switch(res.status){
-      400=>external?'invalid_request':'authentication_required',401=>'authentication_required',403=>'forbidden',503=>'central_not_ready',_=>'request_failed'
+      400=>external?'invalid_request':'authentication_required',401=>'authentication_required',403=>'forbidden',409=>'operation_conflict',503=>'central_not_ready',_=>'request_failed'
     });
     try{
       final data=jsonDecode(res.body);
@@ -173,6 +176,111 @@ class NeonDeviceAuth {
     final d=r['data'];
     if(d is! Map<String,dynamic>||d['ok']!=true||d['companyId']!=companyId||d['topicId']!=findingId||d['events'] is! List||(d['events'] as List).length>150)_denied('invalid_response');
     return d;
+  }
+  Future<Map<String,dynamic>> correctionHistory(String companyId,String findingId)async{
+    if(!_companyUuid.hasMatch(findingId))_denied('invalid_request');
+    final r=await _companyRead(companyId,'/findings/'+findingId+'/correction-evidence');
+    final rows=r['items'];
+    if(r['companyId']!=companyId||r['findingId']!=findingId||rows is! List||rows.length>30||rows.any((x)=>x is! Map||x['id'] is! String||!_companyUuid.hasMatch(x['id'] as String)||!const ['pending','approved','rejected'].contains(x['status'])||x['description'] is! String||x['photos'] is! List||(x['photos'] as List).length>2||(x['photos'] as List).any((p)=>p is! Map||!const ['before','after'].contains(p['kind']))))_denied('invalid_response');
+    return r;
+  }
+  Future<Map<String,dynamic>> reviewCorrection(String companyId,String findingId,String correctionId,{required String operationId,required String decision,required String reason,required bool confirmed})async{
+    final t=_token,p=_profile,g=_generation;
+    bool allowed(DeviceProfile? x)=>x!=null&&const ['admin','tecnico'].contains(x.role)&&x.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role));
+    if(t==null||p==null||!allowed(p))_denied('forbidden');
+    if(![companyId,findingId,correctionId,operationId].every(_companyUuid.hasMatch)||!const ['approved','rejected'].contains(decision)||reason.length>4000||(decision=='rejected'&&reason.trim().isEmpty)||!confirmed)_denied('invalid_request');
+    try{
+      _claims(t);
+      final r=await _request('POST','/api/v1/companies/'+companyId+'/findings/'+findingId+'/correction-evidence/'+correctionId+'/review',t,jsonEncode({'operationId':operationId,'decision':decision,'reason':reason,'confirmed':confirmed}),external:true);
+      if(g!=_generation||_profile?.account!=p.account||!allowed(_profile))_denied('session_closed');
+      if(r['companyId']!=companyId||r['findingId']!=findingId||r['correctionId']!=correctionId||r['decision']!=decision||r['findingStatus']!=(decision=='approved'?'resolved':'open'))_denied('invalid_response');
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
+  Future<Uint8List> correctionPhoto(String companyId,String findingId,String correctionId,String kind)async{
+    final t=_token,p=_profile,g=_generation;
+    bool allowed(DeviceProfile? x)=>x!=null&&const ['admin','tecnico'].contains(x.role)&&x.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role));
+    if(t==null||p==null||!allowed(p))_denied('forbidden');
+    if(![companyId,findingId,correctionId].every(_companyUuid.hasMatch)||!const ['before','after'].contains(kind))_denied('invalid_request');
+    try{
+      _claims(t);
+      final bytes=await _photoSend(origin.replace(path:'/api/v1/companies/'+companyId+'/findings/'+findingId+'/correction-evidence/'+correctionId+'/'+kind),t).timeout(const Duration(seconds:30));
+      if(g!=_generation||_profile?.account!=p.account||!allowed(_profile))_denied('session_closed');
+      if(!_validJpeg(bytes))_denied('invalid_response');
+      return bytes;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }catch(_){_denied('connection_unavailable');}
+  }
+  static bool _validJpeg(Uint8List b)=>b.length>=16&&b.length<=524288&&b[0]==255&&b[1]==216&&b[2]==255&&b[b.length-2]==255&&b.last==217;
+  static Future<Uint8List> _httpsPhoto(Uri uri,String bearer)async{
+    final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
+    try{
+      return await (()async{
+        final req=await client.getUrl(uri);req.followRedirects=false;
+        req.headers.set(HttpHeaders.acceptHeader,'application/octet-stream');
+        req.headers.set(HttpHeaders.authorizationHeader,'Bearer $bearer');
+        final res=await req.close();
+        if(res.statusCode!=200)_denied(switch(res.statusCode){401=>'authentication_required',403=>'forbidden',_=>'request_failed'});
+        final length=res.contentLength,hash=res.headers.value('x-content-sha256');
+        if(res.headers.contentType?.mimeType!='application/octet-stream'||length<16||length>524288||hash==null||!RegExp(r'^[a-f0-9]{64}String companyId,String suffix,{Map<String,String>? query})async{
+    final t=_token,p=_profile,g=_generation;
+    bool allowed(DeviceProfile? x)=>x!=null&&const ['admin','tecnico'].contains(x.role)&&x.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role));
+    if(t==null||p==null||!_companyUuid.hasMatch(companyId)||!allowed(p))_denied('forbidden');
+    try{
+      _claims(t);
+      final r=await _request('GET','/api/v1/companies/'+companyId+suffix,t,null,external:true,query:query);
+      if(g!=_generation||_profile?.account!=p.account||!allowed(_profile))_denied('session_closed');
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
+  NeonSyncTransport transportFor(String companyId,{CentralSender? sender}){
+    final p=_profile,generation=_generation;
+    if(p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');
+    return NeonSyncTransport(origin:origin,expectedEpoch:epoch,expectedAccount:p.account,expectedCompany:companyId,sender:sender,
+      token:()async{
+        final t=_token,now=_profile;
+        if(generation!=_generation||t==null||now==null||
+           now.account!=p.account||!now.companies.any((c)=>c.id==companyId))return null;
+        _claims(t);return t;
+      });
+  }
+  static Future<CentralResponse> _https(String method,Uri uri,String? bearer,String? body)async{
+    final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
+    try{
+      return await (()async{
+        final req=await client.openUrl(method,uri);
+        req.followRedirects=false;
+        req.headers.set(HttpHeaders.acceptHeader,'application/json');
+        if(bearer!=null)req.headers.set(HttpHeaders.authorizationHeader,'Bearer $bearer');
+        if(body!=null){req.headers.contentType=ContentType.json;req.write(body);}
+        final res=await req.close();
+        if(res.statusCode!=200)return CentralResponse(res.statusCode,'');
+        final bytes=<int>[];
+        await for(final chunk in res){
+          if(bytes.length+chunk.length>2000000)_denied('response_too_large');
+          bytes.addAll(chunk);
+        }
+        return CentralResponse(res.statusCode,utf8.decode(bytes));
+      })().timeout(const Duration(seconds:25));
+    }finally{client.close(force:true);}
+  }
+}
+).hasMatch(hash))_denied('invalid_response');
+        final bytes=BytesBuilder(copy:false);
+        await for(final part in res){if(bytes.length+part.length>length)_denied('invalid_response');bytes.add(part);}
+        final data=bytes.takeBytes();
+        if(data.length!=length||!_validJpeg(data)||sha256.convert(data).toString()!=hash)_denied('invalid_response');
+        return data;
+      })().timeout(const Duration(seconds:25));
+    }finally{client.close(force:true);}
   }
   Future<Map<String,dynamic>> _companyRead(String companyId,String suffix,{Map<String,String>? query})async{
     final t=_token,p=_profile,g=_generation;
