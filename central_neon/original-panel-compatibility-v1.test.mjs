@@ -124,3 +124,17 @@ test('visit contracts require admin role and matching company contract scope',as
  }
  assert.equal((await runReportExtension({payload:{method:'clientPortalVisitContractSave',args:[c,k,{contractId:c}]},subject:'qa',transaction:tx('admin')})).status,400);
 });
+
+test('visit agenda read and save are admin-only and company scoped',async()=>{
+ const c='00000000-0000-4000-8000-000000000001',k='00000000-0000-4000-8000-000000000002',calls=[];
+ const tx=(role,scope=true)=>async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql==='SET TRANSACTION READ ONLY')return {};if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:scope,company:{id:c}}}]};if(sql.includes('original_visit_agenda_v1'))return {rows:[{result:{ok:true,events:[]}}]};throw Error('unexpected SQL');});
+ for(const [suffix,mode] of [['Read','read'],['Save','save']]){
+ const payload={method:'clientPortalVisitAgenda'+suffix,args:mode==='read'?[c]:[c,k,{agendaId:k}]};
+ calls.length=0;assert.equal((await runReportExtension({payload,subject:'qa',transaction:tx('admin')})).status,200);
+ assert.equal(calls.at(-1)[1][1],mode);assert.equal(calls[0][0]==='SET TRANSACTION READ ONLY',mode==='read');
+ assert.equal((await runReportExtension({payload,subject:'qa',transaction:tx('cliente')})).status,403);
+ assert.equal((await runReportExtension({payload,subject:'qa',transaction:tx('tecnico')})).status,403);
+ assert.equal((await runReportExtension({payload,subject:'qa',transaction:tx('admin',false)})).status,403);
+ }
+ assert.equal((await runReportExtension({payload:{method:'clientPortalVisitAgendaSave',args:[c,k,{agendaId:c}]},subject:'qa',transaction:tx('admin')})).status,400);
+});
