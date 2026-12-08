@@ -110,7 +110,7 @@ def apply(root,sources):
     # Native legacy transport is blocked at the actual public method, even if
     # saved Apps Script URL/key are still present. No automatic old sync.
     files['apps_script_http.dart']=IMPORT+'\n'+inject(files['apps_script_http.dart'],
-      r'static Future<[^>]+> postJson\([^;]*?\)\s*async\s*\{',
+      r'static Future<[^>]+> postJson\([^;]*?\)\s*(?:async\s*)?\{',
       "    if(neonOriginalQa)throw StateError('Transporte antigo desabilitado nesta homologação.');")
     files['sync_coordinator.dart']=IMPORT+'\n'+inject(files['sync_coordinator.dart'],
       r'Future<void> _trySync\([^;]*?\)\s*async\s*\{',
