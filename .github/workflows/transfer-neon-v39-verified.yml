@@ -1,0 +1,36 @@
+name: SST - transferir pacote V39 homologado
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/transfer-neon-v39-verified.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PART: ${{ matrix.part }}
+    steps:
+      - name: Retrieve previously published public CI artifact
+        run: |
+          gh run download 48177658862 -n auditar-sst-neon-functions-qa -D /tmp/verified
+          echo '9255dcdf99c5bf7361e20d45bfed9f1daf4a1bf3b0897e3344a03c7411f476fb  /tmp/verified/function.zip' | sha256sum -c -
+      - name: Transfer verified bundle segment
+        run: |
+          python3 - <<'PY'
+          import os, base64
+          b=base64.b64encode(open('/tmp/verified/function.zip','rb').read()).decode()
+          i=int(os.environ['PART'])
+          part=b[i*84000:(i+1)*84000]
+          for j in range(0,len(part),1000):
+              print(f'NEONV39:{i}:{j:06d}:{part[j:j+1000]}')
+          print(f'NEONV39END:{i}:{len(part)}')
+          PY
