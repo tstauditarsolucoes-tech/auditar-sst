@@ -80,4 +80,30 @@ void main(){
   expect((await save())['revision'],3);
   conflict=true;await expectLater(save(),throwsA(isA<CentralSyncException>().having((e)=>e.code,'code','operation_conflict')));
  });
+
+ test('administrative supervision requires explicit global access and validates response',()async{
+  const epoch='sst-homologacao-20261207';
+  final claims=base64Url.encode(utf8.encode(jsonEncode({'sub':'qa','exp':DateTime.now().millisecondsSinceEpoch~/1000+3600}))).replaceAll('=','');
+  final token='qa.'+claims+'.qa';var global=false,role='admin',calls=0,deny=false;
+  final auth=NeonDeviceAuth(origin:Uri.parse('https://qa.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+   if(uri.path.endsWith('device-login'))return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':token,'profile':{'ok':true,'account':'qa','name':'QA','role':role,'globalLegacyAccess':global,'requiresCompanyAssignment':true,'companies':[]}}));
+   calls++;expect(method,'GET');expect(bearer,token);
+   if(deny)return const CentralResponse(403,'');
+   if(uri.path.endsWith('/overview'))return CentralResponse(200,jsonEncode({'ok':true,'data':{'users':3,'activeUsers':2,'companies':1,'pendingCorrections':0,'inspections':2,'verifiedDocuments':1,'syncRecords':7}}));
+   expect(uri.path,'/api/v1/panels/admin/supervision');expect(uri.queryParameters,{'days':'7','limit':'50'});
+   return CentralResponse(200,jsonEncode({'ok':true,'data':{'ok':true,'technicians':[],'events':[],'summary':{'technicians':0,'recent':0},'generatedAt':'2026-12-08T12:00:00Z','info':'QA'}}));
+  });
+  await auth.login('qa@example.com','qa');
+  await expectLater(auth.adminOverview(),throwsA(isA<CentralSyncException>()));
+  global=true;role='tecnico';await auth.login('qa@example.com','qa');
+  await expectLater(auth.adminOverview(),throwsA(isA<CentralSyncException>()));
+  expect(calls,0);role='admin';await auth.login('qa@example.com','qa');
+  expect(auth.profile?.globalAdmin,true);
+  expect((await auth.adminOverview())['users'],3);
+  expect((await auth.technicianSupervision(days:7))['technicians'],isEmpty);
+  await expectLater(auth.technicianSupervision(days:91),throwsA(isA<CentralSyncException>()));
+  expect(calls,2);deny=true;
+  await expectLater(auth.adminOverview(),throwsA(isA<CentralSyncException>()));
+  expect(auth.profile,isNull);
+ });
 }
