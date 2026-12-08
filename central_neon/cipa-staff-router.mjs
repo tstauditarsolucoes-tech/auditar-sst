@@ -60,7 +60,9 @@ export function createCipaStaffRouter({verify,transaction}){
     }
     const mode=published[3]==='share'?'share':'read',data=mode==='share'?await readMandate(req):null;
     if(mode==='share'&&(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['baseVersion','shared','confirmedPrivacyReview'].includes(k))||!Number.isSafeInteger(data.baseVersion)||data.baseVersion<0||typeof data.shared!=='boolean'||(data.shared&&data.confirmedPrivacyReview!==true)))return fail(400,'invalid_publication');
-    const result=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_minutes_publication_v1($1::uuid,$2::uuid,$3,$4::jsonb) AS result',[m[1],published[2],mode,data===null?null:JSON.stringify(data)])).rows[0]?.result);
+    const result=await transaction(subject,async q=>(await (published[3]==='pdf'
+     ?q('SELECT auditar_sst.cipa_minutes_export_v1($1::uuid,$2::uuid) AS result',[m[1],published[2]])
+     :q('SELECT auditar_sst.cipa_minutes_publication_v1($1::uuid,$2::uuid,$3,$4::jsonb) AS result',[m[1],published[2],mode,data===null?null:JSON.stringify(data)]))).rows[0]?.result);
     if(result?.ok!==true)return fail(503,'central_unavailable');
     if(published[3]==='pdf'){
      if(result.companyId!==m[1]||result.meetingId!==published[2])return fail(503,'central_unavailable');

@@ -43,7 +43,17 @@ export function createCipaMinutesPdf(r){
  add('');add('VALIDAÇÃO',true);add('Responsável: '+r.validatedBy);add('Data: '+stamp(r.validatedAt)+' | Revisão: '+r.revision);
  add('SHA-256 da lista e reunião:');add(r.attendanceFingerprint);
  add('Cópia sem justificativas individuais de ausência.');add('Validação registrada no sistema; não é assinatura digital certificada.');
- add('Não substitui as assinaturas dos participantes quando exigidas.');
+ if(!Array.isArray(r.signatures)||r.signatures.length>200||r.signatures.length!==r.participants.filter(p=>p.status==='present').length||r.signatureMethod!=='authenticated_explicit_acceptance'||!/^[a-f0-9]{64}$/.test(r.documentFingerprint??''))throw Error('invalid signature summary');
+ add('');add('ACEITES INDIVIDUAIS DOS PRESENTES',true);
+ add('Emitido em: '+stamp(r.exportedAt)+' (horário de Fortaleza)');
+ add('Registrados: '+r.signatures.filter(s=>s.signed===true).length+' de '+r.signatures.length);
+ for(const s of r.signatures){
+  if(typeof s.memberName!=='string'||typeof s.role!=='string'||typeof s.signed!=='boolean'||(!s.signed&&s.signedAt!=null))throw Error('invalid signature');
+  add(s.memberName+' | '+s.role+' | '+(s.signed?'Aceite registrado em '+stamp(s.signedAt):'Pendente'));
+ }
+ add('SHA-256 do conteúdo e da lista:');add(r.documentFingerprint);
+ add('Aceite autenticado, sem certificado ICP-Brasil. Situação na emissão.');
+ add('Não substitui outras formalidades de assinatura quando exigidas.');
  if(body.length>5000)throw Error('minutes too long');
  const pages=[];for(let i=0;i<body.length;i+=46)pages.push(body.slice(i,i+46));
  const objects=['<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>','<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>'];

@@ -180,9 +180,9 @@ test('minutes publication uses authenticated read, explicit privacy review and p
  const meeting='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',path='/api/v1/companies/'+c+'/cipa/meetings/'+meeting+'/minutes-publication';
  let denied=false;
  const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
-  assert.match(sql,/cipa_minutes_publication_v1/);assert.equal(args[0],c);assert.equal(args[1],meeting);
+  assert.match(sql,/cipa_minutes_(publication|export)_v1/);assert.equal(args[0],c);assert.equal(args[1],meeting);
   if(denied)throw Object.assign(Error(),{code:'42501'});
-  return {rows:[{result:{ok:true,companyId:c,meetingId:meeting,companyName:'QA',mandateTitle:'QA',title:'QA',startsAt:'2026-12-08T09:00:00-03:00',endsAt:'2026-12-08T10:00:00-03:00',format:'online',kind:'ordinary',content:'QA decision',participants:[{name:'QA',role:'Titular',status:'present',participation:'online'}],revision:2,validatedBy:'QA',validatedAt:'2026-12-08T10:01:00-03:00',attendanceFingerprint:'a'.repeat(64),certifiedSignature:false,attendanceNotesOmitted:true}}]};
+  return {rows:[{result:{ok:true,companyId:c,meetingId:meeting,companyName:'QA',mandateTitle:'QA',title:'QA',startsAt:'2026-12-08T09:00:00-03:00',endsAt:'2026-12-08T10:00:00-03:00',format:'online',kind:'ordinary',content:'QA decision',participants:[{name:'QA',role:'Titular',status:'present',participation:'online'}],revision:2,validatedBy:'QA',validatedAt:'2026-12-08T10:01:00-03:00',attendanceFingerprint:'a'.repeat(64),certifiedSignature:false,attendanceNotesOmitted:true,documentFingerprint:'b'.repeat(64),exportedAt:'2026-12-08T10:03:00-03:00',signatureMethod:'authenticated_explicit_acceptance',signatures:[{memberName:'QA',role:'Titular',signed:false,signedAt:null}]}}]};
  })});
  const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
  assert.equal((await h(req(path))).status,200);
