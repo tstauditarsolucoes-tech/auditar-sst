@@ -99,6 +99,13 @@ def apply(root,sources):
       }
     }
 '''.replace(r'\$', '$'))
+    # Original Ronda/checklist calls have an explicit Company object, but
+    # previously sent only the display name. Supply its ID only in QA.
+    # Never infer company access from a display name or a default company.
+    pattern=re.compile(r"(_send\(\{\s*'mode':\s*'(?:checklist_photo|safety_observation_photo)',\s*(?:'rondaDeferred':\s*(?:true|false),\s*)?)('companyName':\s*company\.name,)")
+    a,n=pattern.subn(lambda m:m[1]+"if(neonOriginalQa) 'companyId': company.id,\n          "+m[2],a)
+    if n<1: raise ValueError('Original photo payload marker not found')
+    print('Original photo payloads with explicit company ID:',n)
     files['ai_assistant_service.dart']=a
     # Native legacy transport is blocked at the actual public method, even if
     # saved Apps Script URL/key are still present. No automatic old sync.
