@@ -25,9 +25,15 @@ export async function checkNativeDatabase({env,Pool}){
     has_function_privilege(current_user,'auditar_sst.external_finding_photo_v1(uuid,uuid,uuid,text,jsonb)','EXECUTE') AS external_photo_ok,
     NOT has_table_privilege(current_user,'auditar_sst.external_reports_v1','SELECT,INSERT,UPDATE,DELETE') AS external_report_private,
     NOT has_table_privilege(current_user,'auditar_sst.external_finding_photos_v1','SELECT,INSERT,UPDATE,DELETE') AS external_photo_private,
+    has_function_privilege(current_user,'auditar_sst.finding_action_v1(uuid,uuid,text,jsonb)','EXECUTE') AS action_ok,
+    NOT has_table_privilege(current_user,'auditar_sst.finding_action_assignments_v1','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS action_private,
+    NOT has_function_privilege('public','auditar_sst.finding_action_v1(uuid,uuid,text,jsonb)','EXECUTE') AS action_no_public,
+    has_function_privilege(current_user,'auditar_sst.finding_correction_evidence_v1(uuid,uuid,text,jsonb)','EXECUTE') AS correction_evidence_ok,
+    NOT has_table_privilege(current_user,'auditar_sst.finding_correction_photos_v1','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS correction_evidence_private,
+    NOT has_function_privilege('public','auditar_sst.finding_correction_evidence_v1(uuid,uuid,text,jsonb)','EXECUTE') AS correction_evidence_no_public,
     NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb)) AS least_privilege
   `,[])).rows[0]);
-  const required=['restricted_role','expected_login','no_subject','schema_ok','session_ok','limiter_ok','media_ok','media_private','limits_private','followup_ok','client_catalog_ok','external_report_ok','external_photo_ok','external_report_private','external_photo_private','least_privilege'];
+  const required=['restricted_role','expected_login','no_subject','schema_ok','session_ok','limiter_ok','media_ok','media_private','limits_private','followup_ok','client_catalog_ok','external_report_ok','external_photo_ok','external_report_private','external_photo_private','action_ok','action_private','action_no_public','correction_evidence_ok','correction_evidence_private','correction_evidence_no_public','least_privilege'];
   const checks=Object.fromEntries(required.map(k=>[k,result?.[k]===true]));
   return {ok:Object.values(checks).every(Boolean),checks};
  }catch{return {ok:false,code:'database_unavailable'};}
