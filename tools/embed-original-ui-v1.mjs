@@ -12,5 +12,7 @@ for(const name of names){
  if(!expected||expected.size!==data.length||createHash('sha1').update(data).digest('hex')!==expected.sha1)throw Error('asset mismatch '+name);
  result[name]=data.toString('base64');
 }
+const professionalCss=readFileSync(new URL('../feature_sources/panel-professional-v15.css',import.meta.url),'utf8');
+result.professionalCss=Buffer.from(professionalCss).toString('base64');
 writeFileSync(fileURLToPath(new URL('../central_neon/generated-original-ui-assets.mjs',import.meta.url)),'export const originalUiSource=Object.freeze('+JSON.stringify(result)+');\n');
 console.log('ORIGINAL_ASSETS_EMBEDDED',names.length);
