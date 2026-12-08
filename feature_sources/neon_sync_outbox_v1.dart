@@ -191,6 +191,9 @@ CREATE TABLE IF NOT EXISTS neon_known_v1(
   /// No automatic resolution, cursor advancement, account migration or legacy
   /// fallback. Conflict resolution and remote application are separate work.
   Future<bool> sendOnce(NeonSyncTransport transport) async {
+    if(transport.expectedAccount!=account || transport.expectedEpoch!=epoch) {
+      throw const CentralSyncException('scope_mismatch');
+    }
     final batch=await prepare();
     if(batch==null) return false;
     final reply=await transport.push(batch);
