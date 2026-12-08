@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'neon_device_auth_v1.dart';
 import 'neon_sync_transport_v1.dart';
-import 'neon_external_reports_v1.dart';
+import 'neon_company_followup_v1.dart';
 
 /// Isolated QA screen. Never opens the legacy home or accesses its database.
 /// The supplied auth instance must be dedicated to this screen.
@@ -103,9 +103,9 @@ class _NeonLoginPilotState extends State<NeonLoginPilot> {
                     if (!_busy)
                       for (final company in profile.companies)
                         ListTile(title: Text(company.name), leading: const Icon(Icons.business),
-                        subtitle:const Text('Relatórios externos'), trailing:const Icon(Icons.chevron_right),
+                        subtitle:const Text('Acompanhamento e relatórios'), trailing:const Icon(Icons.chevron_right),
                         onTap:()async{
-                          await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NeonExternalReports(auth:widget.auth,company:company)));
+                          await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NeonCompanyFollowup(auth:widget.auth,company:company)));
                           if(mounted)setState(()=>_profile=widget.auth.profile);
                         }),
                     OutlinedButton(onPressed: _busy ? null : () => _run(refresh: true),

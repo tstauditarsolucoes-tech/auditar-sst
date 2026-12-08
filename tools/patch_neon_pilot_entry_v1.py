@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import shutil
 
-FILES=("neon_device_auth_v1.dart","neon_sync_transport_v1.dart","neon_login_pilot_v1.dart","neon_integrated_entry_v1.dart","neon_external_reports_v1.dart","neon_external_photos_v1.dart","neon_external_photo_prepare_v1.dart")
+FILES=("neon_device_auth_v1.dart","neon_sync_transport_v1.dart","neon_login_pilot_v1.dart","neon_integrated_entry_v1.dart","neon_external_reports_v1.dart","neon_external_photos_v1.dart","neon_external_photo_prepare_v1.dart","neon_company_followup_v1.dart")
 IMPORT="import 'neon_pilot/neon_integrated_entry_v1.dart';"
 ANCHOR="WidgetsFlutterBinding.ensureInitialized();"
 GATE="\n  if (neonPilotEnabled) {\n    runApp(neonPilotApp());\n    return;\n  }"

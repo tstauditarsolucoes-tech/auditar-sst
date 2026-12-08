@@ -65,9 +65,9 @@ class NeonDeviceAuth {
     if(p['requiresCompanyAssignment']!=companies.isEmpty) _denied('invalid_profile');
     return DeviceProfile(p['account'] as String,p['name'] as String,p['role'] as String,companies);
   }
-  Future<Map<String,dynamic>> _request(String method,String path,String? bearer,String? body,{bool external=false})async{
+  Future<Map<String,dynamic>> _request(String method,String path,String? bearer,String? body,{bool external=false,Map<String,String>? query})async{
     CentralResponse res;
-    try{res=await _send(method,origin.replace(path:path),bearer,body).timeout(const Duration(seconds:30));}
+    try{res=await _send(method,origin.replace(path:path,queryParameters:query),bearer,body).timeout(const Duration(seconds:30));}
     catch(_){_denied('connection_unavailable');}
     if(res.status!=200)_denied(switch(res.status){
       400=>external?'invalid_request':'authentication_required',401=>'authentication_required',403=>'forbidden',503=>'central_not_ready',_=>'request_failed'
@@ -151,6 +151,37 @@ class NeonDeviceAuth {
         if(rows is! List||rows.length>(mode=='findings'?100:5)||rows.any((x)=>x is! Map||x[mode=='findings'?'id':'assetId'] is! String||!_companyUuid.hasMatch(x[mode=='findings'?'id':'assetId'] as String)))_denied('invalid_response');
         if(mode=='list'&&r['canManage']!=true)_denied('forbidden');
       }else if(r['assetId']!=assetId||r['shared'] is! bool||r['sha256'] is! String||!RegExp(r'^[0-9a-f]{64}$').hasMatch(r['sha256'] as String)||(mode=='share'&&r['shared']!=true)||(mode=='unshare'&&r['shared']!=false))_denied('invalid_response');
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
+  // Unified company follow-up and existing treatment history; read-only.
+  Future<Map<String,dynamic>> companyFollowup(String companyId,{Map<String,String> filters=const {}})async{
+    const keys=['from','to','site','classification','status','source','limit','offset'];
+    if(filters.entries.any((e)=>!keys.contains(e.key)||e.value.isEmpty||e.value.length>(e.key=='site'?500:80)))_denied('invalid_request');
+    final r=await _companyRead(companyId,'/followup',query:{...filters,'limit':'20'});
+    if(r['companyId']!=companyId||r['protocol']!='company-followup-v1'||r['total'] is! int||(r['total'] as int)<0||r['limit']!=20||r['offset'] is! int||(r['offset'] as int)<0||r['items'] is! List||(r['items'] as List).length>20)_denied('invalid_response');
+    final rows=r['items'] as List;
+    if(rows.any((x)=>x is! Map||x['id'] is! String||!_companyUuid.hasMatch(x['id'] as String)||x['title'] is! String||!const ['open','awaiting_validation','resolved'].contains(x['status'])||!const ['critical','high','medium','low'].contains(x['priority'])))_denied('invalid_response');
+    return r;
+  }
+  Future<Map<String,dynamic>> findingTimeline(String companyId,String findingId)async{
+    if(!_companyUuid.hasMatch(findingId))_denied('invalid_request');
+    final r=await _companyRead(companyId,'/treatments/'+findingId+'/events');
+    final d=r['data'];
+    if(d is! Map<String,dynamic>||d['ok']!=true||d['companyId']!=companyId||d['topicId']!=findingId||d['events'] is! List||(d['events'] as List).length>150)_denied('invalid_response');
+    return d;
+  }
+  Future<Map<String,dynamic>> _companyRead(String companyId,String suffix,{Map<String,String>? query})async{
+    final t=_token,p=_profile,g=_generation;
+    bool allowed(DeviceProfile? x)=>x!=null&&const ['admin','tecnico'].contains(x.role)&&x.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role));
+    if(t==null||p==null||!_companyUuid.hasMatch(companyId)||!allowed(p))_denied('forbidden');
+    try{
+      _claims(t);
+      final r=await _request('GET','/api/v1/companies/'+companyId+suffix,t,null,external:true,query:query);
+      if(g!=_generation||_profile?.account!=p.account||!allowed(_profile))_denied('session_closed');
       return r;
     }on CentralSyncException catch(e){
       if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
