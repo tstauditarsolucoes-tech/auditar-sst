@@ -1,0 +1,136 @@
+// Auditar SST: individual native session for homologation.
+// Token is memory-only, never persisted with SQLite or sent to another origin.
+import 'dart:convert';
+import 'dart:io';
+import 'neon_sync_transport_v1.dart';
+
+typedef DeviceAuthSender = Future<CentralResponse> Function(
+  String method,Uri uri,String? bearer,String? body);
+final _companyUuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',caseSensitive:false);
+Never _denied(String code)=>throw CentralSyncException(code);
+
+class DeviceCompany {
+  final String id,name,role;
+  final String? legacyId;
+  const DeviceCompany(this.id,this.name,this.role,this.legacyId);
+}
+class DeviceProfile {
+  final String account,name,role;
+  final List<DeviceCompany> companies;
+  DeviceProfile(this.account,this.name,this.role,List<DeviceCompany> companies)
+    : companies=List.unmodifiable(companies);
+  bool get needsCompanyAssignment=>companies.isEmpty;
+}
+
+class NeonDeviceAuth {
+  final Uri origin;
+  final String epoch;
+  final DeviceAuthSender _send;
+  String? _token;
+  DeviceProfile? _profile;
+  int _generation=0;
+  bool _busy=false;
+  NeonDeviceAuth({required this.origin,required this.epoch,DeviceAuthSender? sender})
+    : _send=sender??_https {
+    if(origin.scheme!='https'||origin.host.isEmpty||origin.userInfo.isNotEmpty||
+       origin.hasQuery||origin.hasFragment||(origin.path.isNotEmpty&&origin.path!='/')||
+       !RegExp(r'^[A-Za-z0-9_-]{16,100}$').hasMatch(epoch)) _denied('invalid_configuration');
+  }
+  DeviceProfile? get profile=>_profile;
+  void logout(){_generation++;_token=null;_profile=null;}
+  Map<String,dynamic> _claims(String jwt){
+    try{
+      if(jwt.length>8192||!RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(jwt)) _denied('invalid_token');
+      final claims=jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(jwt.split('.')[1]))));
+      if(claims is! Map<String,dynamic>||claims['sub'] is! String||
+          claims['exp'] is! int||(claims['exp'] as int)<=DateTime.now().millisecondsSinceEpoch~/1000) _denied('authentication_required');
+      return claims;
+    }on CentralSyncException{rethrow;}catch(_){_denied('invalid_token');}
+  }
+  DeviceProfile _parse(Map<String,dynamic> data,String token){
+    if(data['protocol']!='sst-sync-v1'||data['epoch']!=epoch) _denied('epoch_mismatch');
+    final p=data['profile'],claims=_claims(token);
+    if(p is! Map||p['ok']!=true||p['account']!=claims['sub']||
+      p['account'] is! String||p['name'] is! String||
+      !const ['admin','tecnico'].contains(p['role'])||p['companies'] is! List) _denied('invalid_profile');
+    final companies=<DeviceCompany>[],ids=<String>{};
+    for(final r in p['companies'] as List){
+      if(r is! Map||r['id'] is! String||!_companyUuid.hasMatch(r['id'] as String)||
+        r['name'] is! String||!const ['technician','auditar_admin'].contains(r['role'])||
+        (r['legacyId']!=null&&r['legacyId'] is! String)||
+        !ids.add(r['id'] as String)) _denied('invalid_profile');
+      companies.add(DeviceCompany(r['id'] as String,r['name'] as String,r['role'] as String,r['legacyId'] as String?));
+    }
+    if(p['requiresCompanyAssignment']!=companies.isEmpty) _denied('invalid_profile');
+    return DeviceProfile(p['account'] as String,p['name'] as String,p['role'] as String,companies);
+  }
+  Future<Map<String,dynamic>> _request(String method,String path,String? bearer,String? body)async{
+    CentralResponse res;
+    try{res=await _send(method,origin.replace(path:path),bearer,body).timeout(const Duration(seconds:30));}
+    catch(_){_denied('connection_unavailable');}
+    if(res.status!=200)_denied(switch(res.status){
+      400||401=>'authentication_required',403=>'forbidden',503=>'central_not_ready',_=>'request_failed'
+    });
+    try{
+      final data=jsonDecode(res.body);
+      if(data is! Map<String,dynamic>||data['ok']!=true)_denied('invalid_response');
+      return data;
+    }on CentralSyncException{rethrow;}catch(_){_denied('invalid_response');}
+  }
+  Future<DeviceProfile> login(String email,String password)async{
+    if(_busy)_denied('authentication_busy');
+    logout();_busy=true;final generation=_generation;
+    try{
+      final data=await _request('POST','/api/v1/auth/device-login',null,jsonEncode({'email':email.trim(),'password':password}));
+      final t=data['token'];
+      if(t is! String)_denied('invalid_token');
+      final p=_parse(data,t);
+      if(generation!=_generation)_denied('session_closed');
+      _token=t;_profile=p;return p;
+    }finally{_busy=false;}
+  }
+  Future<DeviceProfile> refreshProfile()async{
+    final t=_token,generation=_generation;
+    if(t==null)_denied('authentication_required');
+    try{
+      final data=await _request('GET','/api/v1/device/session',t,null);
+      final p=_parse(data,t);
+      if(generation!=_generation)_denied('session_closed');
+      _profile=p;return p;
+    }on CentralSyncException catch(e){
+      if(generation==_generation&&const ['authentication_required','forbidden','epoch_mismatch','invalid_token','invalid_profile'].contains(e.code))logout();
+      rethrow;
+    }
+  }
+  NeonSyncTransport transportFor(String companyId,{CentralSender? sender}){
+    final p=_profile,generation=_generation;
+    if(p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');
+    return NeonSyncTransport(origin:origin,expectedEpoch:epoch,expectedAccount:p.account,sender:sender,
+      token:()async{
+        final t=_token,now=_profile;
+        if(generation!=_generation||t==null||now==null||
+           now.account!=p.account||!now.companies.any((c)=>c.id==companyId))return null;
+        _claims(t);return t;
+      });
+  }
+  static Future<CentralResponse> _https(String method,Uri uri,String? bearer,String? body)async{
+    final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
+    try{
+      return await (()async{
+        final req=await client.openUrl(method,uri);
+        req.followRedirects=false;
+        req.headers.set(HttpHeaders.acceptHeader,'application/json');
+        if(bearer!=null)req.headers.set(HttpHeaders.authorizationHeader,'Bearer $bearer');
+        if(body!=null){req.headers.contentType=ContentType.json;req.write(body);}
+        final res=await req.close();
+        if(res.statusCode!=200)return CentralResponse(res.statusCode,'');
+        final bytes=<int>[];
+        await for(final chunk in res){
+          if(bytes.length+chunk.length>2000000)_denied('response_too_large');
+          bytes.addAll(chunk);
+        }
+        return CentralResponse(res.statusCode,utf8.decode(bytes));
+      })().timeout(const Duration(seconds:25));
+    }finally{client.close(force:true);}
+  }
+}
