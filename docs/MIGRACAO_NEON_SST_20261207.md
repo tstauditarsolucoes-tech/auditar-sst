@@ -151,3 +151,8 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 ## Tratativas e validação de correções
 
 - Run 47971328819 SUCCESS (painéis). Roteador treatment-router.mjs usa funções existentes treatment_topics, treatment_list, treatment_post, submit_correction e review_correction. Sessão ativa, autorização por empresa no SQL, cliente não revisa correções, idempotência por requestId/operationId, hash por escopo e conteúdo, limites de entrada. Integração no runtime; CI configurada. Sem alteração do banco, sem envio de e-mail, sem publicação, sem interface ou teste real de rede. Mensagem informar_correcao não muda automaticamente status: submissão formal separada e validação pelo técnico. Não migrar histórico nem substituir painel original.
+
+
+## Agenda operacional e acompanhamento de obras
+
+- Run 47971597597 SUCCESS (tratativas). operations-router.mjs integra GET/POST /api/v1/operations/agenda e GET/POST /api/v1/companies/:uuid/worksite-followup com funções existentes agenda_operate e worksite_followup_operate. Exige sessão ativa admin/técnico; criação/cancelamento de tarefa admin, escopo e transições no SQL. Valida prazos, UUIDs, corpo, percentual, fase, estado e revisão; conflito de obra 409 retorna versão e registro central sem sobrescrever dados locais. Obra atual é um acompanhamento por empresa (não múltiplas obras por CNPJ); agenda lista até 300 e status não tem idempotência própria, exigir releitura antes de retry. Sem alteração do banco, sem UI, sem notificações ou publicação. Testes simulados configurados, conexão real pendente.
