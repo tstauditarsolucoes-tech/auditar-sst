@@ -5,7 +5,7 @@ with SST_NEON_ORIGINAL_QA=false keeps the original behavior.
 """
 from pathlib import Path
 import argparse,re,shutil
-from patch_neon_ronda_ai_bytes_v1 import adapt_ronda_ai_bytes
+from patch_neon_ronda_ai_bytes_v1 import adapt_ronda_ai_bytes,adapt_photo_isolate
 from patch_neon_ronda_report_evidence_v1 import adapt_report
 
 IMPORT="import '../neon_pilot/neon_original_session_v1.dart';"
@@ -108,7 +108,7 @@ def apply(root,sources):
     a,n=pattern.subn(lambda m:m[1]+"if(neonOriginalQa) 'companyId': company.id,\n          "+m[2],a)
     if n<1: raise ValueError('Original photo payload marker not found')
     print('Original photo payloads with explicit company ID:',n)
-    a=adapt_ronda_ai_bytes(a)
+    a=adapt_photo_isolate(adapt_ronda_ai_bytes(a))
     files['ai_assistant_service.dart']=a
     # Native legacy transport is blocked at the actual public method, even if
     # saved Apps Script URL/key are still present. No automatic old sync.
