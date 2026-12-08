@@ -1,5 +1,6 @@
 // Neon hosting adapter: default closed, no injected owner credentials.
 import {createNativeRuntimeCore} from './native-runtime-core.mjs';
+import {createOriginalAiHost} from './original-ai-host-v2.mjs';
 import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
 import {postgresOptions} from './native-hosting.mjs';
 import {checkNativeDatabase} from './native-preflight.mjs';
@@ -25,7 +26,7 @@ async function readConfirmation(request){
  return p!==null&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===1&&p.confirmedNewDataSource===true;
  }catch{return false;}finally{reader.releaseLock();}
 }
-export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore,makeAuth=createNeonAuthAdapter,makeObjectStorage=null,makeObjectBridge=createExternalReportObjectBridge,makePhotoBridge=createExternalPhotoObjectBridge,makeInternalBridge=createInternalMediaObjectBridge,makeDatabase=createSstDatabase,makeLegacyRead=createLegacyReadRouter}){
+export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore,makeAuth=createNeonAuthAdapter,makeObjectStorage=null,makeObjectBridge=createExternalReportObjectBridge,makePhotoBridge=createExternalPhotoObjectBridge,makeInternalBridge=createInternalMediaObjectBridge,makeDatabase=createSstDatabase,makeLegacyRead=createLegacyReadRouter,aiPrivacyPolicy=null,aiPgrResolver=null,makeAiHost=createOriginalAiHost}){
  let auth;
  return async request=>{
   const u=new URL(request.url);
@@ -37,9 +38,10 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
   const internalMatch=internalRoute.exec(u.pathname),correctionMatch=correctionRoute.exec(u.pathname);
   const storageMatch=objectMatch??photoMatch??internalMatch??correctionMatch;
   const legacyRead=u.pathname==='/api/legacy';
-  if((u.pathname!=='/api/v1/device/session'&&!storageMatch&&!legacyRead)||u.search)return reply(404,{ok:false,error:'pilot_route_not_available'});
-  if(!enabled||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true')||(internalMatch&&env.SST_INTERNAL_MEDIA_OBJECTS!=='true')||(correctionMatch&&env.SST_CORRECTION_MEDIA_OBJECTS!=='true')||(legacyRead&&env.SST_LEGACY_READ_QA!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
-  if(request.method!==((storageMatch||legacyRead)?'POST':'GET'))return reply(405,{ok:false,error:'method_not_allowed'});
+  const aiMatch=/^\/api\/v1\/companies\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/ai\/assistant$/.test(u.pathname);
+  if((u.pathname!=='/api/v1/device/session'&&!storageMatch&&!legacyRead&&!aiMatch)||u.search)return reply(404,{ok:false,error:'pilot_route_not_available'});
+  if(!enabled||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true')||(internalMatch&&env.SST_INTERNAL_MEDIA_OBJECTS!=='true')||(correctionMatch&&env.SST_CORRECTION_MEDIA_OBJECTS!=='true')||(legacyRead&&env.SST_LEGACY_READ_QA!=='true')||(aiMatch&&env.SST_ORIGINAL_AI_QA!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
+  if(request.method!==((storageMatch||legacyRead||aiMatch)?'POST':'GET'))return reply(405,{ok:false,error:'method_not_allowed'});
   if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return reply(403,{ok:false,error:'invalid_origin'});
   if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(request.headers.get('authorization')??'')||(request.headers.get('authorization')??'').length>8200)return reply(401,{ok:false,error:'authentication_required'});
   let pool,storage,subject;
@@ -72,7 +74,13 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
     const bridge=makeObjectBridge({transaction,storage,enabled:true});
     return reply(200,await bridge({subject,company:objectMatch[1],reportId:objectMatch[2],confirmedNewDataSource:true}));
    }
-   const runtime=makeRuntime({env:{...env,SST_MANAGEMENT_DRAFT:'false',SST_MANAGEMENT_CHECK:'false',SST_PDF_TEXT_EXTRACTION:'false'},pool,jose,extractPdf:null,trustedClientIp:()=>null});
+   let originalAi=null;
+   if(aiMatch){
+    const {transaction}=makeDatabase(pool);
+    originalAi=makeAiHost({env,transaction,approvePayload:aiPrivacyPolicy,resolvePgr:aiPgrResolver});
+    if(!originalAi)return reply(503,{ok:false,code:'AI_NOT_CONFIGURED',message:'IA em homologação.'});
+   }
+   const runtime=makeRuntime({originalAi,env:{...env,SST_MANAGEMENT_DRAFT:'false',SST_MANAGEMENT_CHECK:'false',SST_PDF_TEXT_EXTRACTION:'false'},pool,jose,extractPdf:null,trustedClientIp:()=>null});
    return await runtime(request)??reply(404,{ok:false,error:'not_found'});
   }catch(e){const status=e?.code==='42501'?403:e?.code==='P0002'?404:['23514','54000','23505'].includes(e?.code)?409:503;return reply(status,{ok:false,error:status===403?'forbidden':status===404?'not_found':status===409?'object_conflict_or_limit':'central_unavailable'});}
   finally{if(storage)try{await storage.close?.();}catch{}if(pool)try{await pool.end();}catch{}}
