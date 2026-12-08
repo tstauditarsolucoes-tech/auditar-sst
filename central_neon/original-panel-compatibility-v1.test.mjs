@@ -65,3 +65,18 @@ test('access record requires client identity, valid company scope and no client-
  calls.length=0;assert.equal((await runReportExtension({payload,subject:'qa',transaction:make('cliente')})).status,200);assert.deepEqual(calls.at(-1),['SELECT auditar_sst.original_record_client_access_v1($1::uuid) AS result',[company]]);
  calls.length=0;assert.equal((await runReportExtension({payload:{...payload,args:[company,'2026-01-01']},subject:'qa',transaction:make('cliente')})).status,400);assert.equal(calls.length,0);
 });
+
+test('live plan mutations enforce client/staff roles and company scope',async()=>{
+ const c='00000000-0000-4000-8000-000000000001',f='00000000-0000-4000-8000-000000000002',calls=[];
+ const make=(role,scope=true)=>async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql==='SET TRANSACTION READ ONLY')return {};if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:scope,company:{id:c}}}]};if(sql.includes('original_live_plan_v1'))return {rows:[{result:{ok:true}}]};throw Error('unexpected SQL');});
+ for(const [suffix,allowed,denied,mode] of [['Progress','cliente','tecnico','progress'],['Submit','cliente','admin','submit'],['Extension','cliente','admin','extension'],['Save','admin','cliente','save'],['Review','tecnico','cliente','review']]){
+ const payload={method:'clientPortalLivePlan'+suffix,args:[c,f,{operationId:f}]};
+ calls.length=0;assert.equal((await runReportExtension({payload,subject:'qa',transaction:make(denied)})).status,403);
+ assert.equal(calls.length,1);
+ calls.length=0;assert.equal((await runReportExtension({payload,subject:'qa',transaction:make(allowed,false)})).status,403);
+ assert.equal(calls.length,2);
+ calls.length=0;assert.equal((await runReportExtension({payload,subject:'qa',transaction:make(allowed)})).status,200);
+ assert.equal(calls.at(-1)[1][2],mode);assert.match(calls.at(-1)[0],/original_live_plan_v1/);
+ }
+ calls.length=0;assert.equal((await runReportExtension({payload:{method:'clientPortalLivePlanRead',args:[c,f]},subject:'qa',transaction:make('cliente')})).status,200);assert.equal(calls[0][0],'SET TRANSACTION READ ONLY');
+});
