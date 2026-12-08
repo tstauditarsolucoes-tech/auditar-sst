@@ -1,0 +1,47 @@
+name: SST - contrato Web do aplicativo original
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'feature_sources/neon_browser_transport*_v1.dart'
+      - 'feature_sources/neon_device_auth_v1.dart'
+      - 'feature_sources/neon_sync_transport_v1.dart'
+      - '.github/workflows/test-neon-browser-transport-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Montar contratos existentes para navegador
+        run: |
+          mkdir -p .qa_web/test
+          cp feature_sources/neon_{device_auth,sync_transport,browser_transport,browser_transport_test}_v1.dart .qa_web/test/
+          mv .qa_web/test/neon_browser_transport_test_v1.dart .qa_web/test/browser_transport_test.dart
+          cat > .qa_web/pubspec.yaml <<'EOF'
+          name: sst_browser_contract_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            flutter:
+              sdk: flutter
+            crypto: 3.0.6
+            http: ^1.3.0
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+          EOF
+      - run: flutter pub get
+        working-directory: .qa_web
+      - run: flutter test --platform chrome test/browser_transport_test.dart
+        working-directory: .qa_web
