@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
+import 'package:crypto/crypto.dart';
 import '../database.dart';
 import 'apps_script_http.dart';
 import 'auth_service.dart';
@@ -19,15 +20,18 @@ class OfflineKnowledgeCloudService {
   // Do not bind from a different account or fall back to the old central.
   static Future<Map<String,dynamic>> Function(int,int)? _neonRead;
   static String? _neonLegacyUser;
+  static String? _neonScope;
   static void bindNeonRead({
     required String legacyUserId,
+    required String centralScope,
     required Future<Map<String,dynamic>> Function(int cursor,int limit) read,
   }) {
-    if(legacyUserId.isEmpty||!AuthService.isSignedIn||
+    if(legacyUserId.isEmpty||centralScope.isEmpty||centralScope.length>2048||!AuthService.isSignedIn||
         AuthService.currentUser?.id!=legacyUserId) {
       throw StateError('Sessão da biblioteca incompatível.');
     }
     _neonLegacyUser=legacyUserId;
+    _neonScope=sha256.convert(utf8.encode(jsonEncode([legacyUserId,centralScope]))).toString();
     _neonRead=read;
     _lastAttempt=null;
   }
@@ -35,6 +39,7 @@ class OfflineKnowledgeCloudService {
   static void unbindNeonRead() {
     _neonRead=null;
     _neonLegacyUser=null;
+    _neonScope=null;
     _lastAttempt=null;
   }
   static String? get _user {
@@ -47,6 +52,11 @@ class OfflineKnowledgeCloudService {
     if(id==null) return null;
     final dir=await getApplicationSupportDirectory();
     return File(dir.path+'/auditar_sst/'+name+'_v1_'+id+'.json');
+  }
+  static Future<File?> _cacheFile(String? neonScope) async {
+    if(neonScope==null)return _file('offline_knowledge_cache');
+    final dir=await getApplicationSupportDirectory();
+    return File(dir.path+'/auditar_sst/offline_knowledge_neon_v2_'+neonScope+'.json');
   }
   static Future<Map<String,dynamic>> _read(File? f) async {
     if(f==null) return {};
@@ -113,12 +123,17 @@ class OfflineKnowledgeCloudService {
       'priority':priority,'baseVersion':revision};
   }
   static Future<List<Map<String,dynamic>>> cachedModels() async {
-    final state=await _read(await _file('offline_knowledge_cache'));
+    final identity=AuthService.currentUser?.id, binding=_neonRead, scope=_neonScope;
+    if(identity==null||!AuthService.isSignedIn)return [];
+    final state=await _read(await _cacheFile(scope));
+    if(!AuthService.isSignedIn||AuthService.currentUser?.id!=identity||!identical(binding,_neonRead)||scope!=_neonScope)return [];
     return [for(final r in (state['items'] is List?state['items'] as List:const []))
       if(r is Map) Map<String,dynamic>.from(r)];
   }
   /// Chamado após aprendizado local confirmado: enfileira sem depender da rede.
   static Future<void> queueApplied(Map<String,dynamic> local) async {
+    // Local learning remains active; shared Neon writes are not enabled.
+    if(_neonRead!=null)return;
     final outbox=await _file('offline_knowledge_outbox');
     if(outbox==null) return;
     await _locked(() async {
@@ -186,20 +201,24 @@ class OfflineKnowledgeCloudService {
     if(user==null||!AuthService.isSignedIn||
       AuthService.currentUser?.role.toLowerCase()=='cliente') return;
     final neonRead=_neonRead;
-    final neonUser=_neonLegacyUser;
+    final neonUser=_neonLegacyUser,neonScope=_neonScope;
+    final identity=AuthService.currentUser?.id;
+    bool sameSession()=>AuthService.isSignedIn&&AuthService.currentUser?.id==identity&&user==_user&&identical(neonRead,_neonRead)&&neonScope==_neonScope;
     if(neonRead!=null&&AuthService.currentUser?.id!=neonUser) return;
     final endpoint=neonRead==null
       ?(await AppDatabase.instance.getSetting('management_panel_endpoint')).trim():'';
     if(neonRead==null&&!endpoint.startsWith('https://')) return;
     // Old learned models and queued writes are NOT sent to Neon automatically.
     if(neonRead==null) await _importOld();
-    final outbox=await _file('offline_knowledge_outbox');
+    if(!sameSession())return;
+    final outbox=neonRead==null?await _file('offline_knowledge_outbox'):null;
     final state=await _read(outbox);
     final pending=<Map<String,dynamic>>[
       for(final r in (state['pending'] is List?state['pending'] as List:const []))
         if(r is Map) Map<String,dynamic>.from(r)];
     final sent=neonRead==null?pending.take(20).toList():<Map<String,dynamic>>[];
-    final cacheFile=await _file('offline_knowledge_cache');
+    final cacheFile=await _cacheFile(neonScope);
+    if(!sameSession())return;
     final oldCache=await _read(cacheFile);
     // Cursors are specific to the data source; never skip Neon records
     // because the old Apps Script library was on a later page.
@@ -218,13 +237,13 @@ class OfflineKnowledgeCloudService {
     }
     if(body is! Map||body['ok']!=true||body['accepted'] is! List||
       body['items'] is! List) throw StateError('Canal de modelos não instalado na Central.');
-    if(user!=_user||!AuthService.isSignedIn||!identical(neonRead,_neonRead)||
+    if(!sameSession()||
       (neonRead!=null&&AuthService.currentUser?.id!=neonUser)) return;
     final accepted={
       for(final r in body['accepted'] as List) if(r is Map) r['id'].toString()
     };
     await _locked(() async {
-      if(user!=_user||!AuthService.isSignedIn||!identical(neonRead,_neonRead)||
+      if(!sameSession()||
         (neonRead!=null&&AuthService.currentUser?.id!=neonUser)) return;
       final latest=await _read(outbox);
       final queue=<Map<String,dynamic>>[
@@ -249,7 +268,7 @@ class OfflineKnowledgeCloudService {
         (b['updatedAt']??'').toString().compareTo((a['updatedAt']??'').toString()));
       final rawNext=body['nextCursor'];
       final next=rawNext is int&&rawNext>cursor&&rawNext<=10000?rawNext:0;
-      if(user!=_user||!AuthService.isSignedIn||!identical(neonRead,_neonRead)||
+      if(!sameSession()||
         (neonRead!=null&&AuthService.currentUser?.id!=neonUser)) return;
       await _write(cacheFile,{
         ...oldCache,
@@ -261,7 +280,7 @@ class OfflineKnowledgeCloudService {
   }
   static Future<OfflineKnowledgeStatus> status() async {
     final outbox=await _read(await _file('offline_knowledge_outbox'));
-    final cache=await _read(await _file('offline_knowledge_cache'));
+    final cache=await _read(await _cacheFile(_neonScope));
     final pending=outbox['pending'] is List ? (outbox['pending'] as List).length : 0;
     final cached=cache['items'] is List ? (cache['items'] as List).length : 0;
     return OfflineKnowledgeStatus(
