@@ -36,6 +36,14 @@ const changes = [
   [
     "const requested=token;call('agBootstrap',[token],res=>{groupBusy=false;if(requested!==token)return;",
     "const requested=token;call('agBootstrap',[token],res=>{groupBusy=false;if(requested!==token||portalMode!=='group')return;"
+  ],
+  [
+    " $('navGroups').classList.toggle('hidden',!isAdmin);$('navUnits').classList.toggle('hidden',!group);",
+    " $('navGroups').classList.toggle('hidden',!isAdmin||(portalMode==='individual'&&v53AdminView==='company'));$('navUnits').classList.toggle('hidden',!group);"
+  ],
+  [
+    " const select=$('contextPicker');select.replaceChildren();v53AdminCompanies.forEach(c=>{const o=vNode('option','',c.name+' • '+(c.cnpj?formatCpfCnpj(c.cnpj):c.city||''));o.value=c.id;select.append(o);});select.value=id;select.onchange=()=>v53OpenCompany(select.value);vRememberOverviewCopy();vApplyView(activePortalView);",
+    " const select=$('contextPicker');select.replaceChildren();v53AdminCompanies.forEach(c=>{const o=vNode('option','',c.name+' • '+(c.cnpj?formatCpfCnpj(c.cnpj):c.city||''));o.value=c.id;select.append(o);});select.value=id;select.onchange=()=>v53OpenCompany(select.value);vSetNavigation(false,false);vRememberOverviewCopy();vApplyView(activePortalView);"
   ]
 ];
 export function patchOriginalNavigation(source) {
