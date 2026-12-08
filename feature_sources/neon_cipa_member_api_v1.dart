@@ -1,0 +1,145 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'cipa_member_identity.dart';
+import 'cipa_member_portal_policy.dart';
+
+/// Separate opt-in member session. No technical credentials or legacy token.
+class NeonCipaMemberApi {
+ NeonCipaMemberApi({required String endpoint,http.Client? client})
+  :_origin=Uri.tryParse(endpoint.trim()),_client=client??http.Client();
+ final Uri? _origin;
+ final http.Client _client;
+ String? _token;
+ CipaMemberAccessProfile? _profile;
+ Map<String,Map<String,dynamic>> _rows={};
+ int _generation=0;
+ bool _busy=false;
+ bool get configured=>_origin!=null&&_origin!.scheme=='https'&&
+  _origin!.host.isNotEmpty&&_origin!.userInfo.isEmpty&&!_origin!.hasQuery&&
+  !_origin!.hasFragment&&(_origin!.path.isEmpty||_origin!.path=='/');
+ bool get hasSession=>_token!=null&&_profile!=null;
+ void logout(){_generation++;_token=null;_profile=null;_rows={};}
+ void dispose(){logout();_client.close();}
+ static String _str(Object? x)=>x is String?x:'';
+ static final _uuid=RegExp(r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$');
+ static Never _fail(String message)=>throw StateError(message);
+ Future<Map<String,dynamic>> _call(String method,String path,
+  {String? token,Map<String,dynamic>? data}) async {
+  if(!configured)_fail('Central Neon não configurada.');
+  final generation=_generation;
+  final req=http.Request(method,_origin!.replace(path:path))
+    ..followRedirects=false
+    ..headers['Accept']='application/json';
+  if(token!=null)req.headers['Authorization']='Bearer '+token;
+  if(data!=null){req.headers['Content-Type']='application/json; charset=utf-8';req.body=jsonEncode(data);}
+  final response=await _client.send(req).timeout(const Duration(seconds:25));
+  final bytes=<int>[];
+  await for(final chunk in response.stream.timeout(const Duration(seconds:25))){
+   if(bytes.length+chunk.length>8*1024*1024)_fail('Resposta muito grande.');
+   bytes.addAll(chunk);
+  }
+  if(generation!=_generation)_fail('Sessão encerrada.');
+  if(response.statusCode==401||response.statusCode==403){logout();_fail('Acesso não autorizado. Confira o vínculo ou entre novamente.');}
+  if(response.statusCode==409){_rows={};_fail('Registro alterado. Atualize antes de reenviar.');}
+  if(response.statusCode!=200)_fail('Central indisponível ou operação não concluída.');
+  final result=jsonDecode(utf8.decode(bytes));
+  if(result is! Map<String,dynamic>||result['ok']!=true)_fail('Resposta inválida da Central.');
+  return result;
+ }
+ CipaMemberAccessProfile _parse(Object? raw){
+  if(raw is! Map||raw['profileReady']!=true)_fail('Cadastro do membro incompleto. Solicite a conferência do vínculo.');
+  final user=_str(raw['userId']),company=_str(raw['companyId']),mandate=_str(raw['mandateId']),member=_str(raw['memberId']);
+  if(![user,company,mandate,member].every(_uuid.hasMatch))_fail('Vínculo inválido.');
+  final p=CipaMemberProfileContract.fromVerifiedMembership(
+   authenticatedUserId:user,grantedCompanyId:company,grantedMandateId:mandate,grantedMemberId:member,
+   membershipUserId:user,membershipCompanyId:company,membershipMandateId:mandate,membershipMemberId:member,
+   membershipWorkerId:_str(raw['workerId']),fullName:_str(raw['fullName']),cipaRole:_str(raw['cipaRole']),
+   representation:_str(raw['representation']),jobTitle:_str(raw['jobTitle']),
+   userActive:true,mandateActive:true,memberActive:true);
+  if(p==null)_fail('Perfil incompatível.');
+  return p;
+ }
+ Future<CipaMemberView> login(String email,String password)async{
+  if(_busy)_fail('Aguarde a operação atual.');
+  logout();_busy=true;
+  try{
+   final r=await _call('POST','/api/v1/cipa/member/login',data:{'email':email.trim(),'password':password});
+   final t=_str(r['token']);
+   if(r['protocol']!='cipa-member-v2'||t.length>8192||!RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(t))_fail('Sessão inválida.');
+   _profile=_parse(r['profile']);_token=t;
+   return await dashboard();
+  }catch(_){logout();rethrow;}finally{_busy=false;}
+ }
+ Future<CipaMemberView> dashboard() async {
+  final token=_token,p=_profile;
+  if(token==null||p==null)_fail('Entre novamente.');
+  final r=await _call('GET','/api/v1/cipa/member/dashboard',token:token);
+  if(r['protocol']!='cipa-member-v2'||r['memberOnly']!=true){logout();_fail('Resposta incompatível.');}
+  CipaMemberAccessProfile verified;
+  try{verified=_parse(r['profile']);}catch(_){logout();rethrow;}
+  if(verified.userId!=p.userId||verified.companyId!=p.companyId||verified.mandateId!=p.mandateId||verified.memberId!=p.memberId||verified.workerId!=p.workerId){logout();_fail('Vínculo alterado. Entre novamente.');}
+  final rows=<CipaMemberItem>[],cache=<String,Map<String,dynamic>>{};
+  const sections={'meetings':CipaMemberItemType.meeting,'actions':CipaMemberItemType.action,
+   'documents':CipaMemberItemType.document,'observations':CipaMemberItemType.observation,
+   'scheduledInspections':CipaMemberItemType.scheduledInspection};
+  for(final section in sections.entries){
+   final list=r[section.key];
+   if(list is! List||list.length>200){logout();_fail('Lista inválida.');}
+   for(final raw in list){
+    if(raw is! Map||raw['companyId']!=p.companyId||raw['mandateId']!=p.mandateId||raw['assignedMemberId']!=p.memberId)continue;
+    final id=_str(raw['id']),title=_str(raw['title']);
+    if(!_uuid.hasMatch(id)||title.isEmpty)continue;
+    final key=section.key+'/'+id;
+    if(cache.containsKey(key)){logout();_fail('Registro duplicado.');}
+    cache[key]=Map<String,dynamic>.from(raw);
+    var status=_str(raw['status']),description=_str(raw['description']);
+    if(section.key=='actions'){
+     status=const {'open':'Aberta','in_progress':'Em andamento','review_requested':'Aguardando validação','verified':'Concluída','cancelled':'Cancelada'}[status]??'Não disponível';
+     final review=_str(raw['reviewNote']);
+     if(review.isNotEmpty)description+='\nRetorno técnico: '+review;
+    }
+    if(section.key=='observations'&&status=='Orientado')status='Orientação enviada';
+    if(section.key=='meetings'){
+     final location=_str(raw['location']);
+     if(location.isNotEmpty)description+='\nLocal: '+location;
+     if(raw['canValidate']==true)description+='\nVocê é o membro designado para validar.';
+    }
+    rows.add(CipaMemberItem(id:id,companyId:p.companyId,mandateId:p.mandateId,
+     assignedMemberId:p.memberId,type:section.value,title:title,description:description,status:status,
+     feedback:_str(raw['feedback']),reviewId:_str(raw['reviewId']),feedbackRead:raw['feedbackRead']==true,
+     date:DateTime.tryParse(_str(raw['date'])),dueDate:DateTime.tryParse(_str(raw['dueDate']))));
+   }
+  }
+  _profile=verified;_rows=cache;
+  return CipaMemberPortalRules.build(verifiedProfile:verified,records:rows,
+   companyLabel:_str(r['companyName']),mandateLabel:_str(r['mandateTitle']));
+ }
+ Map<String,dynamic> _row(String key){
+  if(!hasSession)_fail('Entre novamente.');
+  final row=_rows[key];if(row==null)_fail('Atualize o painel.');
+  return row;
+ }
+ String get _company=>'/api/v1/companies/'+_profile!.companyId+'/cipa';
+ String get _mandate=>_company+'/mandates/'+_profile!.mandateId;
+ int _rev(Map<String,dynamic> r){final v=r['revision'];if(v is! int||v<1||v>9007199254740990)_fail('Versão inválida.');return v;}
+ Future<void> observeScheduled(String id,String place,String detail)async{
+  final r=_row('scheduledInspections/'+id);
+  if(r['status']!='Programada')_fail('Vistoria não está programada.');
+  await _call('PUT',_mandate+'/inspection-schedules/'+id+'/submit',token:_token,
+   data:{'baseVersion':_rev(r),'location':place.trim(),'detail':detail.trim()});
+  _rows={};
+ }
+ Future<void> progress(String id,String note)async{
+  final r=_row('actions/'+id);
+  if(!['open','in_progress'].contains(r['status']))_fail('Ação não está disponível para edição.');
+  await _call('PUT',_mandate+'/work-actions/'+id+'/progress',token:_token,
+   data:{'baseVersion':_rev(r),'status':'in_progress','evidenceNote':note.trim()});
+  _rows={};
+ }
+ Future<void> acknowledgeFeedback(String id,String reviewId)async{
+  final r=_row('observations/'+id);
+  if(r['hasScheduledRecommendation']!=true||r['reviewId']!=reviewId||r['status']!='Orientado'||!_uuid.hasMatch(reviewId))_fail('Orientação não disponível neste fluxo.');
+  await _call('POST',_company+'/observations/'+id+'/recommendation/ack',token:_token,data:{'reviewId':reviewId});
+  _rows={};
+ }
+}

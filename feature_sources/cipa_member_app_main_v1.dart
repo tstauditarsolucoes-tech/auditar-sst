@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'neon_cipa_member_entry.dart';
 
 import 'screens/cipa_member_portal_screen.dart';
 import 'services/cipa_member_api.dart';
@@ -21,7 +22,8 @@ class AuditarCipaMemberApp extends StatelessWidget {
       inputDecorationTheme:const InputDecorationTheme(
         border:OutlineInputBorder()),
     ),
-    home:const CipaMemberEntryScreen(),
+    home:const bool.fromEnvironment('AUDITAR_MEMBER_NEON_PILOT')
+      ?const NeonCipaMemberEntry():const CipaMemberEntryScreen(),
   );
 }
 class CipaMemberEntryScreen extends StatefulWidget {

@@ -12,11 +12,11 @@ class CipaMemberPortalScreen extends StatefulWidget {
     this.view, this.sessionVerified=false,
     this.onRefresh, this.onLogout, this.onAcknowledgeMeeting,
     this.onReportProgress, this.onRequestSupport, this.onObserve,
-    this.onAcknowledgeFeedback, this.onObserveScheduled,
+    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,
   });
   final String companyName,mandateLabel;
   final CipaMemberView? view;
-  final bool sessionVerified;
+  final bool sessionVerified,neonPilot;
   final Future<void> Function()? onRefresh,onLogout;
   final Future<void> Function(String id)? onAcknowledgeMeeting;
   final Future<void> Function(String id,String note)? onReportProgress,onRequestSupport;
@@ -142,7 +142,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
 
   Future<void> _guidedInspection({String? initialCategory,
       String? initialPlace,String? scheduleId}) async {
-    if(!widget.sessionVerified || busy || widget.onObserve==null)return;
+    if(!widget.sessionVerified || busy || (scheduleId==null?widget.onObserve==null:widget.onObserveScheduled==null))return;
     final submitted=await showDialog<bool>(
       context:context,
       barrierDismissible:false,
@@ -153,7 +153,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
         companyName:widget.companyName,
         mandateLabel:widget.mandateLabel,
         onSend:(place,note) async {
-          if(!widget.sessionVerified || widget.onObserve==null) {
+          if(!widget.sessionVerified || (scheduleId==null?widget.onObserve==null:widget.onObserveScheduled==null)) {
             throw StateError('Sessão não autorizada');
           }
           // O callback já autorizado decide se o servidor aceitou o relato.
@@ -323,9 +323,10 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
               style:Theme.of(context).textTheme.titleLarge
                 ?.copyWith(fontWeight:FontWeight.w800)),
             const SizedBox(height:5),
-            const Text('Para fazer uma vistoria, toque no primeiro botão. '
+            if(!widget.neonPilot)const Text('Para fazer uma vistoria, toque no primeiro botão. '
               'São somente 3 perguntas por setor.',
               style:TextStyle(fontSize:16)),
+            if(widget.neonPilot)const Text('Consulte suas vistorias programadas. Outras operações ainda estão em homologação.'),
             const SizedBox(height:14),
             if(widget.onObserve!=null)...[
               _largeAction(
@@ -391,7 +392,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
           empty:'Não há ação atribuída ao seu cadastro individual.',
           actions:(item)=>Wrap(spacing:8,runSpacing:8,children:[
             if(widget.onReportProgress!=null &&
-               CipaMemberPortalRules.canReportAction(profile,item))
+               CipaMemberPortalRules.canReportAction(profile,item)&&(!widget.neonPilot||['Aberta','Em andamento'].contains(item.status)))
               OutlinedButton.icon(
                 onPressed:busy?null:() async {
                   final note=await _askNote('Informar andamento',
@@ -414,7 +415,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
         _section('Vistorias programadas',Icons.calendar_month_outlined,
           view.scheduledInspections,
           empty:'Nenhuma vistoria programada para você.',
-          actions:(item)=>widget.onObserve==null?
+          actions:(item)=>widget.onObserveScheduled==null?
             const SizedBox.shrink():
             SizedBox(width:double.infinity,child:OutlinedButton.icon(
               onPressed:busy||item.status!='Programada'?null:
@@ -424,7 +425,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
                 scheduleId:item.id),
               icon:const Icon(Icons.play_arrow),
               label:const Text('Iniciar esta vistoria')))),
-        const Padding(padding:EdgeInsets.fromLTRB(16,0,16,10),
+        if(!widget.neonPilot)const Padding(padding:EdgeInsets.fromLTRB(16,0,16,10),
           child:Text('Na data programada, use Fazer vistoria. '
             'Evite áreas de risco; o registro será analisado pelo TST.',
             style:TextStyle(fontSize:12))),
