@@ -3,6 +3,7 @@
 // and Windows schema and actual screens still require integration tests.
 import 'package:sqflite_common/sqlite_api.dart';
 import 'neon_sync_transport_v1.dart';
+import 'neon_original_ronda_codec_v1.dart';
 
 const _direct=<String>{'worksites','sectors','workers','inspections'};
 const _children=<String>{'answers','non_conformities','action_plans'};
@@ -26,13 +27,16 @@ Never _fail(String code)=>throw CentralSyncException(code);
 class NeonCoreSqliteAdapter {
  final String companyId;
  final String localCompanyId;
- NeonCoreSqliteAdapter(this.companyId,{String? originalCompanyId}):localCompanyId=originalCompanyId??companyId {
+ final bool allowRonda;
+ static const _rondaRequired={'company_id','type','title','date','status','priority','payload'};
+ Map<String,Set<String>> get _reviewed=>{..._required,if(allowRonda)'sst_records':_rondaRequired};
+ NeonCoreSqliteAdapter(this.companyId,{String? originalCompanyId,this.allowRonda=false}):localCompanyId=originalCompanyId??companyId {
   if(localCompanyId.trim().isEmpty||localCompanyId.length>200)_fail('invalid_company');
   if(!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',caseSensitive:false).hasMatch(companyId)) _fail('invalid_company');
  }
  /// Verify the reviewed minimum schema before enabling a pilot binding.
  Future<void> validateSchema(Transaction tx) async {
-  for(final entry in _required.entries){
+  for(final entry in _reviewed.entries){
    final info=await tx.rawQuery('PRAGMA table_info(${entry.key})');
    final columns=info.map((r)=>r['name'] as String).toSet();
    if(!columns.containsAll({'id',...entry.value}))_fail('schema_mismatch');
@@ -54,12 +58,13 @@ class NeonCoreSqliteAdapter {
    if(row['id']!=localCompanyId)_fail('scope_mismatch');
    return;
   }
-  if(_direct.contains(table)){
+  if(_direct.contains(table)||(allowRonda&&table=='sst_records')){
    if(row['company_id']!=localCompanyId)_fail('scope_mismatch');
    if(await _find(tx,'companies',localCompanyId)==null)_fail('missing_parent');
-   if(table=='workers'||table=='inspections'){
+   if(table=='workers'||table=='inspections'||table=='sst_records'){
     if(row['sector_id']!=null && row['sector_id']!='')await _directParent(tx,'sectors',row['sector_id']);
    }
+   if(table=='sst_records'&&row['type']!='OBSERVACAO_SEGURANCA')_fail('unsupported_table');
    if(table=='inspections'&&row['worksite_id']!=null&&row['worksite_id']!='')await _directParent(tx,'worksites',row['worksite_id']);
    return;
   }
@@ -81,7 +86,7 @@ class NeonCoreSqliteAdapter {
  /// Read one explicitly selected original row, verifying its complete parent scope.
  /// Does not enumerate old records or mutate the business tables.
  Future<Map<String,Object?>?> readForSync(Transaction tx,String table,String id)async{
-  if(!_required.containsKey(table))_fail('unsupported_table');
+  if(!_reviewed.containsKey(table))_fail('unsupported_table');
   final row=await _find(tx,table,id);
   if(row!=null)await _scope(tx,table,row);
   return row;
@@ -93,13 +98,13 @@ class NeonCoreSqliteAdapter {
  /// are blocked for later explicit handling. No production table is scanned.
  Future<void> write(Transaction tx,Map<String,dynamic> envelope)async{
   final table=envelope['table'],id=envelope['id'],payload=envelope['payload'];
-  if(table is! String||!_required.containsKey(table))_fail('unsupported_table');
+  if(table is! String||!_reviewed.containsKey(table))_fail('unsupported_table');
   if(id is! String||id.trim().isEmpty||id.length>200||envelope['companyId']!=localCompanyId)_fail('scope_mismatch');
   if(envelope['deleted']==true)_fail('delete_requires_review');
   if(envelope['deleted']!=false||payload is! Map<String,dynamic>)_fail('invalid_payload');
   final info=await tx.rawQuery('PRAGMA table_info($table)');
   final columns=info.map((r)=>r['name'] as String).toSet();
-  if(!columns.containsAll({'id',..._required[table]!}))_fail('schema_mismatch');
+  if(!columns.containsAll({'id',..._reviewed[table]!}))_fail('schema_mismatch');
   final values=<String,Object?>{'id':id};
   for(final entry in payload.entries){
    final key=entry.key,v=entry.value;
@@ -116,9 +121,13 @@ class NeonCoreSqliteAdapter {
   // A direct company field cannot be reassigned by an incoming edit.
   final old=await _find(tx,table,id);
   if(old!=null)await _scope(tx,table,old);
+  if(table=='sst_records'){
+   if(values['type']!='OBSERVACAO_SEGURANCA'||!values.containsKey('payload'))_fail('unsupported_table');
+   values['payload']=NeonOriginalRondaCodec.mergeRemote(values['payload'],old?['payload']);
+  }
   // Required data must be present on inserts; updates keep untouched fields.
   final combined=<String,Object?>{...?old,...values};
-  for(final key in _required[table]!){
+  for(final key in _reviewed[table]!){
    if(combined[key]==null||combined[key]=='')_fail('required_field');
   }
   await _scope(tx,table,combined);
