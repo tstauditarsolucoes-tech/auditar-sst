@@ -395,3 +395,26 @@
  #dashboard .nc28-access-state{color:var(--nc28-color,#52677a);font-size:12px;font-weight:650}
  @media(max-width:600px){#dashboard .nc28-monitor{padding:12px}#dashboard .nc28-monitor-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#dashboard button.nc28-filter{padding:11px}}
 }
+
+/* V29 — company executive dashboard for the Auditar staff. */
+@media screen {
+ #dashboard .nc29-management{margin:12px 0 20px;min-width:0}
+ #dashboard .nc29-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;padding:22px 24px;background:linear-gradient(110deg,#102f4f,#17605f);color:#fff;border-radius:15px;margin-bottom:14px}
+ #dashboard .nc29-header h2{color:white;margin:6px 0;font-size:clamp(20px,2.3vw,29px);overflow-wrap:anywhere}
+ #dashboard .nc29-header p{color:#deedea;font-size:13px;margin:0}
+ #dashboard .nc29-eyebrow{color:#9ce4c9;font-size:11px;font-weight:700;letter-spacing:.09em}
+ #dashboard .nc29-section{background:#fff;border:1px solid #dce4ec;border-radius:14px;padding:18px;margin:12px 0}
+ #dashboard .nc29-section h3{font-size:18px;color:#102f4f;margin:0 0 6px}
+ #dashboard .nc29-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:12px 0}
+ #dashboard .nc29-kpi{display:flex;flex-direction:column;gap:6px;padding:14px;border:1px solid #dce4ec;border-radius:10px;min-width:0;background:#f8fafb;overflow-wrap:anywhere}
+ #dashboard .nc29-kpi span{font-size:13px;font-weight:650;color:#20364b;line-height:1.4}
+ #dashboard .nc29-kpi strong{font-size:29px;color:#176b54;font-variant-numeric:tabular-nums}
+ #dashboard .nc29-kpi small{font-size:11px;color:#52677a;line-height:1.4}
+ #dashboard .nc29-sync{display:flex;flex-direction:column;gap:5px;padding:15px;border-radius:10px;border-left:4px solid #936715;background:#fff7e1;color:#5f4b25}
+ #dashboard .nc29-connected{border-color:#21816b;background:#edf6f3;color:#176b54}
+ #dashboard .nc29-sync span{font-size:13px}#dashboard .nc29-sync small{font-size:12px;line-height:1.4}
+ #dashboard .nc29-row{display:flex;flex-direction:column;gap:5px;padding:12px;border:1px solid #dce4ec;border-radius:9px;margin:8px 0;overflow-wrap:anywhere}
+ #dashboard .nc29-row b{color:#102f4f;font-size:14px}#dashboard .nc29-row span{color:#52677a;font-size:12px}
+ #dashboard button.nc29-open{background:#176b54;color:#fff;border-color:#176b54}
+ @media(max-width:600px){#dashboard .nc29-header,#dashboard .nc29-section{padding:13px}#dashboard .nc29-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#dashboard .nc29-kpi{padding:11px}#dashboard .nc29-kpi strong{font-size:24px}}
+}
