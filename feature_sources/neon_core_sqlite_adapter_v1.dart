@@ -78,6 +78,15 @@ class NeonCoreSqliteAdapter {
   }
  }
 
+ /// Read one explicitly selected original row, verifying its complete parent scope.
+ /// Does not enumerate old records or mutate the business tables.
+ Future<Map<String,Object?>?> readForSync(Transaction tx,String table,String id)async{
+  if(!_required.containsKey(table))_fail('unsupported_table');
+  final row=await _find(tx,table,id);
+  if(row!=null)await _scope(tx,table,row);
+  return row;
+ }
+
  /// Non-null local paths never enter this adapter's cloud payload.
  /// All unknown fields are rejected instead of silently losing data.
  /// Remote deletions and dependent modules outside the eight reviewed tables
