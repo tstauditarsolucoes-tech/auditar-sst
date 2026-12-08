@@ -6,7 +6,7 @@
   "methods": [
     {
       "method": "agAvailablePanels",
-      "status": "pending_mapping"
+      "status": "read_adapter_implemented"
     },
     {
       "method": "agBootstrap",
