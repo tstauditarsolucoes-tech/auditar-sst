@@ -34,5 +34,6 @@ jobs:
         with:
           flutter-version: '3.29.3'
           cache: false
-      - run: dart analyze feature_sources/neon_sync_transport_v1.dart feature_sources/neon_sync_transport_test_v1.dart
+      - run: dart analyze feature_sources/neon_sync_transport_v1.dart
+      - run: dart analyze feature_sources/neon_sync_transport_test_v1.dart
       - run: dart feature_sources/neon_sync_transport_test_v1.dart
