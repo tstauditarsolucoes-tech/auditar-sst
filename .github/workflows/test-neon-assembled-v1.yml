@@ -3156,6 +3156,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Teste de entrada Neon falhou' }
           Pop-Location
 
+      - name: Mapear dependências Web no Windows original completo
+        shell: pwsh
+        run: |
+          python tools/audit_original_windows_web_v1.py "$env:APP_DIR"
+          if ($LASTEXITCODE -ne 0) { throw 'Inventario Web falhou' }
+
       - name: Integrar login e serviços nas telas originais Windows (somente QA)
         shell: pwsh
         run: |
@@ -3174,3 +3180,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Compilacao Neon Windows falhou' }
           if (-not (Get-ChildItem build/windows -Filter auditar_sst.exe -Recurse -File | Select-Object -First 1)) { throw 'Executavel Windows ausente' }
           Write-Host 'WINDOWS_NEON_BUILD_OK — candidato de teste, nao substituir producao'
+
+      - name: Diagnosticar compilação Web das telas originais (não publicar)
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          flutter create --no-pub --platforms=web --org br.com.auditar --project-name auditar_sst .
+          if ($LASTEXITCODE -ne 0) { throw 'Preparacao Web falhou' }
+          flutter build web --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostico: adaptacoes Web ainda necessarias' }
+          Write-Host 'WEB_COMPILE_ONLY: nao comprova runtime, persistencia, camera, sincronizacao ou paridade; nao publicar'
