@@ -2,17 +2,18 @@
  // This is not a replacement for the unrecovered original legacy.mjs or its login.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const routes=Object.freeze({
- clientPortalStartData:{sql:'SELECT auditar_sst.legacy_portal_catalog(NULL,false) AS result',argc:0},
- clientPortalData:{sql:'SELECT auditar_sst.legacy_portal_catalog(NULL,true) AS result',argc:0},
- clientPortalCompanyData:{sql:'SELECT auditar_sst.legacy_portal_catalog($1::uuid,true) AS result',argc:1},
+ clientPortalStartData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,false) AS result',argc:0},
+ clientPortalData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,true) AS result',argc:0},
+ clientPortalCompanyData:{sql:'SELECT auditar_sst.original_visible_catalog_v1($1::uuid,true) AS result',argc:1},
  clientPortalAdminUsers:{sql:'SELECT auditar_sst.legacy_client_users() AS result',argc:0,admin:true,array:true},
+ clientPortalAdminArchivedPanels:{sql:'SELECT auditar_sst.original_panel_archived_v1() AS result',argc:0,admin:true},
  clientPortalAdminPendingValidations:{sql:'SELECT auditar_sst.original_admin_pending_v1() AS result',argc:0,admin:true},
  clientPortalEvidencePhoto:{sql:'SELECT auditar_sst.original_evidence_photo_v1($1::uuid) AS result',argc:1},
  clientPortalEvidenceQueue:{sql:'SELECT auditar_sst.original_evidence_queue_v1($1::uuid) AS result',argc:1},
  clientPortalAdminStats:{sql:'SELECT auditar_sst.legacy_portal_admin_stats() AS result',argc:0,admin:true},
  agBootstrap:{sql:'SELECT auditar_sst.business_catalog() AS result',argc:0,admin:true},
  agAvailablePanels:{sql:`WITH catalogs AS (
- SELECT auditar_sst.legacy_portal_catalog(NULL,false) AS companies, auditar_sst.business_catalog() AS groups
+ SELECT auditar_sst.original_visible_catalog_v1(NULL,false) AS companies, auditar_sst.business_catalog() AS groups
  ), panels AS (
  SELECT jsonb_build_object('id',c->>'id','name',c->>'name','cnpj',c->>'cnpj','linkedUnitId',
  coalesce((SELECT min(u->>'id') FROM jsonb_array_elements(groups->'units') u WHERE u->>'companyId'=c->>'id'),''))
