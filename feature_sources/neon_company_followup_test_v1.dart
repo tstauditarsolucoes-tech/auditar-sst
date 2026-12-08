@@ -137,4 +137,37 @@ void main(){
   role='admin';global=true;await auth.login('qa@example.com','qa');
   expect((await create())['id'],id);expect(posts,2);
  });
+
+ test('management draft manual bridge maps only authorized company and never auto sends history',()async{
+  const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',epoch='sst-homologacao-20261207';
+  final claims=base64Url.encode(utf8.encode(jsonEncode({'sub':'qa','exp':DateTime.now().millisecondsSinceEpoch~/1000+3600}))).replaceAll('=','');
+  final token='qa.'+claims+'.qa';var writes=0,conflict=false,stale=false;
+  late NeonDeviceAuth auth;
+  auth=NeonDeviceAuth(origin:Uri.parse('https://qa.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+   if(uri.path.endsWith('device-login'))return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':token,'profile':{'ok':true,'account':'qa','name':'QA','role':'tecnico','requiresCompanyAssignment':false,'companies':[{'id':c,'name':'QA','role':'technician','legacyId':'legacy-qa'}]}}));
+   expect(uri.path,'/api/v1/companies/$c/management-snapshot/draft');expect(bearer,token);
+   if(method=='GET')return CentralResponse(200,jsonEncode({'ok':true,'companyId':c,'revision':0,'sha256':null,'published':false}));
+   writes++;expect(method,'PUT');
+   final b=jsonDecode(body!);expect(b['baseRevision'],0);expect(b['confirmed'],true);expect(b['snapshot']['company']['id'],c);expect(b['snapshot']['workforceDetails'],isNull);
+   if(conflict)return const CentralResponse(409,'');
+   if(stale)auth.logout();
+   return CentralResponse(200,jsonEncode({'ok':true,'companyId':c,'revision':1,'sha256':List.filled(64,'a').join(),'size':100,'validation':'minimum_contract_only','stored':true,'published':false}));
+  });
+  await auth.login('qa@example.com','qa');
+  final original=<String,dynamic>{'company':{'id':'legacy-qa','name':'QA','contactEmail':'qa@example.invalid'},'workforceDetails':[{'worker':'QA'}],'medicalExams':[],'summary':{'ncPending':0},'workforceSummary':{'activeWorkers':1,'medicalExpired':0}};
+  final prepared=auth.prepareManagementSnapshot(c,original);
+  expect(prepared['company']['id'],c);expect(prepared['company']['contactEmail'],isNull);expect(prepared['workforceDetails'],isNull);expect(prepared['workforceSummary']['medicalExpired'],isNull);expect(original['company']['id'],'legacy-qa');
+  expect(()=>auth.prepareManagementSnapshot(other,original),throwsA(isA<CentralSyncException>()));
+  expect(()=>auth.prepareManagementSnapshot(c,{'company':{'id':'unrelated'}}),throwsA(isA<CentralSyncException>()));
+  expect(()=>auth.prepareManagementSnapshot(c,{...original,'trainingRecords':[{'cpf':'QA'}]}),throwsA(isA<CentralSyncException>()));
+  expect(writes,0);
+  expect((await auth.managementDraftMetadata(c))['revision'],0);
+  Future<Map<String,dynamic>> save({bool newData=true,bool confirm=true,Map<String,dynamic>? data})=>auth.saveManagementDraft(c,snapshot:data??prepared,baseRevision:0,confirmed:confirm,reviewedForPrivacy:true,newOperationalDataOnly:newData);
+  await expectLater(save(newData:false),throwsA(isA<CentralSyncException>()));
+  await expectLater(save(confirm:false),throwsA(isA<CentralSyncException>()));
+  await expectLater(save(data:{...prepared,'workforceDetails':[]}),throwsA(isA<CentralSyncException>()));
+  expect(writes,0);expect((await save())['published'],false);
+  conflict=true;await expectLater(save(),throwsA(isA<CentralSyncException>()));conflict=false;
+  stale=true;await expectLater(save(),throwsA(isA<CentralSyncException>()));expect(auth.profile,isNull);
+ });
 }
