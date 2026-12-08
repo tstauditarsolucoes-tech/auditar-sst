@@ -64,3 +64,32 @@ test('invalid JWT for PDF copy never opens database or storage',async()=>{
  const h=createNeonFunctionsHandler({env:objectEnv,Pool:class{constructor(){touched++;}},makeAuth:()=>({verify:async()=>{throw Error('invalid signature');}}),preflight:async()=>{touched++;return {ok:true};},makeObjectStorage:()=>{touched++;}});
  assert.equal((await h(objectReq())).status,401);assert.equal(touched,0);
 });
+
+const photoPath='/api/v1/companies/00000000-0000-4000-8000-000000000001/findings/00000000-0000-4000-8000-000000000002/external-photos/00000000-0000-4000-8000-000000000003/storage-check';
+const photoEnv={...objectEnv,SST_EXTERNAL_REPORT_OBJECTS:'false',SST_EXTERNAL_PHOTO_OBJECTS:'true'};
+const photoReq=(body='{"confirmedNewDataSource":true}',token='a.b.c',path=photoPath)=>new Request(origin+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body});
+test('photo pilot requires independent flag, exact route and confirmation',async()=>{
+ let touches=0;
+ const opts={Pool:class{constructor(){touches++;}},makeAuth,preflight:async()=>{touches++;return {ok:true};}};
+ assert.equal((await createNeonFunctionsHandler({...opts,env:objectEnv})(photoReq())).status,503);
+ const h=createNeonFunctionsHandler({...opts,env:photoEnv});
+ assert.equal((await h(objectReq())).status,503);
+ assert.equal((await h(photoReq('{"confirmedNewDataSource":false}'))).status,400);
+ assert.equal((await h(photoReq('{"confirmedNewDataSource":true,"key":"elsewhere"}'))).status,400);
+ assert.equal((await h(photoReq(undefined,undefined,photoPath+'?extra=1'))).status,404);
+ assert.equal(touches,0);
+});
+test('photo pilot passes exactly company finding and asset, closes resources',async()=>{
+ let dbClosed=0,storageClosed=0,calls=0;
+ const h=createNeonFunctionsHandler({env:photoEnv,Pool:class{async end(){dbClosed++;}},makeAuth,preflight:async()=>({ok:true}),
+  makeDatabase:()=>({transaction:async()=>{}}),
+  makeObjectStorage:()=>({close(){storageClosed++;}}),
+  makePhotoBridge:({enabled})=>async args=>{calls++;assert.equal(enabled,true);assert.deepEqual(args,{subject:'synthetic-subject',company:'00000000-0000-4000-8000-000000000001',findingId:'00000000-0000-4000-8000-000000000002',assetId:'00000000-0000-4000-8000-000000000003',confirmedNewDataSource:true});return {ok:true,shadowVerified:true};}
+ });
+ assert.equal((await h(photoReq())).status,200);assert.deepEqual([calls,dbClosed,storageClosed],[1,1,1]);
+});
+test('invalid JWT for photo route never touches database or storage',async()=>{
+ let touches=0;
+ const h=createNeonFunctionsHandler({env:photoEnv,Pool:class{constructor(){touches++;}},makeAuth:()=>({verify:async()=>{throw Error('bad signature');}}),preflight:async()=>{touches++;return {ok:true};},makeObjectStorage:()=>{touches++;}});
+ assert.equal((await h(photoReq())).status,401);assert.equal(touches,0);
+});
