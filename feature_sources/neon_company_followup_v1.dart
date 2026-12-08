@@ -1,4 +1,6 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 import 'neon_device_auth_v1.dart';
 import 'neon_external_reports_v1.dart';
 
@@ -74,6 +76,68 @@ class _NeonCompanyFollowupState extends State<NeonCompanyFollowup>{
   }catch(_){if(mounted)setState(()=>error='Não foi possível carregar o histórico de tratativas.');}
   finally{if(mounted){if(!allowed){Navigator.of(context).pop();}else{setState(()=>busy=false);}}}
  }
+ Future<void> corrections(Map row)async{
+  if(busy||!allowed)return;
+  setState((){busy=true;error='';});
+  var changed=false;
+  try{
+   final fid=row['id'] as String;
+   final d=await widget.auth.correctionHistory(widget.company.id,fid);
+   if(!mounted||!allowed)return;
+   final entries=(d['items'] as List).whereType<Map>().toList();
+   final selected=await showDialog<Map>(context:context,builder:(ctx)=>AlertDialog(
+    title:const Text('Histórico de adequações'),
+    content:SizedBox(width:480,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+     if(entries.isEmpty)const Text('Nenhuma adequação encaminhada.'),
+     for(final e in entries)ListTile(title:Text(e['description'].toString()),subtitle:Text((const {'pending':'Aguardando validação','approved':'Aprovada','rejected':'Rejeitada'}[e['status']]??'')+'\n'+(e['review_reason']?.toString()??'')),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,e)),
+    ]))),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
+   if(!mounted||!allowed||selected==null)return;
+   final cid=selected['id'] as String;
+   final images=<String,Uint8List>{};
+   for(final p in (selected['photos'] as List).whereType<Map>()){
+    final kind=p['kind'] as String;
+    final bytes=await widget.auth.correctionPhoto(widget.company.id,fid,cid,kind);
+    final codec=await ui.instantiateImageCodec(bytes);
+    try{final frame=await codec.getNextFrame();frame.image.dispose();}finally{codec.dispose();}
+    images[kind]=bytes;
+   }
+   if(!mounted||!allowed)return;
+   final canReview=selected['status']=='pending'&&row['status']=='awaiting_validation'&&images.containsKey('after');
+   final reason=TextEditingController();
+   final String? decision;
+   try{
+    decision=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+     title:const Text('Conferir adequação'),
+     content:SizedBox(width:520,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(selected['description'].toString()),
+      for(final kind in ['before','after'])...[
+       const SizedBox(height:12),Text(kind=='before'?'Antes':'Depois',style:const TextStyle(fontWeight:FontWeight.bold)),
+       if(images[kind]!=null)Image.memory(images[kind]!,fit:BoxFit.contain,width:480,height:220,errorBuilder:(_,__,___)=>const Text('Não foi possível exibir a fotografia.'))else const Text('Fotografia não enviada nesta adequação.'),
+      ],
+      if(canReview)...[
+       const Text('Confira a evidência e a adequação antes de decidir.'),
+       TextField(controller:reason,maxLength:4000,maxLines:3,onChanged:(_)=>update((){}),decoration:const InputDecoration(labelText:'Justificativa (obrigatória ao rejeitar)')),
+      ]else if(selected['status']=='pending')const Text('Validação indisponível nesta tela: atualize a ocorrência ou solicite a evidência Depois.'),
+     ]))),
+     actions:[
+      TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar')),
+      if(canReview)TextButton(onPressed:reason.text.trim().isEmpty?null:()=>Navigator.pop(ctx,'rejected'),child:const Text('Rejeitar')),
+      if(canReview)FilledButton(onPressed:()=>Navigator.pop(ctx,'approved'),child:const Text('Aprovar')),
+     ])));
+    if(!mounted||!allowed||decision==null)return;
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+     title:Text(decision=='approved'?'Confirmar aprovação?':'Confirmar rejeição?'),
+     content:Text(decision=='approved'?'A ocorrência será concluída.':'A pendência será reaberta para nova adequação.'),
+     actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar'))]));
+    if(!mounted||!allowed||confirm!=true)return;
+    await widget.auth.reviewCorrection(widget.company.id,fid,cid,operationId:const Uuid().v4(),decision:decision,reason:reason.text.trim(),confirmed:true);
+    changed=true;
+    if(mounted&&allowed)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(decision=='approved'?'Adequação aprovada.':'Adequação rejeitada.')));
+   }finally{reason.dispose();}
+  }catch(_){if(mounted)setState(()=>error='Não foi possível confirmar a operação. Atualize o histórico antes de tentar novamente.');}
+  finally{if(mounted){if(!allowed){Navigator.of(context).pop();}else{setState(()=>busy=false);if(changed)await load(offset:0);}}}
+ }
  Widget choice(String label,String value,Map<String,String> choices,ValueChanged<String?> onChange)=>DropdownButtonFormField<String>(value:value,decoration:InputDecoration(labelText:label),items:choices.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:busy?null:onChange);
  Widget stats(Map s)=>Wrap(spacing:8,runSpacing:8,children:[
   for(final entry in const {'total':'Total','open':'Pendentes','overdue':'Vencidas','awaitingValidation':'Em validação','resolved':'Resolvidas','immediate':'Imediatas','possibleRecurrences':'Possíveis reincidências','external':'De relatórios externos'}.entries)
@@ -90,6 +154,7 @@ class _NeonCompanyFollowupState extends State<NeonCompanyFollowup>{
    Text(row['recommendation']?.toString()??'Sem recomendação registrada.'),
   ]),
   TextButton.icon(onPressed:busy?null:()=>timeline(row),icon:const Icon(Icons.history),label:const Text('Ver tratativas')),
+  TextButton.icon(onPressed:busy?null:()=>corrections(row),icon:const Icon(Icons.fact_check_outlined),label:const Text('Evidências e validação')),
  ])));
  @override Widget build(BuildContext context){
   final r=result,offset=(r?['offset'] as int?)??0,total=(r?['total'] as int?)??0;
