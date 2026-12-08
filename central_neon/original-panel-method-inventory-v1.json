@@ -30,7 +30,7 @@
     },
     {
       "method": "agLogout",
-      "status": "auth_contract_pending"
+      "status": "auth_compatibility_published_qa"
     },
     {
       "method": "agPhotoEvidenceFile",
@@ -74,7 +74,7 @@
     },
     {
       "method": "agUnifiedLogin",
-      "status": "auth_contract_pending"
+      "status": "auth_compatibility_published_qa"
     },
     {
       "method": "agUnitCompanyLogo",
@@ -110,7 +110,7 @@
     },
     {
       "method": "clientPortalAdminPendingValidations",
-      "status": "pending_mapping"
+      "status": "read_adapter_implemented"
     },
     {
       "method": "clientPortalAdminRestorePanel",
@@ -154,11 +154,11 @@
     },
     {
       "method": "clientPortalEvidenceQueue",
-      "status": "pending_mapping"
+      "status": "read_adapter_implemented"
     },
     {
       "method": "clientPortalLogout",
-      "status": "auth_contract_pending"
+      "status": "auth_compatibility_published_qa"
     },
     {
       "method": "clientPortalMyEvidence",
