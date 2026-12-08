@@ -118,6 +118,22 @@ Future<void> main()async{
   check((await db.query('answers')).single['status']=='Conforme','explicit group edit');
   check((await db.query('non_conformities')).single['id']=='group-finding','omitted records not deleted');
   check((await db.query('device_sync_changes')).single['id']=='old-queue','legacy queue remains untouched');
+  var writes=0;
+  await bridge.saveInspectionWithOriginalWriter(inspectionId:'writer-inspection',answerIds:['writer-answer'],write:(tx)async{
+   writes++;
+   await tx.insert('inspections',inspection('writer-inspection'));
+   await tx.insert('answers',{...answer,'id':'writer-answer','inspection_id':'writer-inspection'});
+  });
+  check(writes==1,'original writer invoked exactly once');
+  check((await out.pending()).length==6,'writer queues explicit rows');
+  await fails(()=>bridge.saveInspectionWithOriginalWriter(inspectionId:'writer-failure',answerIds:['missing-answer'],write:(tx)async{
+   await tx.insert('inspections',inspection('writer-failure'));
+  }),'missing_saved_record');
+  check((await db.query('inspections',where:'id=?',whereArgs:['writer-failure'])).isEmpty,'original writer rollback');
+  await fails(()=>bridge.saveInspectionWithOriginalWriter(inspectionId:'historical',write:(tx)async{writes++;}),'historical_record_requires_review');
+  check(writes==1,'historical guard before original writer');
+  await fails(()=>bridge.saveInspectionWithOriginalWriter(inspectionId:'writer-inspection',answerIds:['group-answer'],write:(tx)async{writes++;}),'scope_mismatch');
+  check(writes==1,'cross inspection guard before original writer');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}

@@ -36,6 +36,11 @@ class NeonOriginalSaveBridge {
   await outbox.db.transaction((tx)=>_saveInTransaction(tx,table,id,write));
  }
  Future<void> _saveInTransaction(Transaction tx,String table,String id,OriginalFormWrite write)async{
+   final versions=await _versions(tx,table,id);
+   await write(tx);
+   await _enqueueSaved(tx,table,id,versions);
+ }
+ Future<(int,int)> _versions(Transaction tx,String table,String id)async{
    _check();
    final before=await _adapter.readForSync(tx,table,id);
    final centralId=table=='companies'?mapping.centralCompanyId:id;
@@ -49,14 +54,55 @@ class NeonOriginalSaveBridge {
    final base=pending.isNotEmpty?pending.single['base_version'] as int:known.isEmpty?0:known.single['server_version'] as int;
    final version=pending.isNotEmpty?(pending.single['local_version'] as int)+1:base+1;
    _check();
-   await write(tx);
+   return (base,version);
+ }
+ Future<void> _enqueueSaved(Transaction tx,String table,String id,(int,int) versions)async{
    _check();
+   final (base,version)=versions;
    final after=await _adapter.readForSync(tx,table,id);
    if(after==null)_fail('missing_saved_record');
    final row=mapping.toCentral({'table':table,'id':id,'companyId':mapping.localCompanyId,'deleted':false,
     'baseServerVersion':base,'localVersion':version,'payload':Map<String,dynamic>.from(after)});
    await outbox.enqueueInTransaction(tx,row);
    _check();
+ }
+ /// Keep the original SQL writer. The reviewed caller declares the affected
+ /// row IDs and must use only the supplied transaction. Never scan history.
+ Future<void> saveInspectionWithOriginalWriter({
+  required String inspectionId,
+  List<String> answerIds=const [],
+  List<String> findingIds=const [],
+  List<String> planIds=const [],
+  required OriginalFormWrite write,
+ })async{
+  _check();if(!_ready)_fail('not_initialized');
+  final groups=<String,List<String>>{
+   'inspections':[inspectionId],'answers':List.of(answerIds),
+   'non_conformities':List.of(findingIds),'action_plans':List.of(planIds),
+  };
+  if(groups.values.fold<int>(0,(n,ids)=>n+ids.length)>250)_fail('invalid_edit_group');
+  for(final ids in groups.values){
+   if(ids.toSet().length!=ids.length||ids.any((id)=>id.trim().isEmpty||id.length>200))_fail('invalid_edit_group');
+  }
+  await outbox.db.transaction((tx)async{
+   final versions=<(String,String),(int,int)>{};
+   for(final group in groups.entries){
+    for(final id in group.value){
+     final previous=await _adapter.readForSync(tx,group.key,id);
+     if(previous!=null&&group.key!='inspections'&&previous['inspection_id']!=inspectionId)_fail('scope_mismatch');
+     versions[(group.key,id)]=await _versions(tx,group.key,id);
+    }
+   }
+   _check();await write(tx);_check();
+   for(final item in versions.entries){
+    final (table,id)=item.key;
+    final current=await _adapter.readForSync(tx,table,id);
+    if(current==null)_fail('missing_saved_record');
+    if(table!='inspections'&&current['inspection_id']!=inspectionId)_fail('scope_mismatch');
+    await _enqueueSaved(tx,table,id,item.value);
+   }
+   _check();
+  });
  }
  /// One explicit original inspection submission: parent and selected children
  /// commit together locally with their outbox entries. No scan, no deletion,
