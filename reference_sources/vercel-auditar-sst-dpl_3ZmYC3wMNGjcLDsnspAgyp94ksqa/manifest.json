@@ -30,14 +30,14 @@
     {
       "path": "src/public/cliente-original.js",
       "sha1": "4deba2d7356c37320bf30ff9f04c6939c497855f",
-      "recovered": false,
-      "size": null
+      "recovered": true,
+      "size": 181867
     },
     {
       "path": "src/public/index.html",
       "sha1": "6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196",
-      "recovered": false,
-      "size": null
+      "recovered": true,
+      "size": 134590
     },
     {
       "path": "src/vercel.json",
