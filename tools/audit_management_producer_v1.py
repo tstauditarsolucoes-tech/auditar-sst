@@ -3,10 +3,8 @@
 No business data, credentials, generated snapshots or source lines are logged.
 A literal-key inventory is diagnostic, not proof of correct calculations.
 """
-import ast
 import json
 import re
-import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -45,7 +43,16 @@ def audit():
     src = patched.decode("utf-8")
     keys = set(KEY.findall(src))
     methods = sorted(set(DECL.findall(src)))
+    # Capture only a restricted Dart declaration, not implementation or literals.
+    declarations = re.findall(
+        r"\bstatic\s+Future\s*<[\w<>, ?]+>\s+buildSnapshot\s*\([\w<>, ?{}\[\]\n\r\t]*\)\s*async\b",
+        src,
+    )
+    if len(declarations) != 1:
+        raise RuntimeError("Original buildSnapshot signature requires manual inspection")
+    signature = " ".join(declarations[0].split())
     report = {
+        "build_snapshot_signature": signature,
         "original_sha256": hashlib.sha256(raw).hexdigest(),
         "effective_sha256": hashlib.sha256(patched).hexdigest(),
         "source": SOURCE,
