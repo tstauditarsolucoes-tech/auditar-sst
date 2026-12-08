@@ -20,6 +20,7 @@ jobs:
                   data=r.read()
                   if path in ('/','/?utm_source=chatgpt.com'):
                       link=b'<link rel="stylesheet" href="/panel-professional-v15.css">\r\n'
+                      print('UI_DIAG',path,len(data),hashlib.sha1(data).hexdigest(),'theme_link',data.count(link),'theme_name',data.count(b'panel-professional-v15.css'),flush=True)
                       assert data.count(link)==1
                       data=data.replace(link,b'',1)
                   assert r.status==200 and hashlib.sha1(data).hexdigest()==sha
