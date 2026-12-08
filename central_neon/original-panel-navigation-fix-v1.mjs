@@ -1,0 +1,44 @@
+// Targeted navigation fix for recovered original panel. No database or API changes.
+// Only apply after verifying original asset hash; fail closed if anchors differ.
+const changes = [
+  [
+    " v53AdminView=view||'overview';portalMode='individual';sessionStorage.setItem('auditar_portal_mode','individual');",
+    " v53AdminView=view||'overview';portalMode='individual';sessionStorage.setItem('auditar_portal_mode','individual');\n activePortalView='overview';sessionStorage.setItem('auditar_portal_view','overview');"
+  ],
+  [
+    " const company=v53AdminCompanies.find(c=>c.id===id);if(!company)return setMessage('Empresa não encontrada no painel publicado.',true);",
+    " const company=v53AdminCompanies.find(c=>c.id===id);if(!company)return setMessage('Empresa não encontrada no painel publicado.',true);\n if(v53AdminView!=='company'||v53AdminSelectedCompanyId!==id||['groups','units'].includes(activePortalView)){activePortalView='overview';sessionStorage.setItem('auditar_portal_view','overview');}\n portalMode='individual';sessionStorage.setItem('auditar_portal_mode','individual');$('groupWorkspace').classList.add('hidden');"
+  ],
+  [
+    "  call('clientPortalCompanyData',[token,id],res=>{if(!res||!res.ok)",
+    "  const requested=token;const stillSelected=()=>requested===token&&v53AdminView==='company'&&v53AdminSelectedCompanyId===id;\n  call('clientPortalCompanyData',[token,id],res=>{if(!stillSelected())return;if(!res||!res.ok)"
+  ],
+  [
+    "v53OpenCompany(id);},err=>{setMessage(err,true);v53AdminOpen('companies');});return;",
+    "v53OpenCompany(id);},err=>{if(!stillSelected())return;setMessage(err,true);v53AdminOpen('companies');});return;"
+  ],
+  [
+    "  if(requested!==token)return;host.replaceChildren();",
+    "  if(requested!==token||v53AdminView!=='groups')return;host.replaceChildren();"
+  ],
+  [
+    " },err=>{clearTimeout(slowTimer);host.replaceChildren();",
+    " },err=>{clearTimeout(slowTimer);if(requested!==token||v53AdminView!=='groups')return;host.replaceChildren();"
+  ],
+  [
+    "function vSectionJump(key){\n if(key==='groups'){",
+    "function vSectionJump(key){\n if(v53AdminUser&&current&&current.user&&current.user.role==='admin'){\n  if(key==='groups'){v53AdminOpen('groups');return;}\n  if(v53AdminView!=='company'){\n   if(key==='overview'){v53AdminOpen('overview');return;}\n   v53AdminOpen('companies');setMessage('Selecione uma empresa para consultar este módulo.');return;\n  }\n }\n if(key==='groups'){"
+  ]
+];
+export function patchOriginalNavigation(source) {
+  if(typeof source!=='string')throw Error('original_navigation_invalid_source');
+  const crlf=source.includes('\r\n');
+  let code=source;
+  const eol=s=>crlf?s.replace(/\n/g,'\r\n'):s;
+  for(const [before,after] of changes){
+    const anchor=eol(before);
+    if(code.split(anchor).length!==2)throw Error('original_navigation_anchor_mismatch');
+    code=code.replace(anchor,()=>eol(after));
+  }
+  return code;
+}
