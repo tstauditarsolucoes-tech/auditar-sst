@@ -6,11 +6,11 @@ export class ClientPanelSession{
  constructor(fetcher=fetch,onRevoked=()=>{}){this.#fetch=fetcher;this.#revoked=onRevoked;}
  get signedIn(){return this.#token!==null;}
  logout(){this.#epoch++;this.#selection++;this.#token=null;this.#companies.clear();this.#company=null;this.#followupSequence++;for(const c of this.#active)c.abort();this.#active.clear();}
- async #call(path,{data,token=this.#token,protocol='client-panel-v1',scope='panel'}={}){
+ async #call(path,{data,token=this.#token,protocol='client-panel-v1',scope='panel',photo=false}={}){
   const epoch=this.#epoch,controller=new AbortController();this.#active.add(controller);
   const timer=setTimeout(()=>controller.abort(),25000);
   try{
-   const headers={Accept:'application/json'};
+   const headers={Accept:photo?'application/octet-stream':'application/json'};
    if(token)headers.Authorization='Bearer '+token;
    if(data)headers['Content-Type']='application/json';
    const r=await this.#fetch((scope==='company'?'/api/v1/companies/':'/api/v1/panels/client/')+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal});
@@ -19,6 +19,21 @@ export class ClientPanelSession{
    if(r.status===429)throw Error('Muitas tentativas. Tente novamente mais tarde.');
    if(!r.ok)throw Error('Central indisponível. Nenhum dado foi carregado.');
    const reader=r.body?.getReader();if(!reader)throw Error('Resposta inválida.');
+   if(photo){
+    const hash=r.headers.get('X-Content-SHA256'),len=r.headers.get('Content-Length');
+    if(r.headers.get('Content-Type')!=='application/octet-stream'||!/^[a-f0-9]{64}$/.test(hash??'')||!/^\d+$/.test(len??'')||Number(len)<16||Number(len)>524288){await reader.cancel();reader.releaseLock();throw Error('Fotografia inválida.');}
+    let size=0;const parts=[];
+    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
+     if(size>Number(len)){await reader.cancel();throw Error('Fotografia inválida.');}parts.push(value);
+    }}finally{reader.releaseLock();}
+    if(size!==Number(len))throw Error('Fotografia incompleta.');
+    const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.byteLength;}
+    if(bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)throw Error('Fotografia inválida.');
+    const digest=Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if(digest!==hash)throw Error('Integridade da fotografia não confirmada.');
+    if(epoch!==this.#epoch)throw Error('Sessão encerrada.');
+    return new Blob([bytes],{type:'image/jpeg'});
+   }
    const decoder=new TextDecoder('utf-8',{fatal:true});let size=0,text='';
    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
     if(size>8*1024*1024){await reader.cancel();throw Error('Resposta muito grande.');}text+=decoder.decode(value,{stream:true});}
@@ -116,6 +131,19 @@ export class ClientPanelSession{
   this.#check(id,selected);
   if(d.companyId!==id||d.findingId!==finding||!UUID.test(d.correctionId??'')||d.submissionStatus!=='submitted')throw Error('Envio não confirmado. Consulte o histórico antes de repetir.');
   return d;
+ }
+ // The UI owns the returned Blob; revoke any object URL on selection change/logout.
+ async correctionPhoto(id,finding,correction,kind){
+  const selected=this.#scope(id,'naoConformidades','enviarEvidencia');
+  if(!UUID.test(finding)||!UUID.test(correction)||!['before','after'].includes(kind))throw Error('Evidência inválida.');
+  const blob=await this.#call(id+'/findings/'+finding+'/correction-evidence/'+correction+'/'+kind,{scope:'company',photo:true});
+  this.#check(id,selected);return blob;
+ }
+ async externalPhoto(id,finding,asset){
+  const selected=this.#scope(id,'naoConformidades');
+  if(!UUID.test(finding)||!UUID.test(asset))throw Error('Evidência inválida.');
+  const blob=await this.#call(id+'/findings/'+finding+'/external-photos/'+asset,{scope:'company',photo:true});
+  this.#check(id,selected);return blob;
  }
  async photoList(id,finding){
   const selected=this.#scope(id,'naoConformidades');
