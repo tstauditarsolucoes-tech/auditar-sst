@@ -248,3 +248,8 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 ## Investigação de acidentes — rascunho textual privado
 
 - Migração 025 em homologação: tipo incident, versão e escopo autor/empresa existentes. Validador dedicado limita campos e nove respostas, rejeita caminhos de fotos e assinaturas, não envia CAT nem publica para cliente. Modelo original não tem ID: integração Flutter precisa de ID explícito. Texto livre pode conter dados pessoais; revisão e minimização antes de uso real. Sem histórico ou produção. API ampliada; testes de banco e CI ainda necessários. Primeiras duas tentativas SQL revertidas.
+
+
+## Cliente Flutter de investigação
+
+- Migração 025 validada em Neon homologação com gravação, bloqueio de caminhos de assinatura/foto e rollback dos dados QA; zero registros incident após teste. API 48024667491 SUCCESS e documentos/rubricas 48024102003 SUCCESS. NeonOperationalDrafts integra SstFieldDraft original: ID estável explícito por evento, seleção textual com confirmação de revisão de privacidade, exclui caminhos e nome dedicado do técnico, não altera rascunho original. Prévia de recuperação valida fingerprint, ID, tipo, empresa e campos sem normalização silenciosa; não reanexa assinatura/fotos a conteúdo alterado. Conflito devolvido sem substituição automática. Testes adicionados CI Linux/Windows e rota incident. Ainda não conectado ao formulário/settings original: persistir vínculo de ID e revisão por conta/empresa, decisão de restauração e anexos privados necessários. Revisão de privacidade não garante anonimização, sem CAT/nexo/publicação automática. Sem produção.

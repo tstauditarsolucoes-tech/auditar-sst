@@ -18,6 +18,9 @@ test('private drafts, exact snapshot, conflicts and no work authorization',async
  const r=await handle(req(p,'PUT',{baseVersion:0,snapshot}));assert.equal(r.status,200);assert.equal((await r.json()).authorizesWork,false);
  conflict=true;assert.equal((await handle(req(p,'PUT',{baseVersion:0,snapshot}))).status,409);
  assert.equal((await handle(req(p,'PUT',{baseVersion:0,snapshot:'{}'}))).status,400);
+ conflict=false;
+ const incident=JSON.stringify({version:1,id:'qa-doc-1',kind:'incident',companyId:c,answers:{}});
+ assert.equal((await handle(req(p.replace('/apr/','/incident/'),'PUT',{baseVersion:0,snapshot:incident}))).status,200);
  denied=true;assert.equal((await handle(req())).status,403);
  assert.equal((await handle(req(p,'GET',undefined,'bad.bad.bad'))).status,401);
 });
