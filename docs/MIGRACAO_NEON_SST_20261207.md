@@ -82,3 +82,10 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 - Run 47957906902: Windows e Linux SUCCESS, incluindo ciclo de empresa/vistoria/resposta de checklist com servidor simulado. A falha anterior de teste era instância SQLite em memória compartilhada; corrigida no commit 16381da.
 - `central_neon/private-media.mjs`: contrato isolado de upload/download para fotos, assinaturas e PDF, autorização individual por empresa e registro em cada operação, SHA-256, identificação de formato por cabeçalho, limite inicial de 3 MiB, identificador imutável e retry idempotente. Não retorna URL pública. A verificação de cabeçalho não é sanitização de conteúdo ou antivírus.
 - O adaptador de armazenamento privado e a função de autorização SQL real ainda precisam ser implementados e ligados às rotas da API completa, com JWT verificado e limite de requisição antes de buffering. Testes usam storage em memória, sem dados reais. Para arquivos maiores, planejar upload segmentado/privado sem URL pública permanente. Não ativar nem migrar mídias antigas. Hostinger/Drive atuais intactos.
+
+
+## Fila de mídia offline isolada
+
+- Run 47958393138: contrato Node de mídia privada SUCCESS. Armazenamento simulado, não publicado.
+- `neon_media_queue_v1.dart`: banco exclusivo por conta/empresa/epoch, persistência de bytes e SHA-256, identificador imutável, confirmação estrita, retry após reabertura, revalidação da sessão antes do envio, limite de 3 MiB/arquivo e 30 MiB pendentes por base. Após confirmação retém recibo e libera apenas a cópia da fila, sem tocar original. Não armazena token.
+- O callback de transporte ainda exige implementação HTTP e rota autorizada no servidor. Não há envio automático, login offline após reinício, criptografia em repouso, integração de UI ou coordenação com sincronização do registro pai. O chamador deve garantir banco privado protegido, autorização e abertura única do arquivo. Testes usam PDF sintético e servidor simulado; CI a conferir. Sem migração ou alteração das instalações e Gestão EPI.
