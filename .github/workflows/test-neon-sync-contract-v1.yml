@@ -37,9 +37,24 @@ jobs:
         with:
           flutter-version: '3.29.3'
           cache: false
-      - run: dart analyze feature_sources/neon_sync_transport_v1.dart
-      - run: dart analyze feature_sources/neon_sync_transport_test_v1.dart
-      - run: dart feature_sources/neon_sync_transport_test_v1.dart
-      - run: dart analyze feature_sources/neon_device_auth_v1.dart
-      - run: dart analyze feature_sources/neon_device_auth_test_v1.dart
-      - run: dart feature_sources/neon_device_auth_test_v1.dart
+      - name: Montar pacote isolado do contrato
+        shell: bash
+        run: |
+          mkdir -p .qa_contract/bin
+          cp feature_sources/neon_{sync_transport,sync_transport_test,device_auth,device_auth_test}_v1.dart .qa_contract/bin/
+          cat > .qa_contract/pubspec.yaml <<'EOF'
+          name: sst_neon_contract_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            crypto: 3.0.6
+          EOF
+      - run: dart pub get
+        working-directory: .qa_contract
+      - run: dart analyze --fatal-infos
+        working-directory: .qa_contract
+      - run: dart run bin/neon_sync_transport_test_v1.dart
+        working-directory: .qa_contract
+      - run: dart run bin/neon_device_auth_test_v1.dart
+        working-directory: .qa_contract
