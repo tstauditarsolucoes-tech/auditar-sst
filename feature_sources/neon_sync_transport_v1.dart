@@ -171,6 +171,19 @@ class NeonSyncTransport {
     return r;
   }
 
+  /// Only explicit, frozen publication requests; retry the identical body.
+  Future<Map<String,dynamic>> publishInspection(String companyId,String body) async {
+    if(expectedCompany!=null&&companyId!=expectedCompany) _bad('scope_mismatch');
+    if(!_uuid.hasMatch(companyId)||body.isEmpty||utf8.encode(body).length>490000) _bad('invalid_publication');
+    await verifyEpoch();
+    final r=await _request('POST','/api/v1/companies/$companyId/sync/publish-inspection',
+      query:{'epoch':expectedEpoch},body:body);
+    if(r['status']!='published'||r['inspectionId'] is! String||
+      !_uuid.hasMatch(r['inspectionId'] as String)||r['findings'] is! int||
+      (r['findings'] as int)<0||(r['findings'] as int)>100) _bad();
+    return r;
+  }
+
   Future<Map<String,dynamic>> pull(String companyId,int since,{int limit=100}) async {
     if(expectedCompany!=null && companyId!=expectedCompany) _bad('scope_mismatch');
     if (!_uuid.hasMatch(companyId) || !_version(since) || limit<1 || limit>500) _bad('invalid_cursor');
