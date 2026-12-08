@@ -156,3 +156,9 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 ## Agenda operacional e acompanhamento de obras
 
 - Run 47971597597 SUCCESS (tratativas). operations-router.mjs integra GET/POST /api/v1/operations/agenda e GET/POST /api/v1/companies/:uuid/worksite-followup com funções existentes agenda_operate e worksite_followup_operate. Exige sessão ativa admin/técnico; criação/cancelamento de tarefa admin, escopo e transições no SQL. Valida prazos, UUIDs, corpo, percentual, fase, estado e revisão; conflito de obra 409 retorna versão e registro central sem sobrescrever dados locais. Obra atual é um acompanhamento por empresa (não múltiplas obras por CNPJ); agenda lista até 300 e status não tem idempotência própria, exigir releitura antes de retry. Sem alteração do banco, sem UI, sem notificações ou publicação. Testes simulados configurados, conexão real pendente.
+
+
+## Biblioteca técnica e relatórios gerenciais
+
+- Run 47971828519 SUCCESS (agenda/obra). Rotas GET/POST /api/v1/knowledge/models: leitura admin/técnico, publicação explícita somente admin global na nova API (função SQL existente ainda permite técnico), até 20 modelos por lote, paginação 80, versões/conflitos preservados, campos delimitados e filtros básicos para dados pessoais; não substituem revisão humana nem garantem anonimização. Offset mutável não é snapshot e pode repetir/omitir itens durante alterações simultâneas; cliente deve deduplicar por ID e reconciliar. Biblioteca offline original não alterada.
+- GET /api/v1/companies/:uuid/reports/weekly|monthly|settings e GET /api/v1/panels/admin/notification-status, admin global. Usa funções SQL existentes e preserva flags currentOpenIsSnapshot, pdfGenerated e deliveryConfigured. Prévia de período encerrado, sem PDF, sem envio, sem alterações nas preferências, exames ou EPI. Testes simulados configurados; runtime integrado, sem deploy, credencial pendente.

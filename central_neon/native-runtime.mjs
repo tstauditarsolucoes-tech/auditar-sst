@@ -1,5 +1,6 @@
 // Composition root for the new SST native API. No deployment side effects.
 // A protected preview must supply a least-privilege pool, jose and platform IP.
+import {createKnowledgeReportsRouter} from './knowledge-reports-router.mjs';
 import {createOperationsRouter} from './operations-router.mjs';
 import {createTreatmentRouter} from './treatment-router.mjs';
 import {createPanelRouter} from './panel-router.mjs';
@@ -17,5 +18,6 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
  const panels=createPanelRouter({verify:auth.verify,transaction});
  const treatments=createTreatmentRouter({verify:auth.verify,transaction});
  const operations=createOperationsRouter({verify:auth.verify,transaction});
- return async request=>await operations(request)??await treatments(request)??await panels(request)??await native(request);
+ const knowledgeReports=createKnowledgeReportsRouter({verify:auth.verify,transaction});
+ return async request=>await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
 }
