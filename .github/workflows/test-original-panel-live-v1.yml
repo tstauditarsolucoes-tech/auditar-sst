@@ -17,8 +17,15 @@ jobs:
           base='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'
           for path,sha in [('/','6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196'),('/?utm_source=chatgpt.com','6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196'),('/cliente-original.js','4deba2d7356c37320bf30ff9f04c6939c497855f'),('/auditar-transport.js','fc3d1ada58669e570a930956246eb38b5071d9e9')]:
               with urllib.request.urlopen(base+path,timeout=30) as r:
-                  assert r.status==200 and hashlib.sha1(r.read()).hexdigest()==sha
+                  data=r.read()
+                  if path in ('/','/?utm_source=chatgpt.com'):
+                      link=b'<link rel="stylesheet" href="/panel-professional-v15.css">\r\n'
+                      assert data.count(link)==1
+                      data=data.replace(link,b'',1)
+                  assert r.status==200 and hashlib.sha1(data).hexdigest()==sha
                   assert 'no-store' in r.headers['Cache-Control']
+          with urllib.request.urlopen(base+'/panel-professional-v15.css',timeout=30) as r:
+              assert r.status==200 and 'text/css' in r.headers['Content-Type'] and b'--sst-navy' in r.read()
           for method,args,code in [('clientPortalStartData',[],401),('clientPortalAdminPendingValidations',[],401),('clientPortalEvidenceQueue',['00000000-0000-4000-8000-000000000001'],401),('agUnifiedLogin',[],400),('agUnifiedLogin',['unknown@example.test','not-a-real-password'],401)]:
               req=urllib.request.Request(base+'/api/legacy',data=json.dumps({'method':method,'args':args}).encode(),method='POST',headers={'Origin':base,'Content-Type':'application/json'})
               try:
