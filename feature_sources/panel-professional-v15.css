@@ -531,3 +531,26 @@
  #dashboard .nc33-pdf-list button{flex:0 0 auto;color:#176b54;background:#edf6f3;border:1px solid #b8d0c8;border-radius:8px;padding:10px 14px}
  @media(max-width:600px){#dashboard .nc33-pdf-list .nc29-row{align-items:stretch;flex-direction:column}}
 }
+
+/* V34 — scoped conversation inbox and threaded messages. */
+@media screen{
+ #dashboard .nc34-inbox{background:#fff;border:1px solid #dce4ec;border-radius:14px;padding:18px;margin:14px 0;min-width:0}
+ #dashboard .nc34-inbox h3,#dashboard .nc34-conversation h4{color:#102f4f;margin:0 0 10px}
+ #dashboard .nc34-inbox input[type=search]{width:100%;border:1px solid #dce4ec;border-radius:8px;padding:11px;margin:10px 0}
+ #dashboard .nc34-topics{display:grid;gap:8px;max-height:320px;overflow:auto}
+ #dashboard .nc34-topic{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;background:#f6f9fa;color:#17324d;padding:12px;border:1px solid #dce4ec;border-radius:9px;white-space:normal}
+ #dashboard .nc34-topic:hover{background:#edf6f3;border-color:#21816b}
+ #dashboard .nc34-topic strong{color:#176b54;font-size:12px;white-space:nowrap}
+ #dashboard .nc34-conversation:not(:empty){display:flex;flex-direction:column;gap:10px;background:#f4f7f9;border:1px solid #dce4ec;border-radius:12px;padding:12px;margin:12px 0;min-width:0}
+ #dashboard .nc34-controls{display:flex;flex-wrap:wrap;gap:8px}
+ #dashboard .nc34-messages{display:flex;flex-direction:column;gap:8px;max-height:440px;overflow:auto;padding:8px 2px}
+ #dashboard .nc34-message{max-width:90%;border:1px solid #dce4ec;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+ #dashboard .nc34-from-client{align-self:flex-start;background:#fff}
+ #dashboard .nc34-from-auditar{align-self:flex-end;background:#e6f3ed;border-color:#c4dfd2}
+ #dashboard .nc34-message b{color:#102f4f;font-size:12px}
+ #dashboard .nc34-message small{color:#52677a;font-size:11px}
+ #dashboard .nc34-message p{margin:2px 0;color:#17324d;white-space:pre-wrap;font-size:14px}
+ #dashboard .nc34-message-form{display:flex;flex-direction:column;gap:8px}
+ #dashboard .nc34-message-form textarea{min-height:86px;width:100%;resize:vertical}
+ @media(max-width:600px){#dashboard .nc34-inbox{padding:12px}#dashboard .nc34-message{max-width:95%}#dashboard .nc34-controls button{flex:1}}
+}
