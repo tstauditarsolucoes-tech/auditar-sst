@@ -10,6 +10,8 @@ on:
       - 'feature_sources/neon_ronda_capture*_v1.dart'
       - 'tools/patch_neon_ronda_ai_bytes_v1.py'
       - 'tools/test_neon_ronda_ai_bytes_v1.py'
+      - 'tools/*neon_ronda_report_evidence_v1.py'
+      - 'feature_sources/neon_ronda_report_evidence*_v1.dart'
       - 'central_neon/private-media.mjs'
       - 'central_neon/private-media.test.mjs'
       - 'feature_sources/neon_sync_transport_v1.dart'
@@ -26,6 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/test_neon_ronda_ai_bytes_v1.py
+      - run: python3 tools/test_neon_ronda_report_evidence_v1.py
       - run: node --test central_neon/private-media.test.mjs
       - uses: subosito/flutter-action@v2
         with:
@@ -37,6 +40,8 @@ jobs:
           cp feature_sources/neon_{device_auth,sync_transport,browser_transport,browser_transport_test,original_session,original_auth_native,original_auth_web}_v1.dart .qa_web/test/
           mv .qa_web/test/neon_browser_transport_test_v1.dart .qa_web/test/browser_transport_test.dart
           cp feature_sources/neon_ronda_capture_v1.dart .qa_web/test/
+          cp feature_sources/neon_ronda_report_evidence_v1.dart feature_sources/neon_original_ronda_codec_v1.dart .qa_web/test/
+          cp feature_sources/neon_ronda_report_evidence_test_v1.dart .qa_web/test/ronda_report_evidence_test.dart
           cp feature_sources/neon_ronda_capture_test_v1.dart .qa_web/test/ronda_capture_test.dart
           cat > .qa_web/pubspec.yaml <<'EOF'
           name: sst_browser_contract_qa
@@ -57,5 +62,5 @@ jobs:
         working-directory: .qa_web
       - run: dart analyze test
         working-directory: .qa_web
-      - run: flutter test --platform chrome test/browser_transport_test.dart test/ronda_capture_test.dart
+      - run: flutter test --platform chrome test/browser_transport_test.dart test/ronda_capture_test.dart test/ronda_report_evidence_test.dart
         working-directory: .qa_web
