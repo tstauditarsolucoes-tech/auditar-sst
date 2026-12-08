@@ -56,5 +56,19 @@ Future<void> main()async{
  'token':t,'profile':{'ok':true,'account':'qa1','name':'QA','role':'tecnico','companies':[],'requiresCompanyAssignment':true}})));
  await fails(()async{await login;},'session_closed');
  check(closing.profile==null&&calls>=5,'logout during login');
+ // A concurrent refresh must not restore an obsolete membership snapshot.
+ final delayed=Completer<CentralResponse>();
+ final response=CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,
+ 'token':t,'profile':{'ok':true,'account':'qa1','name':'QA','role':'tecnico',
+ 'companies':[],'requiresCompanyAssignment':true}}));
+ final guarded=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+ sender:(method,_,__,___)async=>method=='POST'?response:delayed.future);
+ await guarded.login('qa@example.com','qa-password');
+ final refresh=guarded.refreshProfile();
+ await fails(()async{await guarded.refreshProfile();},'authentication_busy');
+ guarded.logout();
+ delayed.complete(response);
+ await fails(()async{await refresh;},'session_closed');
+ check(guarded.profile==null,'late refresh cannot reopen session');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }

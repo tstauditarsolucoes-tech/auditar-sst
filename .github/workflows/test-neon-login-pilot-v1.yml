@@ -1,0 +1,51 @@
+name: SST - interface piloto Neon
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'feature_sources/neon_login_pilot*_v1.dart'
+      - 'feature_sources/neon_device_auth_v1.dart'
+      - 'feature_sources/neon_sync_transport_v1.dart'
+      - '.github/workflows/test-neon-login-pilot-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  login-pilot:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Montar interface isolada
+        shell: bash
+        run: |
+          mkdir -p .qa_login/test
+          cp feature_sources/neon_{device_auth,sync_transport,login_pilot,login_pilot_test}_v1.dart .qa_login/test/
+          cat > .qa_login/pubspec.yaml <<'EOF'
+          name: sst_neon_login_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            flutter:
+              sdk: flutter
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+          EOF
+      - run: flutter pub get
+        working-directory: .qa_login
+      - run: flutter analyze
+        working-directory: .qa_login
+      - run: flutter test test/neon_login_pilot_test_v1.dart
+        working-directory: .qa_login

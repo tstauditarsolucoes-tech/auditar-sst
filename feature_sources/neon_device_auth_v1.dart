@@ -30,6 +30,7 @@ class NeonDeviceAuth {
   DeviceProfile? _profile;
   int _generation=0;
   bool _busy=false;
+  bool _refreshBusy=false;
   NeonDeviceAuth({required this.origin,required this.epoch,DeviceAuthSender? sender})
     : _send=sender??_https {
     if(origin.scheme!='https'||origin.host.isEmpty||origin.userInfo.isNotEmpty||
@@ -92,6 +93,8 @@ class NeonDeviceAuth {
   Future<DeviceProfile> refreshProfile()async{
     final t=_token,generation=_generation;
     if(t==null)_denied('authentication_required');
+    if(_refreshBusy)_denied('authentication_busy');
+    _refreshBusy=true;
     try{
       final data=await _request('GET','/api/v1/device/session',t,null);
       final p=_parse(data,t);
@@ -100,7 +103,7 @@ class NeonDeviceAuth {
     }on CentralSyncException catch(e){
       if(generation==_generation&&const ['authentication_required','forbidden','epoch_mismatch','invalid_token','invalid_profile'].contains(e.code))logout();
       rethrow;
-    }
+    }finally{_refreshBusy=false;}
   }
   NeonSyncTransport transportFor(String companyId,{CentralSender? sender}){
     final p=_profile,generation=_generation;
