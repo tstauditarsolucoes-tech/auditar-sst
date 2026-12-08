@@ -110,9 +110,16 @@ CREATE TABLE IF NOT EXISTS neon_remote_v1(
           if(v>(p['base_version'] as int)) {
             // Keep the local change intact. Only mark a conflict, and retain
             // the remote snapshot, including remote deletions.
-            await tx.update('neon_pending_v1',{'conflict_json':jsonEncode(row)},
-              where:where,whereArgs:args);
-            conflicts++;
+            final previous=p['conflict_json'];
+            final previousVersion=previous is String
+                ? (jsonDecode(previous) as Map)['serverVersion'] : null;
+            if(previousVersion is int && previousVersion>v) {
+              skipped++;
+            } else {
+              await tx.update('neon_pending_v1',{'conflict_json':jsonEncode(row)},
+                where:where,whereArgs:args);
+              conflicts++;
+            }
           } else {skipped++;}
           continue;
         }
