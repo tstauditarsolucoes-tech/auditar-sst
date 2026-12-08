@@ -15,7 +15,7 @@ new Script(code);
 const start=code.indexOf('function ncPriority('),end=code.indexOf('function renderCompany(company){',start);
 assert.ok(start>=0&&end>start);
 class Element {
- constructor(tag,cls='',text=''){this.tag=tag;this.className=cls;this.textContent=String(text??'');this.children=[];this.value='';}
+ constructor(tag,cls='',text=''){this.tag=tag;this.className=cls;this.textContent=String(text??'');this.children=[];this.value='';this.dataset={};}
  append(...nodes){this.children.push(...nodes);if(this.tag==='select'&&this.children.length===nodes.length)this.value=nodes[0]?.value||'';}
  replaceChildren(...nodes){this.children=nodes;}
  setAttribute(){}
@@ -24,7 +24,7 @@ const ctx={vNode:(...args)=>new Element(...args),vMark:(n,view)=>{n.view=view;re
 new Script(code.slice(start,end)).runInNewContext(ctx);
 assert.equal(typeof ctx.renderNcCenter,'function');
 const shell=new Element('main');
-const data={permissions:{naoConformidades:true},dataLevel:'full',nonConformities:[{title:'Proteção de máquina',priority:'critical',status:'open',description:'Teste',recommendation:'Adequação'},{title:'Sinalização',priority:'medium',status:'resolved'}]};
+const data={permissions:{naoConformidades:true},dataLevel:'full',nonConformities:[{title:'Proteção de máquina',priority:'critical',status:'open',dueDate:'2000-01-01T00:00:00Z',description:'Teste',recommendation:'Adequação'},{title:'Sinalização',priority:'medium',status:'resolved'}]};
 ctx.renderNcCenter(data,shell);
 assert.equal(shell.children.length,2);
 const [home,center]=shell.children;
@@ -42,6 +42,27 @@ assert.equal(stats.children[3].children[1].textContent,'1');
 const quick=home.children.find(n=>n.className==='nc23-quick');
 assert.equal(quick.children[1].children.length,2);
 assert.ok(css.includes('V23 — executive overview'));
+assert.ok(css.includes('V24 — structured navigation'));
+const analytics=home.children.find(n=>n.className==='nc24-analysis');
+const [chart,alerts]=analytics.children;
+assert.equal(chart.children[2].children[1].value,1);
+assert.equal(chart.children[2].children[1].max,1);
+assert.equal(alerts.children[3].children[1].textContent,'1');
+alerts.children[3].onclick();
+assert.equal(ctx.view,'safety');
+assert.equal(ctx.ncFiltered(data.nonConformities,'all','overdue').length,1);
+assert.equal(ctx.nc24Overdue({status:'awaiting_validation',dueDate:'2000-01-01'}),false);
+assert.equal(ctx.nc24Overdue({status:'open',dueDate:'invalid'}),false);
+const navButtons=['overview','actions','safety','requests','reports'].map(k=>{const b=new Element('button');b.dataset.portalNav=k;return b;});
+const nav={children:[...navButtons],querySelectorAll:s=>s==='[data-portal-nav]'?nav.children.filter(n=>n.dataset.portalNav):nav.children.filter(n=>n.className==='nc24-nav-label'),append:(...nodes)=>{for(const node of nodes){nav.children=nav.children.filter(n=>n!==node);nav.children.push(node);node.remove=()=>{nav.children=nav.children.filter(n=>n!==node);};}}};
+ctx.document.querySelector=()=>nav;ctx.portalMode='individual';
+ctx.nc24GroupNav();ctx.nc24GroupNav();
+assert.equal(nav.children.filter(n=>n.className==='nc24-nav-label').length,4);
+assert.equal(nav.children.filter(n=>n.dataset.portalNav).length,5);
+assert.equal(nav.children.filter(n=>n.dataset.portalNav)[0],navButtons[0]);
+ctx.portalMode='group';ctx.nc24GroupNav();
+assert.equal(nav.children.length,5);
+
 
 cards.children[0].onclick();assert.equal(ctx.view,'safety');
 const list=center.children.find(n=>n.className==='nc20-list');assert.equal(list.children.length,1);
