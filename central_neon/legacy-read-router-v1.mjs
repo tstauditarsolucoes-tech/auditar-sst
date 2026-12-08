@@ -1,0 +1,52 @@
+// Compatibility reads observed in the deployed original transport/backend prefix.
+ // This is not a replacement for the unrecovered original legacy.mjs or its login.
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const routes=Object.freeze({
+ clientPortalStartData:{sql:'SELECT auditar_sst.legacy_portal_catalog(NULL,false) AS result',argc:0},
+ clientPortalData:{sql:'SELECT auditar_sst.legacy_portal_catalog(NULL,true) AS result',argc:0},
+ clientPortalCompanyData:{sql:'SELECT auditar_sst.legacy_portal_catalog($1::uuid,true) AS result',argc:1},
+ clientPortalAdminUsers:{sql:'SELECT auditar_sst.legacy_client_users() AS result',argc:0,admin:true,array:true},
+ clientPortalAdminStats:{sql:'SELECT auditar_sst.legacy_portal_admin_stats() AS result',argc:0,admin:true},
+ agBootstrap:{sql:'SELECT auditar_sst.business_catalog() AS result',argc:0,admin:true},
+ clientPortalTreatmentTopics:{sql:'SELECT auditar_sst.treatment_topics($1::uuid) AS result',argc:1},
+ clientPortalTreatmentList:{sql:'SELECT auditar_sst.treatment_list($1::uuid,$2::text) AS result',argc:2},
+ clientTreatmentEmailPrefsGet:{sql:'SELECT auditar_sst.treatment_email_preferences($1::uuid,NULL::jsonb) AS result',argc:1}
+});
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
+const json=(status,data)=>Response.json(data,{status,headers});
+const fail=(status,message)=>json(status,{ok:false,message});
+async function body(req){
+ if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!req.body||(req.headers.has('content-encoding')&&req.headers.get('content-encoding')!=='identity'))return null;
+ const reader=req.body.getReader();let size=0;const chunks=[];
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();return null;}chunks.push(Buffer.from(value));}
+ const p=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
+ return p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===2&&typeof p.method==='string'&&Array.isArray(p.args)?p:null;
+ }catch{return null;}finally{reader.releaseLock();}
+}
+export function createLegacyReadRouter({verify,transaction,enabled=false}){
+ if(typeof verify!=='function'||typeof transaction!=='function')throw TypeError('legacy read configuration required');
+ return async request=>{
+  const u=new URL(request.url);if(u.pathname!=='/api/legacy')return null;
+  if(enabled!==true)return fail(503,'Integração em homologação.');
+  if(u.search||request.method!=='POST')return fail(405,'Solicitação inválida.');
+  if(request.headers.get('origin')!==u.origin)return fail(403,'Acesso não autorizado.');
+  const p=await body(request);if(!p)return fail(400,'Solicitação inválida.');
+  if(!Object.hasOwn(routes,p.method))return fail(404,'Função ainda não habilitada.');
+  const route=routes[p.method];
+  if(p.args.length!==route.argc||(route.argc>=1&&(typeof p.args[0]!=='string'||!uuid.test(p.args[0])))||(route.argc===2&&(typeof p.args[1]!=='string'||(p.args[1]!=='GERAL'&&!uuid.test(p.args[1])))))return fail(400,'Parâmetros inválidos.');
+  const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get('authorization')??'')?.[1];
+  if(!token||token.length>8192)return fail(401,'Sessão inválida.');
+  let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}
+  if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'Sessão inválida.');
+  try{return await transaction(subject,async q=>{
+   // Read-only transaction prevents a mapped legacy function from writing accidentally.
+   await q('SET TRANSACTION READ ONLY',[]);
+   const profile=(await q('SELECT auditar_sst.panel_session_v1() AS result',[])).rows[0]?.result;
+   if(profile?.ok!==true||!['admin','tecnico','cliente'].includes(profile.role)||(route.admin&&(profile.role!=='admin'||profile.globalAdmin!==true)))return fail(403,'Acesso não autorizado.');
+   const data=(await q(route.sql,p.args)).rows[0]?.result;
+   if(route.array?!Array.isArray(data):(!data||typeof data!=='object'||Array.isArray(data)))return fail(503,'Central indisponível.');
+   const encoded=JSON.stringify(data);if(Buffer.byteLength(encoded)>8*1024*1024)return fail(503,'Resposta excede limite de homologação.');
+   return json(200,data);
+  });}catch(e){return fail(e?.code==='42501'?403:e?.code==='22023'?400:503,e?.code==='42501'?'Acesso não autorizado.':e?.code==='22023'?'Parâmetros inválidos.':'Central indisponível.');}
+ };
+}
