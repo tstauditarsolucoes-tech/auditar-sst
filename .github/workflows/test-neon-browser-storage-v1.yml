@@ -1,0 +1,54 @@
+name: SST - armazenamento Web (dados sinteticos)
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'feature_sources/neon_browser_qa_store*_v1.dart'
+      - '.github/workflows/test-neon-browser-storage-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Montar banco de teste separado sem dados reais
+        run: |
+          mkdir -p .qa_web_storage/web
+          cp feature_sources/neon_{browser_qa_store,browser_qa_store_probe,sync_transport,sync_inbox,sync_outbox}_v1.dart .qa_web_storage/web/
+          cat > .qa_web_storage/pubspec.yaml <<'EOF'
+          name: sst_browser_storage_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            crypto: 3.0.6
+            sqflite_common_ffi_web: 1.0.0
+            sqflite_common: ^2.5.4
+          EOF
+          printf '<!doctype html><meta charset="utf-8"><body>QA<script defer src="probe.js"></script></body>' > .qa_web_storage/web/index.html
+      - name: Preparar SQLite Web e compilar
+        working-directory: .qa_web_storage
+        run: |
+          dart pub get
+          dart run sqflite_common_ffi_web:setup
+          test -s web/sqlite3.wasm
+          test -s web/sqflite_sw.js
+          dart compile js web/neon_browser_qa_store_probe_v1.dart -o web/probe.js
+      - name: Validar persistência e isolamento no Chrome
+        working-directory: .qa_web_storage
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory web >/tmp/sst-web-qa-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --user-data-dir=/tmp/sst-storage-profile --virtual-time-budget=30000 --dump-dom http://127.0.0.1:8765/ > /tmp/sst-web-qa-result.txt
+          grep -q 'SST_BROWSER_STORAGE_QA_OK' /tmp/sst-web-qa-result.txt
+          echo 'BROWSER_SQLITE_STORAGE_QA_OK'
