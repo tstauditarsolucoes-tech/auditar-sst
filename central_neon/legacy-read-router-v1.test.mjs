@@ -37,3 +37,8 @@ test('SQL permission denial preserved without returning exception details',async
  const h=createLegacyReadRouter({enabled:true,verify:async()=> 'qa',transaction:async()=>{throw Object.assign(Error('private SQL detail'),{code:'42501'});}});
  const r=await h(req('clientPortalCompanyData',[company]));assert.equal(r.status,403);assert.ok(!(await r.text()).includes('private SQL detail'));
 });
+test('original UI receives users envelope and opaque bearer is restricted to explicit mode',async()=>{
+ const f=fixture(),h=createLegacyReadRouter({...f,enabled:true,tokenFormat:'opaque'});
+ assert.equal((await h(req('clientPortalAdminUsers'))).status,401);
+ const r=await h(req('clientPortalAdminUsers',[],'a'.repeat(64)));assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,users:[]});
+});
