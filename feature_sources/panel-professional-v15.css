@@ -646,3 +646,16 @@
  @media(max-width:380px){#dashboard .nc45-quick{grid-template-columns:1fr}#dashboard .nc30-client-tiles{grid-template-columns:1fr}}
  @media(prefers-reduced-motion:reduce){#dashboard *,#dashboard *::before,#dashboard *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 }
+
+/* V46 — technical routine and validity controls */
+@media screen{
+ #dashboard .nc46-routine .nc29-grid{margin-bottom:14px}
+ #dashboard .nc46-group{padding:12px;border:1px solid #dce4ec;border-radius:10px;margin:10px 0;background:#fff}
+ #dashboard .nc46-group summary{cursor:pointer;font-weight:700;color:#102f4f}
+ #dashboard .nc46-overdue{border-top-color:#a91e2d}
+ #dashboard .nc46-soon{border-top-color:#a66c12}
+ #dashboard .nc46-archived,#dashboard .nc46-no_date{border-top-color:#8492a1}
+ #dashboard .nc35-document_expiry,#dashboard .nc35-training_expiry{--alert-tone:#a66c12}
+ #dashboard .nc46-email .nc31-editor{margin-top:12px}
+ #dashboard .nc46-validity .nc38-contract-form{margin:12px 0}
+}
