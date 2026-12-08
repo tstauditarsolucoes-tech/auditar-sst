@@ -37,3 +37,13 @@ test('administrative native reads explicitly gated and use existing authorized p
  assert.equal((await h(req(path,'GET','bad'))).status,401);
  assert.equal(closed,2);assert.equal(touched,2);
 });
+
+test('scoped hosted sync is delegated only for the configured QA company',async()=>{
+ let touched=0;
+ const h=createDeviceTransition({env:{...env,SST_SYNC_HOST_QA:'true',SST_SYNC_QA_COMPANY:company},Pool:class{constructor(){touched++;}},preflight:async()=>{touched++;return {ok:true}}});
+ assert.equal(await h(req('/api/v1/companies/'+company+'/sync/push','POST')),null);
+ assert.equal(await h(req('/api/v1/companies/'+company+'/sync/pull')),null);
+ assert.equal((await h(req('/api/v1/companies/'+company+'/sync/publish-inspection','POST'))).status,503);
+ assert.equal((await h(req('/api/v1/companies/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb/sync/push','POST'))).status,503);
+ assert.equal(touched,0);
+});
