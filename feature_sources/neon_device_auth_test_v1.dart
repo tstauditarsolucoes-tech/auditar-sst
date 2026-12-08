@@ -70,5 +70,29 @@ Future<void> main()async{
  delayed.complete(response);
  await fails(()async{await refresh;},'session_closed');
  check(guarded.profile==null,'late refresh cannot reopen session');
+ // Original technical library: scoped read, no queued historical writes.
+ var libraryMode='normal';
+ var libraryCalls=0;
+ final library=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+ sender:(method,uri,bearer,body)async{
+  if(uri.path=='/api/v1/auth/device-login')return response;
+  libraryCalls++;
+  check(method=='GET'&&uri.path=='/api/v1/knowledge/models'&&bearer==t&&body==null,'read-only library');
+  check(uri.queryParameters['cursor']=='0'&&uri.queryParameters['limit']=='20','library paging');
+  if(libraryMode=='denied')return const CentralResponse(403,'');
+  return CentralResponse(200,jsonEncode({'ok':true,'data':{'ok':true,
+    'items':[], 'accepted':libraryMode=='bad'?[{'id':'unexpected'}]:[],
+    'conflicts':[], 'nextCursor':null}}));
+ });
+ await fails(()async{await library.knowledgeModels(limit:20);},'forbidden');
+ await library.login('qa@example.com','qa-password');
+ await fails(()async{await library.knowledgeModels(limit:81);},'invalid_request');
+ check(libraryCalls==0,'invalid requests do not reach central');
+ check((await library.knowledgeModels(limit:20))['items'] is List,'library response');
+ libraryMode='bad';
+ await fails(()async{await library.knowledgeModels(limit:20);},'invalid_response');
+ libraryMode='denied';
+ await fails(()async{await library.knowledgeModels(limit:20);},'forbidden');
+ check(library.profile==null,'revocation closes session');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }
