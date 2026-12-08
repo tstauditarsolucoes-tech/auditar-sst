@@ -459,3 +459,30 @@
  @media(max-width:800px){#dashboard .nc30-chart-grid{grid-template-columns:1fr}#dashboard .nc30-tabs{gap:6px}#dashboard button.nc30-tab{padding:9px 11px}}
  @media(prefers-reduced-motion:reduce){#dashboard .nc30-group,#dashboard .nc30-client-activity,#dashboard .nc30-meter::-webkit-progress-value{animation:none!important}#dashboard .nc29-kpi,#dashboard .nc30-tab,#dashboard .nc30-client-tile{transition:none!important;transform:none!important}}
 }
+
+/* V31 — permanent live action plan and export. */
+@media screen {
+ #dashboard .nc31-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+ #dashboard .nc31-toolbar button{border:1px solid #b8d0c8;border-radius:8px;background:#edf6f3;color:#176b54;padding:10px 13px;font-weight:650}
+ #dashboard .nc25-plan-card{border-top:3px solid #21816b;background:white;box-shadow:0 2px 10px #102f4f09}
+ #dashboard .nc31-open{background:#176b54;color:#fff;border-color:#176b54;min-height:42px;border-radius:9px}
+ #dashboard .nc31-edit:empty{display:none}
+ #dashboard .nc31-edit{padding:14px;border:1px solid #dce4ec;border-radius:10px;background:#f7faf9;display:flex;flex-direction:column;gap:10px;min-width:0}
+ #dashboard .nc31-edit h4{font-size:16px;margin:0;color:#102f4f}
+ #dashboard .nc31-current{font-size:14px;font-weight:700;color:#176b54;margin:0}
+ #dashboard .nc31-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+ #dashboard .nc31-step{padding:8px 5px;border-radius:7px;background:#e5ecf1;color:#52677a;font-size:10px;text-align:center;line-height:1.4}
+ #dashboard .nc31-step-active{background:#d8eee5;color:#176b54;font-weight:700}
+ #dashboard .nc31-actions{display:flex;flex-wrap:wrap;gap:8px}
+ #dashboard .nc31-actions button{min-height:38px;text-align:left;white-space:normal}
+ #dashboard .nc31-editor{padding:13px;display:flex;flex-direction:column;gap:10px;background:white;border:1px solid #dce4ec;border-radius:9px}
+ #dashboard .nc31-editor textarea{min-height:90px;resize:vertical}
+ #dashboard .nc31-editor input,#dashboard .nc31-editor textarea{max-width:100%;min-width:0}
+ #dashboard .nc31-pending{padding:12px;background:#fff7e1;border-left:3px solid #936715;border-radius:7px;color:#5f4b25;overflow-wrap:anywhere}
+ #dashboard .nc31-history{border-top:1px solid #dce4ec;padding-top:10px}
+ #dashboard .nc31-history summary{cursor:pointer;font-weight:650;color:#102f4f}
+ #dashboard .nc31-event{display:flex;flex-direction:column;gap:4px;border-left:2px solid #21816b;padding:8px 12px;margin:8px 0;background:#fff;overflow-wrap:anywhere}
+ #dashboard .nc31-event small{font-size:11px;color:#52677a}
+ #dashboard .nc31-event p{margin:2px 0;font-size:13px;white-space:pre-wrap}
+ @media(max-width:600px){#dashboard .nc31-steps{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard .nc31-toolbar button,#dashboard .nc31-actions button{width:100%}}
+}
