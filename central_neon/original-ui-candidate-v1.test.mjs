@@ -65,6 +65,10 @@ test('navigation routes admin and client views independently',async()=>{
  for(const key of ['overview','actions','photoEvidence','documents','requests'])sandbox.vSectionJump(key);
  assert.deepEqual(calls.splice(0),['overview','actions','photoEvidence','documents','requests'].map(k=>['view',k]));
  sandbox.vSectionJump('groups');assert.deepEqual(calls.splice(0),[['admin','groups']]);
- sandbox.v53AdminUser=null;sandbox.current={user:{role:'cliente'}};
+ sandbox.v53AdminUser=null;sandbox.portalMode='group';sandbox.current={user:{role:'admin'}};
+ sandbox.$=()=>({classList:{add:()=>{}}});sandbox.load=()=>calls.push(['load']);
+ sandbox.vSectionJump('overview');assert.deepEqual(calls.splice(0),[['load']]);
+ assert.equal(sandbox.portalMode,'individual');assert.equal(sandbox.v53AdminView,'overview');
+ sandbox.current={user:{role:'cliente'}};
  sandbox.vSectionJump('actions');assert.deepEqual(calls.splice(0),[['view','actions']]);
 });
