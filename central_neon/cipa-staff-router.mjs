@@ -9,6 +9,7 @@ const attendance=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/atten
 const work=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/work-actions(?:\/([^/]+)\/(create|progress|review))?$/;
 const inspections=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/inspection-schedules(?:\/([^/]+)\/(create|cancel|submit))?$/;
 const recommendations=/^\/api\/v1\/companies\/([^/]+)\/cipa\/observations\/([^/]+)\/recommendation(?:\/(submit|review|ack))?$/;
+const memberProfiles=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/member-profiles(?:\/([^/]+))?$/;
 const mandates=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates(?:\/([^/]+))?$/;
 async function readMandate(req){
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!req.body||
@@ -24,7 +25,7 @@ const json=(status,data)=>Response.json(data,{status,headers});
 const fail=(status,error)=>json(status,{ok:false,error});
 export function createCipaStaffRouter({verify,transaction}){
  return async req=>{
-  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),meeting=meetings.exec(url.pathname),presence=attendance.exec(url.pathname),delegation=validator.exec(url.pathname),ata=minutes.exec(url.pathname),action=work.exec(url.pathname),schedule=inspections.exec(url.pathname),recommendation=recommendations.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing??meeting??presence??delegation??ata??action??schedule??recommendation;if(!m)return null;
+  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),meeting=meetings.exec(url.pathname),presence=attendance.exec(url.pathname),delegation=validator.exec(url.pathname),ata=minutes.exec(url.pathname),action=work.exec(url.pathname),schedule=inspections.exec(url.pathname),recommendation=recommendations.exec(url.pathname),memberProfile=memberProfiles.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing??meeting??presence??delegation??ata??action??schedule??recommendation??memberProfile;if(!m)return null;
   if(!uuid.test(m[1]))return fail(400,'invalid_company');
   if(mandate?.[2]&&!uuid.test(mandate[2]))return fail(400,'invalid_mandate');
   if(meeting&&(!uuid.test(meeting[2])||(meeting[3]&&!uuid.test(meeting[3]))))return fail(400,'invalid_meeting');
@@ -34,12 +35,19 @@ export function createCipaStaffRouter({verify,transaction}){
   if(action&&(!uuid.test(action[2])||(action[3]&&!uuid.test(action[3]))))return fail(400,'invalid_action');
   if(schedule&&(!uuid.test(schedule[2])||(schedule[3]&&!uuid.test(schedule[3]))))return fail(400,'invalid_schedule');
   if(recommendation&&!uuid.test(recommendation[2]))return fail(400,'invalid_observation');
-  if(recommendation?req.method!==(recommendation[3]?'POST':'GET'):schedule?req.method!==(schedule[3]?'PUT':'GET'):action?req.method!==(action[3]?'PUT':'GET'):ata?(ata[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):delegation?(delegation[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]||presence?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
+  if(memberProfile&&(!uuid.test(memberProfile[2])||(memberProfile[3]&&!uuid.test(memberProfile[3]))))return fail(400,'invalid_member_profile');
+  if(memberProfile?req.method!==(memberProfile[3]?'PUT':'GET'):recommendation?req.method!==(recommendation[3]?'POST':'GET'):schedule?req.method!==(schedule[3]?'PUT':'GET'):action?req.method!==(action[3]?'PUT':'GET'):ata?(ata[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):delegation?(delegation[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]||presence?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
   try{
+   if(memberProfile){
+    const mode=memberProfile[3]?'save':'list',data=mode==='save'?await readMandate(req):null;
+    if(mode==='save'&&(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['baseVersion','workerId','representation','jobTitle','confirmed'].includes(k))||!Number.isSafeInteger(data.baseVersion)||data.baseVersion<0||data.confirmed!==true||typeof data.workerId!=='string'||typeof data.representation!=='string'||(data.jobTitle!=null&&typeof data.jobTitle!=='string')))return fail(400,'invalid_member_profile');
+    const result=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_member_profiles_v1($1::uuid,$2::uuid,$3,$4::uuid,$5::jsonb) AS result',[m[1],memberProfile[2],mode,memberProfile[3]??null,data===null?null:JSON.stringify(data)])).rows[0]?.result);
+    return result?.ok===true?json(200,result):fail(503,'central_unavailable');
+   }
    if(recommendation){
     const mode=recommendation[3]??'read',data=mode==='read'?null:await readMandate(req);
     const allowed={submit:['reviewId','beforeNote','afterNote'],review:['status','feedback','expectedReviewId','expectedEvidenceId'],ack:['reviewId']};
@@ -124,6 +132,6 @@ export function createCipaStaffRouter({verify,transaction}){
    const r=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_staff_overview_v1($1::uuid) AS result',[m[1]])).rows[0]?.result);
    if(r?.ok!==true||!Array.isArray(r.elections)||!Array.isArray(r.mandateLinks)||r.elections.length>100||r.mandateLinks.length>100)return fail(503,'central_unavailable');
    return json(200,{ok:true,elections:r.elections,mandateLinks:r.mandateLinks,limit:100,source:'existing_neon_records'});
-  }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?(recommendation?'recommendation_conflict':schedule?'schedule_conflict':action?'action_conflict':ata?'minutes_conflict':delegation?'assignment_conflict':presence?'attendance_conflict':meeting?'meeting_conflict':'mandate_conflict'):['22023','22007','22008','22P02'].includes(e?.code)?(recommendation?'invalid_recommendation':schedule?'invalid_schedule':action?'invalid_action':ata?'invalid_minutes':delegation?'invalid_assignment':presence?'invalid_attendance':meeting?'invalid_meeting':'invalid_mandate'):'central_unavailable');}
+  }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?(memberProfile?'profile_conflict':recommendation?'recommendation_conflict':schedule?'schedule_conflict':action?'action_conflict':ata?'minutes_conflict':delegation?'assignment_conflict':presence?'attendance_conflict':meeting?'meeting_conflict':'mandate_conflict'):['22023','22007','22008','22P02'].includes(e?.code)?(memberProfile?'invalid_member_profile':recommendation?'invalid_recommendation':schedule?'invalid_schedule':action?'invalid_action':ata?'invalid_minutes':delegation?'invalid_assignment':presence?'invalid_attendance':meeting?'invalid_meeting':'invalid_mandate'):'central_unavailable');}
  };
 }

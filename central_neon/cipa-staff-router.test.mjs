@@ -159,3 +159,19 @@ test('recommendation read, acknowledgement, correction and review use scoped SQL
  assert.equal((await h(req(path+'/review','POST',{status:'Validado',feedback:'QA feedback',expectedReviewId:id,expectedEvidenceId:id}))).status,200);
  conflict=true;assert.equal((await h(req(path+'/review','POST',{status:'Validado',feedback:'QA feedback',expectedReviewId:id,expectedEvidenceId:id}))).status,409);
 });
+
+test('member profile mapping needs explicit confirmation and scoped technical access',async()=>{
+ const mandate='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',member='cccccccc-cccc-4ccc-cccc-cccccccccccc',path='/api/v1/companies/'+c+'/cipa/mandates/'+mandate+'/member-profiles';
+ let denied=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_member_profiles_v1/);assert.equal(args[0],c);assert.equal(args[1],mandate);
+  if(denied)throw Object.assign(Error(),{code:'42501'});
+  return {rows:[{result:{ok:true,mode:args[2]}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ const data={baseVersion:0,workerId:'qa-worker',representation:'Empregados',jobTitle:'QA',confirmed:true};
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path+'/'+member,'PUT',{...data,confirmed:false}))).status,400);
+ assert.equal((await h(req(path+'/'+member,'PUT',data))).status,200);
+ denied=true;assert.equal((await h(req(path+'/'+member,'PUT',data))).status,403);
+});
