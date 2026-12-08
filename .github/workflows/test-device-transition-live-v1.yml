@@ -29,6 +29,7 @@ jobs:
                   urllib.request.urlopen(req,timeout=30)
                   raise AssertionError('unexpected success: '+path)
               except urllib.error.HTTPError as e:
+                  print('ROUTE_STATUS',path,e.code,flush=True)
                   # Invalid empty login may be rejected before the limiter.
                   assert e.code in ((400,429) if path.endswith('/device-login') else (code,)),(path,e.code)
               print('DEVICE_ROUTE_PROTECTED',path)
