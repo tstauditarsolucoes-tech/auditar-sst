@@ -22,7 +22,7 @@ export async function loadOriginalUiCandidate({directory,compatibilityReady=fals
  return serveVerified(files);
 }
 // Embedded assets are produced by CI from the verified reference, not a new layout.
-export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environment}){
+export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environment,professional=false}){
  if(compatibilityReady!==true||environment!=='homologacao')throw Error('candidate_disabled');
  const files=new Map();
  for(const [route,[name,sha1,mime]] of Object.entries(assets)){
@@ -30,6 +30,16 @@ export function loadEmbeddedOriginalUi({source,compatibilityReady=false,environm
   const data=Buffer.from(encoded,'base64');
   if(createHash('sha1').update(data).digest('hex')!==sha1)throw Error('original_ui_hash_mismatch');
   files.set(route,{data,mime});
+ }
+ if(professional){
+  if(typeof source.professionalCss!=='string')throw Error('professional_css_missing');
+  const css=Buffer.from(source.professionalCss,'base64');
+  if(!css.length||css.length>64000)throw Error('professional_css_invalid');
+  const page=files.get('/index.html');
+  const html=page.data.toString('utf8');
+  if(!html.includes('</head>')||html.includes('/panel-professional-v15.css'))throw Error('original_head_mismatch');
+  files.set('/index.html',{...page,data:Buffer.from(html.replace('</head>','<link rel="stylesheet" href="/panel-professional-v15.css">\r\n</head>'))});
+  files.set('/panel-professional-v15.css',{data:css,mime:'text/css; charset=utf-8'});
  }
  return serveVerified(files);
 }
