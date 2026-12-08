@@ -105,3 +105,16 @@ test('correction comparison uses only fixed read SQL and validated company, find
  assert.equal((await h(req('clientPortalFindingCorrections',[company,finding,correction]))).status,400);
  assert.equal((await h(req('clientPortalFindingPhotoAfter',[company,finding,correction],'bad'))).status,401);
 });
+
+test('company management dashboard is read-only, scoped and staff only',async()=>{
+ for(const role of ['admin','tecnico']){
+ const f=fixture(role),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await h(req('clientPortalCompanyManagement',[company]))).status,200);
+ assert.equal(f.calls[0][0],'SET TRANSACTION READ ONLY');
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_company_management_v1($1::uuid) AS result',[company]]);
+ }
+ const f=fixture('cliente',false),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await h(req('clientPortalCompanyManagement',[company]))).status,403);
+ assert.equal(f.calls.length,2);
+ assert.equal((await h(req('clientPortalCompanyManagement',['GERAL']))).status,400);
+});
