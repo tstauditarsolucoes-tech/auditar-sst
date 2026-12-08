@@ -59,3 +59,20 @@ test('evidence photo uses the original ID contract and does not expose database 
  const denied=createLegacyReadRouter({enabled:true,verify:async()=> 'qa',transaction:async()=>{throw Object.assign(Error('private detail'),{code:'P0002'});}});
  const r=await denied(req('clientPortalEvidencePhoto',[company]));assert.equal(r.status,404);assert.ok(!(await r.text()).includes('private detail'));
 });
+
+test('available company panels are restricted to global administration and use existing catalogs',async()=>{
+ const f=fixture(),h=createLegacyReadRouter({...f,enabled:true});
+ const r=await h(req('agAvailablePanels'));assert.equal(r.status,200);
+ assert.equal(f.calls.length,3);
+ assert.equal(f.calls[0][0],'SET TRANSACTION READ ONLY');
+ assert.match(f.calls[2][0],/legacy_portal_catalog\(NULL,false\)/);
+ assert.match(f.calls[2][0],/business_catalog\(\)/);
+ assert.match(f.calls[2][0],/linkedUnitId/);
+ assert.deepEqual(f.calls[2][1],[]);
+ for(const [role,global] of [['cliente',false],['admin',false],['tecnico',true]]){
+  const denied=fixture(role,global);
+  assert.equal((await createLegacyReadRouter({...denied,enabled:true})(req('agAvailablePanels'))).status,403);
+  assert.equal(denied.calls.length,2);
+ }
+ assert.equal((await h(req('agAvailablePanels',[company]))).status,400);
+});
