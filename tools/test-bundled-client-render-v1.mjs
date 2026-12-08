@@ -133,6 +133,7 @@ const monitor=ctx.nc28AccessSummary(companies,'all',k=>filterKey=k,now);
 assert.equal(monitor.children[2].children[2].children[1].textContent,'3');
 monitor.children[2].children[3].onclick();assert.equal(filterKey,'15');
 assert.ok(css.includes('V29 — company executive dashboard'));
+ctx.document.querySelector=()=>null;
 const mgmt=new Element('div');
 ctx.nc29RenderManagement({name:'QA'},mgmt,{app:{training_controls:{count:4,received:true,lastSync:'2026-12-08T18:00:00Z'},workers:{count:0,received:true}},sync:{received:true,records:4,android:4,windows:0},published:{publishedInspections:2,publishedAppInspections:1},recentInspections:[{title:'QA inspection',source:'app_linked'}],technicians:[]});
 const appSection=mgmt.children.find(n=>n.children?.[0]?.textContent==='Produção e registros do Auditar SST');
