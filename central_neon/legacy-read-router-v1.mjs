@@ -47,7 +47,8 @@ export function createLegacyReadRouter({verify,transaction,enabled=false,tokenFo
    const data=(await q(route.sql,p.args)).rows[0]?.result;
    if(route.array?!Array.isArray(data):(!data||typeof data!=='object'||Array.isArray(data)))return fail(503,'Central indisponível.');
    const encoded=JSON.stringify(data);if(Buffer.byteLength(encoded)>8*1024*1024)return fail(503,'Resposta excede limite de homologação.');
-   return json(200,data);
+   // Exact recovered UI expects {ok,users}, not the bare SQL array.
+   return json(200,route.array?{ok:true,users:data}:data);
   });}catch(e){return fail(e?.code==='42501'?403:e?.code==='22023'?400:503,e?.code==='42501'?'Acesso não autorizado.':e?.code==='22023'?'Parâmetros inválidos.':'Central indisponível.');}
  };
 }
