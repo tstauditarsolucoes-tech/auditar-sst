@@ -10,3 +10,9 @@ O usuário esclareceu que não deseja criar novo painel. Trabalhar exclusivament
 - Removida a página paralela /cliente (HTML/CSS/JS, rewrite, link de entrada). Mantidos catálogo 044, login dedicado e módulo de transporte em código não público para aproveitamento futuro, sem ativar nem substituir login original.
 - CI anterior 48051430978 aprovado. Validar CI após limpeza. Ambiente produtivo e publicação indicada não modificados. Não alterar CIPA, históricos, banco de produção, credenciais ou projetos distintos.
 - Próximo passo: recuperar fonte completa da publicação atual, versionar baseline fiel, testar e integrar melhorias diretamente à interface original; preservar login, relatórios, evidências, tratativas, permissões e navegação.
+
+## Recuperação parcial confirmada
+
+- Quatro arquivos recuperados integralmente e comparados com SHA-1 da Vercel: health, package, transporte e configuração. Referência somente leitura em `reference_sources/vercel-auditar-sst-dpl_3ZmYC3wMNGjcLDsnspAgyp94ksqa`.
+- Três arquivos faltam: index.html, cliente-original.js, api/legacy.mjs. Busca GitHub e Library não encontrou baseline idêntica. Não armazenar respostas truncadas.
+- `node tools/verify_client_panel_baseline.mjs` exige todos os arquivos; `--partial` confere os quatro existentes sem declarar baseline completa. Nenhum deploy. O health original indica `loginEnabled:false`; integração real ainda precisa ser confirmada. Sem alterar CIPA.

@@ -1,0 +1,1 @@
+export default function handler(req,res){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.status(200).json({service:'auditar-sst',environment:'homologacao',originalInterface:true,loginEnabled:false,backendConfigured:['DATABASE_URL','AUTH_ISSUER','AUTH_AUDIENCE','AUTH_JWKS_URL'].every(k=>!!process.env[k])});}

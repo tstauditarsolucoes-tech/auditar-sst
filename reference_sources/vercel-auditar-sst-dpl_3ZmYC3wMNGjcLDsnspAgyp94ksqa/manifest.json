@@ -1,0 +1,49 @@
+{
+  "deployment": "dpl_3ZmYC3wMNGjcLDsnspAgyp94ksqa",
+  "project": "auditar-sst",
+  "url": "https://auditar-lt4guveq1-auditarsolucoes-3990.vercel.app/",
+  "files": [
+    {
+      "path": "src/api/health.mjs",
+      "sha1": "7e48c0ecdc714f3a13f6e2df966f736e0a746b9c",
+      "recovered": true,
+      "size": 356
+    },
+    {
+      "path": "src/api/legacy.mjs",
+      "sha1": "efeb34655389ea08ccb99ed15e1265924d0afb4c",
+      "recovered": false,
+      "size": null
+    },
+    {
+      "path": "src/package.json",
+      "sha1": "03268d7dd3388c91f9205563226ace9b7f5d1cfb",
+      "recovered": true,
+      "size": 125
+    },
+    {
+      "path": "src/public/auditar-transport.js",
+      "sha1": "fc3d1ada58669e570a930956246eb38b5071d9e9",
+      "recovered": true,
+      "size": 742
+    },
+    {
+      "path": "src/public/cliente-original.js",
+      "sha1": "4deba2d7356c37320bf30ff9f04c6939c497855f",
+      "recovered": false,
+      "size": null
+    },
+    {
+      "path": "src/public/index.html",
+      "sha1": "6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196",
+      "recovered": false,
+      "size": null
+    },
+    {
+      "path": "src/vercel.json",
+      "sha1": "33decbf349a59848aeb4a8f7e636579412489139",
+      "recovered": true,
+      "size": 442
+    }
+  ]
+}

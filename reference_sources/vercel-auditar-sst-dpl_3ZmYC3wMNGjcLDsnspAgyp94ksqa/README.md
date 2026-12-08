@@ -1,0 +1,3 @@
+# Referência parcial da publicação existente — NÃO PUBLICAR
+
+Cópias exatas dos quatro arquivos pequenos recuperados via Vercel e conferidos por SHA-1. Os três restantes vieram truncados e não foram armazenados. Esta pasta não é um novo painel nem uma aplicação implantável. O código legado original e o banco não foram alterados. Para retomar, obtenha os arquivos faltantes da mesma publicação ou de um backup idêntico, sem credenciais em texto, e confira todos os digests com o verificador. Não substitua arquivos da publicação por versões de Apps Script diferentes. O health recuperado declara loginEnabled:false; isso descreve o código da publicação, não comprova o funcionamento do login em produção.
