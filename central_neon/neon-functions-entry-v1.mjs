@@ -1,4 +1,16 @@
 import pg from 'pg';
 import * as jose from 'jose';
 import {createNeonFunctionsHandler} from './neon-functions-adapter-v1.mjs';
-export default {fetch:createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose})};
+import {createHostedProbe} from './neon-hosted-probe-v1.mjs';
+import {checkNativeDatabase} from './native-preflight.mjs';
+import {makeProbeStorage} from './neon-probe-storage-v1.mjs';
+const handler=createNeonFunctionsHandler({env:process.env,Pool:pg.Pool,jose});
+const probe=createHostedProbe({env:process.env,Pool:pg.Pool,preflight:checkNativeDatabase,makeStorage:makeProbeStorage});
+export default {async fetch(request){
+ const u=new URL(request.url);
+ if(u.origin==='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech'&&u.pathname==='/api/qa/infrastructure'){
+  const result=await probe(request);
+  return Response.json(result.data,{status:result.status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
+ }
+ return handler(request);
+}};
