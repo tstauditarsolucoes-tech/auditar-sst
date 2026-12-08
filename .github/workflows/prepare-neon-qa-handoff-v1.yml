@@ -37,13 +37,13 @@ jobs:
                       redirected.remove_header('Authorization')
                   return redirected
           opener = urllib.request.build_opener(SafeRedirect())
-          with opener.open(urllib.request.Request(api + '/actions/artifacts/16200252883/zip', headers=headers), timeout=45) as r:
+          with opener.open(urllib.request.Request(api + '/actions/artifacts/16199234666/zip', headers=headers), timeout=45) as r:
               outer = r.read(2000000)
-          assert hashlib.sha256(outer).hexdigest() == '9a81efc766cf36b2a41b87aa22dfbf769a7a3eca2e16f9bb686a47c4143d03cf'
+          assert hashlib.sha256(outer).hexdigest() == '4ffffb0e0cf0776e2104743f545735bf0fb79f5288ef82aa7e05f46e89b18302'
           with zipfile.ZipFile(io.BytesIO(outer)) as z:
               assert z.namelist() == ['function.zip'] and z.testzip() is None
               data = z.read('function.zip')
-          assert hashlib.sha256(data).hexdigest() == 'fb59bcb08b4fe1f20545e283571a26bd6d14ce31807543cca9ca6f2e5c4c94b9'
+          assert hashlib.sha256(data).hexdigest() == 'c38f5a2838dada34ef6b246e4dcac31a010e065fb3558040d2f1bf893707bc57'
           with zipfile.ZipFile(io.BytesIO(data)) as z:
               assert z.namelist() == ['index.mjs'] and z.testzip() is None
           encoded = base64.b64encode(data).decode('ascii')
