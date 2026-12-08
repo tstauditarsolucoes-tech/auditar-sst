@@ -136,3 +136,25 @@ test('legacy reads require independent flag and verified JWT before DB',async()=
  assert.equal((await createNeonFunctionsHandler({...options,env:{...env,SST_LEGACY_READ_QA:'true'}})(r())).status,401);
  assert.equal(touched,0);
 });
+
+test('original technical library hosted read is authenticated, independently gated and never writes',async()=>{
+ const path='/api/v1/knowledge/models?cursor=0&limit=20';
+ let calls=[],closed=0;
+ const settings={env:{...env,SST_KNOWLEDGE_READ_QA:'true'},makeAuth,preflight:async()=>({ok:true}),
+ Pool:class{async end(){closed++;}},makeDatabase:()=>({transaction:async(s,fn)=>{assert.equal(s,'synthetic-subject');return fn(async(sql,args)=>{
+ calls.push(sql);
+ if(sql==='SET TRANSACTION READ ONLY')return {rows:[]};
+ if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role:'tecnico'}}]};
+ assert.match(sql,/knowledge_sync/);assert.deepEqual(JSON.parse(args[0]),{cursor:0,limit:20,changes:[]});
+ return {rows:[{result:{ok:true,items:[],accepted:[],conflicts:[],nextCursor:null}}]};
+ });}})};
+ const h=createNeonFunctionsHandler(settings);
+ assert.equal((await createNeonFunctionsHandler({...settings,env})(req(path))).status,503);
+ assert.equal((await h(req(path,'invalid'))).status,401);
+ assert.equal((await h(req(path+'&cursor=1'))).status,400);
+ assert.equal((await h(req(path+'&extra=1'))).status,400);
+ assert.equal((await h(new Request(origin+path,{method:'POST',headers:{Authorization:'Bearer a.b.c'}}))).status,405);
+ assert.equal(calls.length,0);
+ const r=await h(req(path));assert.equal(r.status,200);assert.deepEqual((await r.json()).data.items,[]);
+ assert.deepEqual(calls,['SET TRANSACTION READ ONLY','SELECT auditar_sst.panel_session_v1() AS result','SELECT auditar_sst.knowledge_sync($1::jsonb) AS result']);assert.equal(closed,1);
+});
