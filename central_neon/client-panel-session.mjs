@@ -100,6 +100,23 @@ export class ClientPanelSession{
   if(r.data?.ok!==true||r.data.id!=='treat_'+requestId)throw Error('Envio não confirmado. Confira o histórico antes de repetir.');
   return r.data;
  }
+ async correctionList(id,finding){
+  const selected=this.#scope(id,'naoConformidades','enviarEvidencia');
+  if(!UUID.test(finding))throw Error('Ocorrência inválida.');
+  const d=await this.#call(id+'/findings/'+finding+'/correction-evidence',{scope:'company',protocol:null});
+  this.#check(id,selected);
+  if(d.companyId!==id||d.findingId!==finding||!Array.isArray(d.items)||d.items.length>30||d.items.some(x=>!UUID.test(x?.id??'')||!Array.isArray(x.photos)||x.photos.length>2||x.photos.some(p=>!['before','after'].includes(p?.kind))))throw Error('Evidências inválidas.');
+  return d.items;
+ }
+ async submitCorrection(id,finding,{operationId,description,after,before,confirmed,reviewedForPrivacy}={}){
+  const selected=this.#scope(id,'naoConformidades','enviarEvidencia');
+  const validPhoto=s=>typeof s==='string'&&s.length>=24&&s.length<=699052&&/^[A-Za-z0-9+/]+={0,2}$/.test(s);
+  if(!UUID.test(finding)||!UUID.test(operationId??'')||typeof description!=='string'||!description.trim()||description.length>4000||!validPhoto(after)||(before!==undefined&&(!validPhoto(before)||before===after))||confirmed!==true||reviewedForPrivacy!==true)throw Error('Confira a descrição, as fotografias e a confirmação de privacidade.');
+  const d=await this.#call(id+'/findings/'+finding+'/correction-evidence',{scope:'company',protocol:null,data:{operationId,description,after,...(before===undefined?{}:{before}),confirmed,reviewedForPrivacy}});
+  this.#check(id,selected);
+  if(d.companyId!==id||d.findingId!==finding||!UUID.test(d.correctionId??'')||d.submissionStatus!=='submitted')throw Error('Envio não confirmado. Consulte o histórico antes de repetir.');
+  return d;
+ }
  async photoList(id,finding){
   const selected=this.#scope(id,'naoConformidades');
   if(!UUID.test(finding))throw Error('Ocorrência inválida.');
