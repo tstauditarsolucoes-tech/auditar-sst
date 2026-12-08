@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {runReportExtension} from './original-report-extension-v1.mjs';
 import {createOriginalPanelCompatibility} from './original-panel-compatibility-v1.mjs';
 const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech',email='admin@example.test';
 const env={NEON_BRANCH_ID:'br-noisy-mode-bess53yc',SST_ENVIRONMENT:'homologacao',SST_ORIGINAL_PANEL_QA:'true',SST_ADMIN_QA_EMAIL:email,SST_LOGIN_LIMIT_SECRET:'x'.repeat(32),SST_DATABASE_URL:'postgresql://auditar_sst_native_login:qa@ep-divine-butterfly-bea0o7k0.c-9.us-east-2.aws.neon.tech/neondb'};
@@ -39,4 +40,18 @@ test('bad origin and unknown account rejected without auth; no session on denied
  for(const opts of [{allowed:false},{role:'tecnico'},{authOK:false}]){
  const x=fixture(opts);assert.notEqual((await x.h(req('agUnifiedLogin',[email,'qa-password']))).status,200);assert.equal(x.sessions.size,0);
  }
+});
+test('external report import and publication require staff, scoped company and fixed SQL modes',async()=>{
+ const company='00000000-0000-4000-8000-000000000001',report='00000000-0000-4000-8000-000000000002';
+ const fixture=(role,scope=true)=>{const calls=[];return {calls,transaction:async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql==='SET TRANSACTION READ ONLY')return {};if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:scope,company:{id:scope?company:report}}}]};return {rows:[{result:{ok:true,status:'draft'}}]};})};};
+ for(const method of ['clientPortalExternalReportUpload','clientPortalExternalReportPublish']){
+ const payload={method,args:[company,report,{filename:'test.pdf',base64:'x'}]};
+ const denied=fixture('cliente');assert.equal((await runReportExtension({payload,subject:'qa',transaction:denied.transaction})).status,403);assert.equal(denied.calls.length,1);
+ const outside=fixture('tecnico',false);assert.equal((await runReportExtension({payload,subject:'qa',transaction:outside.transaction})).status,403);assert.equal(outside.calls.length,2);
+ const staff=fixture('admin');assert.equal((await runReportExtension({payload,subject:'qa',transaction:staff.transaction})).status,200);
+ assert.equal(staff.calls[2][1][2],method.endsWith('Upload')?'upload':'publish');assert.ok(staff.calls[2][0].includes('external_report_v1'));assert.ok(!staff.calls.some(x=>x[0]==='SET TRANSACTION READ ONLY'));
+ }
+ const client=fixture('cliente');assert.equal((await runReportExtension({payload:{method:'clientPortalExternalReportList',args:[company]},subject:'qa',transaction:client.transaction})).status,403);
+ const followup=fixture('cliente');assert.equal((await runReportExtension({payload:{method:'clientPortalFollowupOverview',args:[company]},subject:'qa',transaction:followup.transaction})).status,200);assert.equal(followup.calls[0][0],'SET TRANSACTION READ ONLY');assert.match(followup.calls.at(-1)[0],/company_followup_v1/);
+ const bad=fixture('admin');assert.equal((await runReportExtension({payload:{method:'clientPortalExternalReportUpload',args:[company,'invalid',{}]},subject:'qa',transaction:bad.transaction})).status,400);assert.equal(bad.calls.length,0);
 });
