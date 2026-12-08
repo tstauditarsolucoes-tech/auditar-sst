@@ -1,3 +1,4 @@
+import {createManagementSnapshotCheckRouter} from './management-snapshot-check-router.mjs';
 import {createCorrectionEvidenceRouter} from './correction-evidence-router.mjs';
 import {createFindingActionRouter} from './finding-action-router.mjs';
 import {createCompanyFollowupRouter} from './company-followup-router.mjs';
@@ -33,6 +34,7 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
  const externalPhotos=createExternalPhotosRouter({verify:auth.verify,transaction});
  const externalReports=createExternalReportsRouter({verify:auth.verify,transaction,extractPdf:env.SST_PDF_TEXT_EXTRACTION==='true'?createPdfSuggestions():null});
  const clientLogin=createClientLoginRouter({...auth,transaction,limitLogin});
+ const managementCheck=createManagementSnapshotCheckRouter({verify:auth.verify,transaction,enabled:env.SST_MANAGEMENT_CHECK==='true'});
  const panels=createPanelRouter({verify:auth.verify,transaction});
  const treatments=createTreatmentRouter({verify:auth.verify,transaction});
  const operations=createOperationsRouter({verify:auth.verify,transaction});
@@ -42,5 +44,5 @@ export function createNativeRuntime({env,pool,jose,trustedClientIp,fetcher}){
  const operationalDrafts=createOperationalDraftRouter({verify:auth.verify,transaction});
  const cipaStaff=createCipaStaffRouter({verify:auth.verify,transaction});
  const cipaMember=createCipaMemberRouter({...auth,transaction,limitLogin});
- return async request=>await correctionEvidence(request)??await findingAction(request)??await companyFollowup(request)??await externalPhotos(request)??await externalReports(request)??await clientLogin(request)??await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
+ return async request=>await managementCheck(request)??await correctionEvidence(request)??await findingAction(request)??await companyFollowup(request)??await externalPhotos(request)??await externalReports(request)??await clientLogin(request)??await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
 }
