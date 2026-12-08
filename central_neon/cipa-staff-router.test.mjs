@@ -95,3 +95,19 @@ test('designated member assignment and explicit meeting confirmation use scoped 
  const r=await h(req(path+'/confirm-held','POST',{confirmed:true}));assert.equal(r.status,200);assert.equal((await r.json()).mode,'confirm_held');
  denied=true;assert.equal((await h(req(path+'/confirm-held','POST',{confirmed:true}))).status,403);
 });
+
+test('meeting minutes draft and explicit validation through scoped DB',async()=>{
+ const meeting='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',path='/api/v1/companies/'+c+'/cipa/meetings/'+meeting+'/minutes';
+ let conflict=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_minutes_v1/);assert.equal(args[0],c);assert.equal(args[1],meeting);
+  if(conflict)throw Object.assign(Error(),{code:'23514'});
+  return {rows:[{result:{ok:true,mode:args[2]}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path,'PUT',{baseVersion:0,content:'QA'}))).status,200);
+ assert.equal((await h(req(path+'/validate','POST',{baseVersion:1,attendanceFingerprint:'a'.repeat(64),confirmed:false}))).status,400);
+ assert.equal((await h(req(path+'/validate','POST',{baseVersion:1,attendanceFingerprint:'a'.repeat(64),confirmed:true}))).status,200);
+ conflict=true;assert.equal((await h(req(path,'PUT',{baseVersion:1,content:'QA changed'}))).status,409);
+});

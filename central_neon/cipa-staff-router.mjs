@@ -4,6 +4,7 @@ const path=/^\/api\/v1\/companies\/([^/]+)\/cipa\/overview$/;
 const dimension=/^\/api\/v1\/companies\/([^/]+)\/cipa\/dimensioning$/;
 const meetings=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/meetings(?:\/([^/]+))?$/;
 const validator=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/attendance-validator(\/confirm-held)?$/;
+const minutes=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/minutes(\/validate)?$/;
 const attendance=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/attendance(?:\/([^/]+))?$/;
 const mandates=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates(?:\/([^/]+))?$/;
 async function readMandate(req){
@@ -20,18 +21,28 @@ const json=(status,data)=>Response.json(data,{status,headers});
 const fail=(status,error)=>json(status,{ok:false,error});
 export function createCipaStaffRouter({verify,transaction}){
  return async req=>{
-  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),meeting=meetings.exec(url.pathname),presence=attendance.exec(url.pathname),delegation=validator.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing??meeting??presence??delegation;if(!m)return null;
+  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),meeting=meetings.exec(url.pathname),presence=attendance.exec(url.pathname),delegation=validator.exec(url.pathname),ata=minutes.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing??meeting??presence??delegation??ata;if(!m)return null;
   if(!uuid.test(m[1]))return fail(400,'invalid_company');
   if(mandate?.[2]&&!uuid.test(mandate[2]))return fail(400,'invalid_mandate');
   if(meeting&&(!uuid.test(meeting[2])||(meeting[3]&&!uuid.test(meeting[3]))))return fail(400,'invalid_meeting');
   if(presence&&(!uuid.test(presence[2])||(presence[3]&&!uuid.test(presence[3]))))return fail(400,'invalid_attendance');
   if(delegation&&!uuid.test(delegation[2]))return fail(400,'invalid_meeting');
-  if(delegation?(delegation[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]||presence?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
+  if(ata&&!uuid.test(ata[2]))return fail(400,'invalid_meeting');
+  if(ata?(ata[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):delegation?(delegation[3]?req.method!=='POST':!['GET','PUT'].includes(req.method)):req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]||presence?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
   try{
+   if(ata){
+    const mode=ata[3]?'validate':req.method==='PUT'?'save':'read';
+    const data=mode==='read'?null:await readMandate(req);
+    if(mode!=='read'&&(!data||typeof data!=='object'||Array.isArray(data)||!Number.isSafeInteger(data.baseVersion)||data.baseVersion<0))return fail(400,'invalid_minutes');
+    if(mode==='save'&&(Object.keys(data).some(k=>!['baseVersion','content'].includes(k))||typeof data.content!=='string'))return fail(400,'invalid_minutes');
+    if(mode==='validate'&&(Object.keys(data).some(k=>!['baseVersion','attendanceFingerprint','confirmed'].includes(k))||data.confirmed!==true||typeof data.attendanceFingerprint!=='string'||!/^[a-f0-9]{64}$/.test(data.attendanceFingerprint)))return fail(400,'confirmation_required');
+    const result=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_minutes_v1($1::uuid,$2::uuid,$3,$4::jsonb) AS result',[m[1],ata[2],mode,data===null?null:JSON.stringify(data)])).rows[0]?.result);
+    return result?.ok===true?json(200,result):fail(503,'central_unavailable');
+   }
    if(delegation){
     const mode=delegation[3]?'confirm_held':req.method==='PUT'?'assign':'read';
     const data=mode==='read'?null:await readMandate(req);
@@ -77,6 +88,6 @@ export function createCipaStaffRouter({verify,transaction}){
    const r=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_staff_overview_v1($1::uuid) AS result',[m[1]])).rows[0]?.result);
    if(r?.ok!==true||!Array.isArray(r.elections)||!Array.isArray(r.mandateLinks)||r.elections.length>100||r.mandateLinks.length>100)return fail(503,'central_unavailable');
    return json(200,{ok:true,elections:r.elections,mandateLinks:r.mandateLinks,limit:100,source:'existing_neon_records'});
-  }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?(delegation?'assignment_conflict':presence?'attendance_conflict':meeting?'meeting_conflict':'mandate_conflict'):['22023','22007','22008','22P02'].includes(e?.code)?(delegation?'invalid_assignment':presence?'invalid_attendance':meeting?'invalid_meeting':'invalid_mandate'):'central_unavailable');}
+  }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?(ata?'minutes_conflict':delegation?'assignment_conflict':presence?'attendance_conflict':meeting?'meeting_conflict':'mandate_conflict'):['22023','22007','22008','22P02'].includes(e?.code)?(ata?'invalid_minutes':delegation?'invalid_assignment':presence?'invalid_attendance':meeting?'invalid_meeting':'invalid_mandate'):'central_unavailable');}
  };
 }
