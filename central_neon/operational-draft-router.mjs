@@ -1,6 +1,6 @@
 // Private operational draft snapshots. Never authorize work or entry.
 import {createHash} from 'node:crypto';
-const route=/^\/api\/v1\/companies\/([^/]+)\/operational-drafts\/(apr|ar|pt|pet)\/([^/]+)$/;
+const route=/^\/api\/v1\/companies\/([^/]+)\/operational-drafts\/(apr|ar|pt|pet|incident)\/([^/]+)$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const json=(status,data)=>Response.json(data,{status,headers});

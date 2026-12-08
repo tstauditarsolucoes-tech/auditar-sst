@@ -243,3 +243,8 @@ Nesta etapa foram adicionados feature_sources/neon_sync_transport_v1.dart, teste
 ## Transporte HTTPS dos rascunhos e conferência de rubricas
 
 - Run 48023727988 Linux falhou em teste de fixture: índices pathSegments incorretos (operational-drafts foi lido como tipo). Corrigidos para 5/6. Cliente ganha transporte HTTPS padrão, token de sessão, sem redirects, limites de corpo/resposta e timeout, recebe 409 com corpo. NeonDraftMarks compara conteúdo UTF-8 exato, fingerprint, versão confirmada e consulta atual à Central, depois lê apenas rubricas locais por usuário/empresa/tipo/ID, confirma sessão ao retornar. Mudança de conteúdo/revisão exclui rubrica da seleção, sem apagar dados anteriores. Teste usando modelo original de rubrica e PNG fictício, CI configurada. Não sincroniza imagens ou nomes de signatários, não é certificação/identificação nem autorização de trabalho. Ainda não conectado ao painel original de rubricas; proteção remota não substitui conferência humana, e a consulta não impede atualização posterior em outro dispositivo. Sem produção, sem histórico importado.
+
+
+## Investigação de acidentes — rascunho textual privado
+
+- Migração 025 em homologação: tipo incident, versão e escopo autor/empresa existentes. Validador dedicado limita campos e nove respostas, rejeita caminhos de fotos e assinaturas, não envia CAT nem publica para cliente. Modelo original não tem ID: integração Flutter precisa de ID explícito. Texto livre pode conter dados pessoais; revisão e minimização antes de uso real. Sem histórico ou produção. API ampliada; testes de banco e CI ainda necessários. Primeiras duas tentativas SQL revertidas.
