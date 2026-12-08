@@ -1,5 +1,6 @@
 import test from 'node:test';
 import {Script} from 'node:vm';
+import {ncPriority,ncStatus,ncFiltered} from './original-panel-priority-v1.mjs';
 import {patchOriginalNavigation} from './original-panel-navigation-fix-v1.mjs';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -86,4 +87,28 @@ test('individual company navigation hides group management while the administrat
  assert.equal(hidden.navGroups,true);assert.equal(hidden.navUnits,true);
  sandbox.v53AdminView='groups';sandbox.vSetNavigation(true,false);
  assert.equal(hidden.navGroups,false);assert.equal(hidden.navUnits,false);
+});
+
+test('priority normalization follows SST report vocabulary and never guesses unknown priority',()=>{
+ for(const [key,values] of Object.entries({critical:['Imediata','IMEDIATO','Crítica','Grave','critical'],high:['Alta','alto','high'],medium:['Média','médio','medium'],low:['Baixa','baixo','low'],unknown:[null,'','not classified']}))for(const value of values)assert.equal(ncPriority(value),key);
+ assert.equal(ncStatus('AGUARDANDO VALIDACAO'),'awaiting');
+ assert.equal(ncStatus('RESOLVIDA'),'resolved');
+ const data=[{title:'Média',priority:'Média',status:'open'},{title:'Proteção elétrica',priority:'critical',status:'PENDENTE'},{title:'Alta',priority:'high',status:'resolved'},{title:'Baixa',priority:'low',status:'awaiting_validation'}];
+ assert.deepEqual(ncFiltered(data).map(x=>x.title),['Proteção elétrica','Alta','Média','Baixa']);
+ assert.deepEqual(ncFiltered(data,'all','active').map(x=>x.title),['Proteção elétrica','Média','Baixa']);
+ assert.equal(ncFiltered(data,'critical','open','protecao eletrica').length,1);
+ assert.equal(ncFiltered(data,'high','active').length,0);
+});
+test('new priority center integrates with navigation patch and leaves original baseline intact',async()=>{
+ const source={};
+ for(const n of ['src/public/index.html','src/public/cliente-original.js','src/public/auditar-transport.js'])source[n]=(await readFile(resolve(directory,n))).toString('base64');
+ const base=loadEmbeddedOriginalUi({source,environment:'homologacao',compatibilityReady:true});
+ const upgraded=loadEmbeddedOriginalUi({source,environment:'homologacao',compatibilityReady:true,navigationFix:true,priorityCenter:true});
+ const old=await base(new Request(origin+'/cliente-original.js')).text(),code=await upgraded(new Request(origin+'/cliente-original.js')).text();
+ assert.doesNotThrow(()=>new Script(code));
+ assert.ok(code.includes('function renderNcCenter'));
+ assert.ok(code.includes('renderNcCenter(company,shell)'));
+ assert.ok(code.includes('Selecione uma empresa para consultar este módulo.'));
+ assert.ok(!old.includes('function renderNcCenter'));
+ assert.equal(await upgraded(new Request(origin+'/')).text(),await base(new Request(origin+'/')).text());
 });
