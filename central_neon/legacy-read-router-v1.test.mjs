@@ -139,3 +139,10 @@ test('global alert center is admin-only and company alerts use one scoped UUID',
  assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_alert_center_v1($1::uuid) AS result',[company]]);
  assert.equal((await client(req('clientPortalCompanyAlerts',['GERAL']))).status,400);
 });
+
+test('monthly statement accepts validated month only and binds company and month',async()=>{
+ const f=fixture('cliente',false),h=createLegacyReadRouter({...f,enabled:true});
+ assert.equal((await h(req('clientPortalMonthlyServices',[company,'2026-12']))).status,200);
+ assert.deepEqual(f.calls.at(-1),['SELECT auditar_sst.original_monthly_services_v1($1::uuid,$2::text) AS result',[company,'2026-12']]);
+ for(const invalid of ['2026-13','GERAL','2026-1',company])assert.equal((await h(req('clientPortalMonthlyServices',[company,invalid]))).status,400);
+});
