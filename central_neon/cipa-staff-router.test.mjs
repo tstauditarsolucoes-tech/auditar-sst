@@ -44,3 +44,20 @@ test('dimensioning requires technical authorization and is read-only',async()=>{
  assert.equal((await h(req(5))).status,400);
  denied=true;assert.equal((await h(req())).status,403);
 });
+
+test('meeting list/save with scoped mandate and safe URL handled by SQL',async()=>{
+ const mandate='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',id='cccccccc-cccc-4ccc-cccc-cccccccccccc';
+ const path='/api/v1/companies/'+c+'/cipa/mandates/'+mandate+'/meetings';
+ let conflict=false;
+ const h=createCipaStaffRouter({verify:async()=> 'qa',transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.match(sql,/cipa_meetings_v1/);assert.equal(args[0],c);assert.equal(args[1],mandate);
+  if(conflict)throw Object.assign(Error(),{code:'23514'});
+  return {rows:[{result:args[2]==='list'?{ok:true,items:[]}:{ok:true,item:{id:args[3],revision:1}}}]};
+ })});
+ const req=(p,method='GET',data)=>new Request('https://qa.example'+p,{method,headers:{authorization:'Bearer qa.qa.qa',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ const data={baseVersion:0,title:'QA',startsAt:'2026-12-09T10:00:00-03:00',endsAt:'2026-12-09T11:00:00-03:00',kind:'ordinary',format:'hybrid',location:'QA',meetUrl:'https://meet.google.com/abc-defg-hij',status:'scheduled'};
+ assert.equal((await h(req(path))).status,200);
+ assert.equal((await h(req(path+'/'+id,'PUT',data))).status,200);
+ assert.equal((await h(req(path+'/'+id,'PUT',{...data,presentIds:[]}))).status,400);
+ conflict=true;const r=await h(req(path+'/'+id,'PUT',data));assert.equal(r.status,409);assert.equal((await r.json()).error,'meeting_conflict');
+});

@@ -2,6 +2,7 @@ import {dimensionCipa} from './cipa-dimensioning.mjs';
 // Technical CIPA overview only. Never read voter credentials or individual votes.
 const path=/^\/api\/v1\/companies\/([^/]+)\/cipa\/overview$/;
 const dimension=/^\/api\/v1\/companies\/([^/]+)\/cipa\/dimensioning$/;
+const meetings=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/meetings(?:\/([^/]+))?$/;
 const mandates=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates(?:\/([^/]+))?$/;
 async function readMandate(req){
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!req.body||
@@ -17,15 +18,25 @@ const json=(status,data)=>Response.json(data,{status,headers});
 const fail=(status,error)=>json(status,{ok:false,error});
 export function createCipaStaffRouter({verify,transaction}){
  return async req=>{
-  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing;if(!m)return null;
+  const url=new URL(req.url),mandate=mandates.exec(url.pathname),sizing=dimension.exec(url.pathname),meeting=meetings.exec(url.pathname),m=path.exec(url.pathname)??mandate??sizing??meeting;if(!m)return null;
   if(!uuid.test(m[1]))return fail(400,'invalid_company');
   if(mandate?.[2]&&!uuid.test(mandate[2]))return fail(400,'invalid_mandate');
-  if(req.method!==(sizing?'POST':mandate?.[2]?'PUT':'GET'))return fail(405,'method_not_allowed');
+  if(meeting&&(!uuid.test(meeting[2])||(meeting[3]&&!uuid.test(meeting[3]))))return fail(400,'invalid_meeting');
+  if(req.method!==(sizing?'POST':mandate?.[2]||meeting?.[3]?'PUT':'GET'))return fail(405,'method_not_allowed');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
   if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
   try{
+   if(meeting){
+    const data=meeting[3]?await readMandate(req):null;
+    if(meeting[3]&&(!data||typeof data!=='object'||Array.isArray(data)||!Number.isSafeInteger(data.baseVersion)||data.baseVersion<0||
+     Object.keys(data).some(k=>!['baseVersion','title','startsAt','endsAt','kind','format','location','meetUrl','agenda','status'].includes(k))||
+     ['title','startsAt','endsAt','kind','format','status'].some(k=>typeof data[k]!=='string')||
+     ['location','meetUrl','agenda'].some(k=>data[k]!=null&&typeof data[k]!=='string')))return fail(400,'invalid_meeting');
+    const result=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_meetings_v1($1::uuid,$2::uuid,$3,$4::uuid,$5::jsonb) AS result',[m[1],meeting[2],meeting[3]?'save':'list',meeting[3]??null,data===null?null:JSON.stringify(data)])).rows[0]?.result);
+    return result?.ok===true?json(200,result):fail(503,'central_unavailable');
+   }
    if(sizing){
     const data=await readMandate(req);
     if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['risk','employees','context','sesmt','mei'].includes(k)))return fail(400,'invalid_dimension');
@@ -46,6 +57,6 @@ export function createCipaStaffRouter({verify,transaction}){
    const r=await transaction(subject,async q=>(await q('SELECT auditar_sst.cipa_staff_overview_v1($1::uuid) AS result',[m[1]])).rows[0]?.result);
    if(r?.ok!==true||!Array.isArray(r.elections)||!Array.isArray(r.mandateLinks)||r.elections.length>100||r.mandateLinks.length>100)return fail(503,'central_unavailable');
    return json(200,{ok:true,elections:r.elections,mandateLinks:r.mandateLinks,limit:100,source:'existing_neon_records'});
-  }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?'mandate_conflict':['22023','22007','22008','22P02'].includes(e?.code)?'invalid_mandate':'central_unavailable');}
+  }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:['22023','22007','22008','22P02'].includes(e?.code)?400:503,e?.code==='42501'?'forbidden':['23505','23514'].includes(e?.code)?(meeting?'meeting_conflict':'mandate_conflict'):['22023','22007','22008','22P02'].includes(e?.code)?(meeting?'invalid_meeting':'invalid_mandate'):'central_unavailable');}
  };
 }
