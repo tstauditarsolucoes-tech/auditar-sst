@@ -257,9 +257,12 @@ Future<void> main()async{
   allowed=true;
   check((await db.query('neon_original_signature_receipt_v1')).isEmpty,'no receipt on uncertain upload');
   mediaMode='ok';
-  check(await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender),'first signature confirmed');
-  check(await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender),'second signature confirmed');
-  check(!await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender),'no duplicate upload');
+  final beforeOptIn=mediaCalls;
+  check(!await bridge.synchronizeOnce(transport(c),receive:false),'default cycle leaves media alone');
+  check(mediaCalls==beforeOptIn,'no media without sender opt-in');
+  check(await bridge.synchronizeOnce(transport(c),receive:false,signatureSender:mediaSender),'first signature confirmed by foreground cycle');
+  check(await bridge.synchronizeOnce(transport(c),receive:false,signatureSender:mediaSender),'second signature confirmed by foreground cycle');
+  check(!await bridge.synchronizeOnce(transport(c),receive:false,signatureSender:mediaSender),'no duplicate upload');
   check((await db.query('neon_original_signature_receipt_v1')).length==2,'both exact receipts persisted');
   check((await db.query('neon_original_signature_stage_v1')).length==2,'local copies retained');
   bridge.close();

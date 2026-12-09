@@ -195,7 +195,7 @@ def apply(root,sources):
     dbfile=lib/'database.dart'
     dbsource=bind_original_inspection_insert(dbfile.read_text(encoding='utf-8'))
     if dbsource is not None:
-        for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart','neon_sync_inbox_v1.dart','neon_original_inspection_signatures_v1.dart','neon_media_queue_v1.dart','neon_original_signature_file_v1.dart','neon_original_signature_read_native_v1.dart','neon_original_signature_read_web_v1.dart'):
+        for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart','neon_sync_inbox_v1.dart','neon_original_inspection_signatures_v1.dart','neon_media_queue_v1.dart','neon_original_signature_file_v1.dart','neon_original_signature_read_native_v1.dart','neon_original_signature_read_web_v1.dart','neon_original_signature_sender_native_v1.dart','neon_original_signature_sender_web_v1.dart','neon_media_http_v1.dart'):
             shutil.copyfile(sources/name,pilot/name)
         dbfile.write_text(dbsource,encoding='utf-8',newline='\n')
         coordinator=files['sync_coordinator.dart']

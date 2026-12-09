@@ -354,12 +354,17 @@ class NeonOriginalSaveBridge {
  /// One foreground cycle: replay durable writes first, then optionally
  /// receive one bounded page even when there were no local edits.
  /// A failed push must never advance the receive cursor.
- Future<bool> synchronizeOnce(NeonSyncTransport transport,{required bool receive})async{
+ Future<bool> synchronizeOnce(NeonSyncTransport transport,{required bool receive,NeonMediaSender? signatureSender})async{
   _check();if(!_ready)_fail('not_initialized');
   var didWork=false;
   if((await outbox.pending()).isNotEmpty){
    final pushed=await pushPending(transport,maxBatches:2);
    didWork=pushed['accepted']!>0;
+  }
+  // One staged signature per cycle, after a confirmed structured push.
+  if(signatureSender!=null){
+   final sent=await sendStagedSignatureOnce(transport,sender:signatureSender);
+   didWork=didWork||sent;
   }
   if(receive){
    final received=await receivePending(transport,limit:100);

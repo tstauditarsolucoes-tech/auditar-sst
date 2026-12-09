@@ -10,9 +10,12 @@ import 'neon_original_inspection_signatures_v1.dart';
 import 'neon_original_signature_read_native_v1.dart'
  if (dart.library.js_interop) 'neon_original_signature_read_web_v1.dart';
 import 'neon_sync_outbox_v1.dart';
+import 'neon_original_signature_sender_native_v1.dart'
+ if (dart.library.js_interop) 'neon_original_signature_sender_web_v1.dart';
 
 const neonOriginalSaveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SAVE_QA',defaultValue:false);
 const neonOriginalSignatureQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SIGNATURE_QA',defaultValue:false);
+const neonOriginalSignatureUploadQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA',defaultValue:false);
 const neonOriginalReceiveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_RECEIVE_QA',defaultValue:false);
 const _qaDb=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_DB_NAME');
 const _platform=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_PLATFORM');
@@ -67,7 +70,9 @@ class NeonOriginalInspectionInsert {
     try{
      await bridge.initialize();
      final worked=await bridge.synchronizeOnce(auth.transportFor(company.id),
-      receive:neonOriginalReceiveQa);
+      receive:neonOriginalReceiveQa,
+      signatureSender:neonOriginalSignatureQa&&neonOriginalSignatureUploadQa
+       ?originalSignatureSender(auth.epoch):null);
      didWork=didWork||worked;
     }finally{bridge.close();}
    }
