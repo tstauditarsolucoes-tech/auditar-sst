@@ -2,11 +2,26 @@
 
 **Decisão atualizada em 09/12/2026:** integrar Minha CIPA à migração do Auditar SST original, com o mesmo Neon, mantendo acesso individual de membro e escopo por empresa/mandato. A pausa de 08/12 fica superada. IA de todos os módulos será a última etapa; preservar o código, sem ativar Gemini ou IA de reunião agora.
 
-## Prioridades da entrega
-1. Cadastro, autenticação, permissões e sincronização do SST em Android, Windows e Web; mídia privada e relatórios.
-2. Integrar Minha CIPA ao mesmo backend e ao cadastro de empresas do SST, mantendo telas existentes, perfil individual e separação de papéis. Reutilizar migrações 026–043, roteadores CIPA e cliente membro existentes; não criar um segundo banco ou sistema. Validar login, mandato, reuniões, presença, validação por membro designado, atas, vistorias, recomendações e evidências.
-3. Retomar rascunhos offline com fila idempotente, fotos e controle de revogação; testar isolamento entre empresas e perfis, gestão pelo técnico/ADM, acesso do membro e disponibilização autorizada ao cliente. Não confundir lembrete com push nem ciência/aceite com certificado digital. Verificar Meet e assinatura separadamente.
-4. Homologar em dispositivos e ambiente real. Só depois retomar as IAs originais.
+## Ordem geral da migração — confirmada pelo usuário em 09/12/2026
+1. Cadastro de empresas e usuários.
+2. Sincronização automática.
+3. Fotografias, documentos e assinaturas.
+4. Integração do Minha CIPA.
+5. Funcionamento Android, Windows e Web.
+6. Envio automático de relatórios.
+7. Homologação completa (funcionalidades sem IA).
+8. Inteligências artificiais originais, com homologação própria.
+9. Desativação definitiva do Apps Script, somente após validar a paridade funcional, os acessos e a recuperação de dados.
+
+## Escopo da prioridade 4 — Minha CIPA
+1. Vistorias programadas — rotas integradas e testes automatizados aprovados.
+2. Plano de ação e recomendações — rotas integradas e testes automatizados aprovados.
+3. Fotografias de antes e depois — rotas integradas e testes automatizados aprovados; ainda no Neon.
+4. Sincronização offline — pendente de implementação e homologação, incluindo persistência protegida, retomada, conflitos e revogação.
+5. Integração com a conta administrativa e técnica — pendente de homologação das rotas de gestão e dos vínculos.
+6. Homologação nos dispositivos — pendente de testes reais.
+
+Reutilizar a implementação original, o mesmo backend Neon, cadastro de empresas e vínculos existentes, mantendo perfis de membro, técnico, administração e cliente separados por permissões. Login, reuniões, presença, atas, ciência, aceite e fotos têm testes de código aprovados na branch, mas ainda não foram liberados a usuários reais. Não confundir lembrete com notificação push nem aceite com certificado digital. Não introduzir funcionalidades novas durante a migração.
 
 ## Limites e bloqueios atuais
 - Código CIPA já existe na ramificação; o adaptador Neon hospedado ainda não expõe todas as rotas necessárias. Não abrir rotas automaticamente, sem teste de JWT, limitação de login, vínculo, escopo e bloqueio de acesso cruzado.
