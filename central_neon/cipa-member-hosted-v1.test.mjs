@@ -42,3 +42,39 @@ test('other email and exhausted limit cannot call identity provider',async()=>{
  const a=setup();assert.equal((await a.h(login('other@example.com'))).status,429);assert.equal(a.counts().logins,0);
  const b=setup({allowed:false});assert.equal((await b.h(login())).status,429);assert.equal(b.counts().logins,0);
 });
+
+const meetingId='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const meetingBase=origin+'/api/v1/companies/'+ids[0]+'/cipa/meetings/'+meetingId;
+const meetingReq=(suffix,method='GET',body=null)=>new Request(meetingBase+suffix,{method,headers:{authorization:'Bearer qa.qa.qa','content-type':'application/json'},...(body===null?{}:{body:JSON.stringify(body)})});
+function meetingSetup({flag=true,write=false,validator=true,revoked=false}={}){
+ let opened=0,closed=0,operations=[];
+ const settings={...env,SST_CIPA_MEETING_HOST_QA:String(flag),SST_CIPA_MEETING_WRITE_QA:String(write),SST_CIPA_QA_MEETING:meetingId};
+ const h=createHostedCipaMember({env:settings,Pool:class{constructor(){opened++;}async end(){closed++;}},preflight:async()=>({ok:true}),makeAuth:()=>({verify:async()=> 'qa-sub'}),makeDatabase:()=>({transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.equal(s,'qa-sub');
+  if(sql.includes('cipa_member_portal_reminders_v1'))return {rows:[{result:{ok:true,memberOnly:true,profile:{profileReady:!revoked,companyId:ids[0],mandateId:ids[1],memberId:ids[2]},meetings:[{id:meetingId,companyId:ids[0],mandateId:ids[1],assignedMemberId:ids[2],canValidate:validator}]}}]};
+  assert.equal(args[0],ids[0]);assert.equal(args[1],meetingId);
+  operations.push({sql,mode:args[2]});
+  return {rows:[{result:{ok:true,meetingId,mandateId:ids[1],canValidate:true}}]};
+ })})});
+ return {h,operations,counts:()=>({opened,closed})};
+}
+test('meeting read and write independently disabled, cross-company blocked',async()=>{
+ const a=meetingSetup({flag:false});assert.equal((await a.h(meetingReq('/attendance'))).status,503);assert.equal(a.counts().opened,0);
+ const b=meetingSetup();assert.equal((await b.h(meetingReq('/minutes','PUT',{baseVersion:0,content:'QA'}))).status,503);
+ assert.equal((await b.h(new Request(meetingBase.replace(ids[0],ids[1])+'/attendance',{headers:{authorization:'Bearer qa.qa.qa'}}))).status,403);
+ assert.equal(b.counts().opened,0);
+});
+test('only designated active member reads attendance and minutes',async()=>{
+ const a=meetingSetup();for(const p of ['/attendance','/minutes'])assert.equal((await a.h(meetingReq(p))).status,200);
+ assert.deepEqual(a.operations.map(x=>x.mode),['list','read']);assert.deepEqual(a.counts(),{opened:2,closed:2});
+ for(const opts of [{validator:false},{revoked:true}]){const b=meetingSetup(opts);assert.equal((await b.h(meetingReq('/attendance'))).status,403);assert.equal(b.operations.length,0);}
+});
+test('opt-in member writes use original meeting SQL and reject unconfirmed validation',async()=>{
+ const a=meetingSetup({write:true});
+ assert.equal((await a.h(meetingReq('/attendance-validator/confirm-held','POST',{confirmed:true}))).status,200);
+ assert.equal((await a.h(meetingReq('/attendance/'+ids[2],'PUT',{baseVersion:0,status:'present',participation:'in_person',note:''}))).status,200);
+ assert.equal((await a.h(meetingReq('/minutes','PUT',{baseVersion:0,content:'QA'}))).status,200);
+ assert.equal((await a.h(meetingReq('/minutes/validate','POST',{baseVersion:1,attendanceFingerprint:'a'.repeat(64),confirmed:false}))).status,400);
+ assert.equal((await a.h(meetingReq('/minutes/validate','POST',{baseVersion:1,attendanceFingerprint:'a'.repeat(64),confirmed:true}))).status,200);
+ assert.deepEqual(a.operations.map(x=>x.mode),['confirm_held','save','save','validate']);
+});

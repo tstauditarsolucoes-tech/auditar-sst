@@ -1,5 +1,6 @@
 // Hosted Minha CIPA member pilot: same Neon identity and membership, closed by default.
 import {createHmac} from 'node:crypto';
+import {createCipaStaffRouter} from './cipa-staff-router.mjs';
 import {createCipaMemberRouter} from './cipa-member-router.mjs';
 import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
 import {createSstDatabase} from './native-infrastructure.mjs';
@@ -13,19 +14,26 @@ const validSubject=s=>typeof s==='string'&&!!s.trim()&&s.length<=512&&!s.include
 export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase}){
  return async request=>{
   const u=new URL(request.url),login=u.pathname==='/api/v1/cipa/member/login',dashboard=u.pathname==='/api/v1/cipa/member/dashboard';
-  if(!login&&!dashboard)return null;
+  const meeting=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/(attendance(?:\/([^/]+))?|minutes(?:\/validate)?|attendance-validator\/confirm-held)$/.exec(u.pathname);
+  if(!login&&!dashboard&&!meeting)return null;
   if(u.origin!==origin||u.search||request.headers.has('origin')&&request.headers.get('origin')!==origin)return fail(403,'forbidden');
   const ids=[env.SST_CIPA_QA_COMPANY,env.SST_CIPA_QA_MANDATE,env.SST_CIPA_QA_MEMBER];
   const email=env.SST_CIPA_QA_EMAIL;
   if(env.SST_CIPA_MEMBER_HOST_QA!=='true'||env.SST_NATIVE_ENABLED!=='true'||env.SST_ENVIRONMENT!=='homologacao'||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||!ids.every(x=>typeof x==='string'&&uuid.test(x))||typeof email!=='string'||email!==email.trim().toLowerCase()||!(/^\S+@\S+\.\S+$/.test(email))||typeof env.SST_LOGIN_LIMIT_SECRET!=='string'||Buffer.byteLength(env.SST_LOGIN_LIMIT_SECRET)<32)return fail(503,'homologation_disabled');
-  if(request.method!==(login?'POST':'GET'))return fail(405,'method_not_allowed');
+  if(meeting){
+   if(env.SST_CIPA_MEETING_HOST_QA!=='true'||!uuid.test(env.SST_CIPA_QA_MEETING??''))return fail(503,'meeting_disabled');
+   if(meeting[1]!==ids[0]||meeting[2]!==env.SST_CIPA_QA_MEETING)return fail(403,'forbidden');
+   const route=meeting[3],method=route==='attendance'||route==='minutes'?['GET',...(route==='minutes'?['PUT']:[])]:route.startsWith('attendance/')?['PUT']:['POST'];
+   if(!method.includes(request.method))return fail(405,'method_not_allowed');
+   if(request.method!=='GET'&&env.SST_CIPA_MEETING_WRITE_QA!=='true')return fail(503,'meeting_write_disabled');
+  }else if(request.method!==(login?'POST':'GET'))return fail(405,'method_not_allowed');
   const token=request.headers.get('authorization')??'';
-  if(dashboard&&(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)||token.length>8199))return fail(401,'authentication_required');
+  if(!login&&(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)||token.length>8199))return fail(401,'authentication_required');
   let pool;
   try{
    const auth=makeAuth({baseUrl:env.SST_AUTH_BASE_URL,jwksUrl:env.SST_AUTH_JWKS_URL,issuer:env.SST_AUTH_ISSUER,audience:env.SST_AUTH_AUDIENCE,algorithms:env.SST_AUTH_ALGORITHMS?.split(',').map(x=>x.trim()),origin:env.SST_AUTH_ORIGIN,jose});
    let verified;
-   if(dashboard){try{verified=await auth.verify(token.slice(7));if(!validSubject(verified))throw Error();}catch{return fail(401,'authentication_required');}}
+   if(!login){try{verified=await auth.verify(token.slice(7));if(!validSubject(verified))throw Error();}catch{return fail(401,'authentication_required');}}
    const options=postgresOptions(env.SST_DATABASE_URL);
    if((await preflight({env,Pool})).ok!==true)return fail(503,'database_preflight_failed');
    pool=new Pool({...options,max:1});
@@ -38,12 +46,20 @@ export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatab
    };
    // Check the authoritative membership inside its existing transaction,
    // before returning any dashboard data or member token.
+   const matches=r=>r?.ok===true&&r.memberOnly===true&&r.profile?.profileReady===true&&r.profile.companyId===ids[0]&&r.profile.mandateId===ids[1]&&r.profile.memberId===ids[2];
+   const deny=()=>Object.assign(Error('forbidden'),{code:'42501'});
    const scoped=async(subject,fn)=>transaction(subject,async q=>{
-    const r=await fn(q);
-    if(!r?.ok||r.memberOnly!==true||r.profile?.profileReady!==true||r.profile.companyId!==ids[0]||r.profile.mandateId!==ids[1]||r.profile.memberId!==ids[2])throw Object.assign(Error('forbidden'),{code:'42501'});
+    if(meeting){
+     const r=(await q('SELECT auditar_sst.cipa_member_portal_reminders_v1() AS result',[])).rows[0]?.result;
+     if(!matches(r)||!Array.isArray(r.meetings)||!r.meetings.some(m=>m.id===meeting[2]&&m.companyId===ids[0]&&m.mandateId===ids[1]&&m.assignedMemberId===ids[2]&&m.canValidate===true))throw deny();
+     // Existing SQL independently enforces designated-validator authorization.
+     return fn(q);
+    }
+    const r=await fn(q);if(!matches(r))throw deny();
     return r;
    });
-   const router=createCipaMemberRouter({verify:dashboard?async t=>{if(t!==token.slice(7))throw Error();return verified;}:auth.verify,login:async(candidate,password)=>candidate===email?auth.login(candidate,password):null,transaction:scoped,limitLogin});
+   const verify=login?auth.verify:async t=>{if(t!==token.slice(7))throw Error();return verified;};
+   const router=meeting?createCipaStaffRouter({verify,transaction:scoped}):createCipaMemberRouter({verify,login:async(candidate,password)=>candidate===email?auth.login(candidate,password):null,transaction:scoped,limitLogin});
    const result=await router(request);
    if(!result)return fail(404,'not_found');
    const safeHeaders=new Headers(result.headers);safeHeaders.set('X-Robots-Tag','noindex, nofollow');
