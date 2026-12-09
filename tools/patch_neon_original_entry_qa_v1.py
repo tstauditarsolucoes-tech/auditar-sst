@@ -150,7 +150,7 @@ def apply(root,sources):
         'sync_coordinator.dart','web_service_config.dart','offline_knowledge_cloud_service.dart')}
     if any(IMPORT in s for s in files.values()): raise ValueError('Duplicate original QA patch')
     a=files['auth_service.dart']
-    a=IMPORT+"\nimport '../neon_pilot/neon_original_library_binding_v1.dart';\n"+a
+    a=IMPORT+"\nimport '../neon_pilot/neon_original_library_binding_v1.dart';\nimport '../neon_pilot/neon_original_company_bootstrap_v1.dart';\n"+a
     a=inject(a,r'static Future<AuditarUser> login\(\{[^{}]*required String username,[^{}]*required String password,[^{}]*\}\)\s*async\s*\{',r'''
     if(neonOriginalQa) {
       final p=await NeonOriginalSession.login(username.trim(),password);
@@ -166,6 +166,9 @@ def apply(root,sources):
         if(NeonOriginalSession.auth?.profile?.matchesLegacyUser(user.id)!=true) {
           throw StateError('Sessão encerrada.');
         }
+        final auth=NeonOriginalSession.auth!;
+        await seedOriginalQaCompanies(await AppDatabase.instance.database,p,auth.epoch,
+          authorized:()=>identical(NeonOriginalSession.auth,auth)&&identical(auth.profile,p));
         _currentUser=user;
         _sessionToken='';
         await _writeIdentitySettings();
@@ -175,6 +178,7 @@ def apply(root,sources):
         NeonOriginalSession.close();
         _currentUser=null;
         _sessionToken='';
+        await AppDatabase.deactivateUser();
         rethrow;
       }
     }
@@ -257,7 +261,7 @@ def apply(root,sources):
     main="import 'neon_pilot/neon_original_session_v1.dart';\n"+main
     renderer=svc/'ronda_standard3_pdf_service.dart'
     report=adapt_report(renderer.read_text(encoding='utf-8'))
-    for name in ('neon_ronda_report_evidence_v1.dart','neon_ronda_report_native_v1.dart','neon_ronda_report_web_v1.dart','neon_original_ronda_codec_v1.dart','neon_original_session_v1.dart','neon_original_library_binding_v1.dart','neon_browser_transport_v1.dart','neon_original_auth_native_v1.dart','neon_original_auth_web_v1.dart'):
+    for name in ('neon_ronda_report_evidence_v1.dart','neon_ronda_report_native_v1.dart','neon_ronda_report_web_v1.dart','neon_original_ronda_codec_v1.dart','neon_original_session_v1.dart','neon_original_library_binding_v1.dart','neon_original_company_bootstrap_v1.dart','neon_browser_transport_v1.dart','neon_original_auth_native_v1.dart','neon_original_auth_web_v1.dart'):
         shutil.copyfile(sources/name,pilot/name)
     # Full original-app QA must not report success with unbound inspection
     # writers. Stop assembly rather than silently omit records from Neon.
