@@ -9,6 +9,7 @@ import 'neon_original_save_bridge_v1.dart';
 import 'neon_sync_outbox_v1.dart';
 
 const neonOriginalSaveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SAVE_QA',defaultValue:false);
+const neonOriginalReceiveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_RECEIVE_QA',defaultValue:false);
 const _qaDb=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_DB_NAME');
 const _platform=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_PLATFORM');
 class NeonOriginalInspectionInsert {
@@ -40,9 +41,9 @@ class NeonOriginalInspectionInsert {
    epoch:auth.epoch,deviceId:device,platform:_platform,newOperationId:()=>const Uuid().v4());
   return NeonOriginalSaveBridge(mapping:map,outbox:outbox,authorized:authorized,isolatedQaCopy:true);
  }
- /// Reuse the original foreground sync coordinator. Only scopes with an
- /// already recorded explicit QA edit are eligible; no legacy queue scan.
- /// Pull remains separately enabled because historical overlap needs review.
+ /// Reuse the original foreground sync coordinator. Sending remains limited
+ /// to explicit QA edits; receiving requires its own opt-in and an isolated
+ /// database. Never scan the Apps Script queue or enroll historical rows.
  static Future<bool> synchronize(Database db)async{
   if(!neonOriginalQa||!neonOriginalSaveQa||_syncing)return false;
   final auth=NeonOriginalSession.auth,profile=auth?.profile;
@@ -51,9 +52,9 @@ class NeonOriginalInspectionInsert {
   if(_qaDb.isEmpty||_qaDb!=name||!_qaDb.startsWith('sst-neon-qa-'))return false;
   _syncing=true;
   try{
-   // No network before a verified explicit edit in this account's queue.
+   // Without explicit receive opt-in, retain the previous send-only guard.
    final exists=await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='neon_pending_v1'");
-   if(exists.isEmpty)return false;
+   if(exists.isEmpty&&!neonOriginalReceiveQa)return false;
    var didWork=false;
    for(final company in profile.companies){
     if(company.legacyId==null||!const ['technician','auditar_admin'].contains(company.role))continue;
@@ -61,9 +62,18 @@ class NeonOriginalInspectionInsert {
     final bridge=await _attach(db,auth,company.legacyId!);
     try{
      await bridge.initialize();
-     if((await bridge.outbox.pending()).isEmpty)continue;
-     final result=await bridge.pushPending(auth.transportFor(company.id),maxBatches:2);
-     didWork=didWork||result['accepted']!>0;
+     final transport=auth.transportFor(company.id);
+     if((await bridge.outbox.pending()).isNotEmpty){
+      final result=await bridge.pushPending(transport,maxBatches:2);
+      didWork=didWork||result['accepted']!>0;
+     }
+     if(neonOriginalReceiveQa){
+      // One bounded page per foreground cycle. The bridge checks the
+      // session, blocks uncertain batches and commits rows with the cursor.
+      // Unsupported records and historical overlaps roll back the page.
+      final received=await bridge.receivePending(transport,limit:100);
+      didWork=didWork||received['applied']!>0;
+     }
     }finally{bridge.close();}
    }
    return didWork;
