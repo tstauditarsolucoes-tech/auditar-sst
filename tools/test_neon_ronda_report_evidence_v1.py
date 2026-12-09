@@ -11,3 +11,18 @@ assert "_fileImage(" in r
 assert 'final loadAsset = neonAssetLoader ?? _asset;' in r
 assert "await loadAsset('assets/branding/auditar_logo.jpg')" in r
 print('ORIGINAL_REPORT_RENDERER_LAYOUT_UNCHANGED_OK')
+
+# Actual assembled Android/Windows source is dart-formatted.
+original_logo="    final auditarLogo = await _asset('assets/branding/auditar_logo.jpg') ??\n        await _asset('assets/branding/auditar_icon.png');"
+assert renderer.count(original_logo)==1
+for variant in (
+    "    final auditarLogo =\n        await _asset('assets/branding/auditar_logo.jpg') ??\n        await _asset('assets/branding/auditar_icon.png');",
+    "    final auditarLogo = await _asset(\n      'assets/branding/auditar_logo.jpg',\n    ) ?? await _asset('assets/branding/auditar_icon.png');",
+):
+    formatted=renderer.replace(original_logo,variant)
+    assert adapt_report(formatted)==r
+try:
+    adapt_report(renderer.replace("assets/branding/auditar_logo.jpg","assets/branding/unknown.jpg"))
+except ValueError: pass
+else: raise AssertionError('Changed branding must fail closed')
+print('ORIGINAL_REPORT_FORMAT_VARIANTS_OK')
