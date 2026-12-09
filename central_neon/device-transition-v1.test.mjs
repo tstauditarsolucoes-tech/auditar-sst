@@ -47,3 +47,16 @@ test('scoped hosted sync is delegated only for the configured QA company',async(
  assert.equal((await h(req('/api/v1/companies/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb/sync/push','POST'))).status,503);
  assert.equal(touched,0);
 });
+
+test('native user directory is gated separately from panel and never allows writes',async()=>{
+ let opened=0;
+ const opts={Pool:class{constructor(){opened++}async end(){}},makeAuth:()=>({verify:async()=> 'qa'}),preflight:async()=>({ok:true}),makeDatabase:()=>({transaction:async()=>{}}),makeRouter:({allowUserRead})=>async()=>{assert.equal(allowUserRead,true);return Response.json({ok:true})}};
+ const path='/api/v1/device/admin/users';
+ assert.equal((await createDeviceTransition({...opts,env})(req(path))).status,503);
+ const h=createDeviceTransition({...opts,env:{...env,SST_ORIGINAL_USER_READ_QA:'true'}});
+ assert.equal((await h(req(path,'POST'))).status,405);
+ assert.equal((await h(req(path+'?offset=0&offset=1'))).status,400);
+ assert.equal(opened,0);
+ assert.equal((await h(req(path+'?limit=10&offset=0'))).status,200);
+ assert.equal(opened,1);
+});

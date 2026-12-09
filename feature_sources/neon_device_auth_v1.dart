@@ -406,6 +406,24 @@ class NeonDeviceAuth {
       rethrow;
     }
   }
+  // Read-only directory from the original individual admin session.
+  Future<List<Map<String,dynamic>>> originalAdminUsers({int limit=50,int offset=0})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!p.globalAdmin||p.role!='admin')_denied('forbidden');
+    if(limit<1||limit>100||offset<0||offset>100000)_denied('invalid_request');
+    _claims(t);
+    try{
+      final r=await _request('GET','/api/v1/device/admin/users',t,null,external:true,query:{'limit':limit.toString(),'offset':offset.toString()});
+      if(g!=_generation||_profile?.account!=p.account||_profile?.globalAdmin!=true)_denied('session_closed');
+      final rows=r['items'];
+      if(r['readOnly']!=true||r['limit']!=limit||r['offset']!=offset||rows is! List||rows.length>limit||
+        rows.any((x)=>x is! Map||x['id'] is! String||!_companyUuid.hasMatch(x['id'] as String)||x['name'] is! String||x['active'] is! bool||x['legacyActive'] is! bool||x['allCompanies'] is! bool||(x['role']!=null&&!const ['admin','tecnico','cliente'].contains(x['role']))))_denied('invalid_response');
+      return rows.map((x)=>Map<String,dynamic>.from(x as Map)).toList(growable:false);
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
   Future<Map<String,dynamic>> adminOverview()async{
     final d=await _adminRead('overview');
     const keys=['users','activeUsers','companies','pendingCorrections','inspections','verifiedDocuments','syncRecords'];

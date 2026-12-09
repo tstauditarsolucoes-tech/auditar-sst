@@ -60,7 +60,7 @@ function validPublication(b){
   str(f.title,500,1)&&str(f.description,12000,1)&&str(f.recommendation??'',12000)&&
   ['low','medium','high','critical'].includes(f.priority)&&((f.dueAt??'')===''||timestamp(f.dueAt)));
 }
-export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false,allowCompanyCreate=false}){
+export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false,allowCompanyCreate=false,allowUserRead=false}){
  if(typeof verify!=='function'||typeof login!=='function'||typeof transaction!=='function'||
   typeof limitLogin!=='function'||!epoch.test(syncEpoch??''))throw new TypeError('native API configuration required');
  const media=createPostgresMediaRoute({verify,transaction,syncEpoch});
@@ -68,9 +68,10 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
  return async function handle(request){
   const u=new URL(request.url),p=u.pathname,m=route.exec(p);
   if(/^\/api\/v1\/companies\/[^/]+\/media\//.test(p))return media(request);
-  const loginPath=p==='/api/v1/auth/device-login',profilePath=p==='/api/v1/device/session',capPath=p==='/api/v1/sync/capabilities',createCompanyPath=p==='/api/v1/device/companies';
+  const loginPath=p==='/api/v1/auth/device-login',profilePath=p==='/api/v1/device/session',capPath=p==='/api/v1/sync/capabilities',createCompanyPath=p==='/api/v1/device/companies',userPath=p==='/api/v1/device/admin/users';
   // Preserve unrelated portal and legacy handlers.
-  if(!m&&!loginPath&&!profilePath&&!capPath&&!createCompanyPath)return null;
+  if(!m&&!loginPath&&!profilePath&&!capPath&&!createCompanyPath&&!userPath)return null;
+  if(userPath&&!allowUserRead)return error(503,'user_read_disabled');
   if(createCompanyPath&&!allowCompanyCreate)return error(503,'company_create_disabled');
   if(request.method!==((loginPath||createCompanyPath||['push','publish-inspection'].includes(m?.[2]))?'POST':'GET'))return error(405,'method_not_allowed');
   try{
@@ -89,6 +90,15 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
    if(typeof subject!=='string'||!subject.trim()||subject.length>512)return error(401,'authentication_required');
    const profile=await deviceProfile({subject,transaction,syncEpoch});
    if(profile.status!==200||profilePath)return json(profile.status,profile.data);
+   if(userPath){
+    if(profile.data.profile.role!=='admin'||profile.data.profile.globalLegacyAccess!==true)return error(403,'forbidden');
+    if([...u.searchParams.keys()].some(k=>!['limit','offset'].includes(k))||['limit','offset'].some(k=>u.searchParams.getAll(k).length>1))return error(400,'invalid_query');
+    const limit=u.searchParams.get('limit')??'50',offset=u.searchParams.get('offset')??'0';
+    if(!/^\d{1,3}$/.test(limit)||Number(limit)<1||Number(limit)>100||!/^\d{1,6}$/.test(offset)||Number(offset)>100000)return error(400,'invalid_query');
+    const rows=await call(subject,'SELECT auditar_sst.admin_users($1::integer,$2::integer) AS result',[Number(limit),Number(offset)]);
+    if(!Array.isArray(rows)||rows.length>Number(limit)||rows.some(x=>!x||!uuid.test(x.id??'')||typeof x.name!=='string'||typeof x.active!=='boolean'||typeof x.legacy_active!=='boolean'||(x.role!==null&&!['admin','tecnico','cliente'].includes(x.role))||(x.all_companies!==null&&typeof x.all_companies!=='boolean')))return error(503,'central_unavailable');
+    return json(200,{ok:true,items:rows.map(x=>({id:x.id,name:x.name,active:x.active,role:x.role,legacyActive:x.legacy_active,allCompanies:x.all_companies===true})),limit:Number(limit),offset:Number(offset),readOnly:true});
+   }
    if(createCompanyPath){
     if(u.search)return error(400,'invalid_request');
     if(profile.data.profile.role!=='admin'||profile.data.profile.globalLegacyAccess!==true)return error(403,'forbidden');

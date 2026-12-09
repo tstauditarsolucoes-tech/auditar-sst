@@ -4,9 +4,9 @@ import {createHash} from 'node:crypto';
 import {createNativeRouter} from './native-router.mjs';
 const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',epoch='sst-homologacao-20261207';
 const base='https://central.example';
-function fixture({allowWebSync=false,allowCompanyCreate=false,globalAdmin=false}={}){
+function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,globalAdmin=false}={}){
  let calls=[],limited=false,revoked=false;
- const handle=createNativeRouter({syncEpoch:epoch,allowWebSync,allowCompanyCreate,
+ const handle=createNativeRouter({syncEpoch:epoch,allowWebSync,allowCompanyCreate,allowUserRead,
   verify:async t=>{if(t!=='qa.qa.qa')throw Error();return 'qa';},
   login:async()=>({token:'qa.qa.qa',subject:'qa'}),
   limitLogin:async()=>!limited,
@@ -14,6 +14,7 @@ function fixture({allowWebSync=false,allowCompanyCreate=false,globalAdmin=false}
    calls.push({subject,sql,args});let result;
    if(sql.includes('device_session'))result={ok:true,account:subject,name:'QA',role:globalAdmin?'admin':'tecnico',globalLegacyAccess:globalAdmin,companies:globalAdmin||revoked?[]:[{id:c,role:'technician'}]};
    else if(sql.includes('original_company_create_v1'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],role:'auditar_admin'}};
+   else if(sql.includes('admin_users'))result=[{id:c,name:'QA',active:false,role:'tecnico',legacy_active:true,all_companies:false,secret:'never returned'}];
    else if(sql.includes('account_status'))result={registered:true,active:true,role:'tecnico'};
    else if(sql.includes('device_sync_pull'))result={ok:true,changes:[],version:0,nextSinceVersion:0,hasMore:false};
    else if(sql.includes('device_sync_push'))result={ok:true,accepted:1};
@@ -113,4 +114,18 @@ test('first company: closed by default, global admin only, exact body and verifi
  const r=await admin.handle(admin.req(p,'POST',body));assert.equal(r.status,200);
  assert.equal((await r.json()).company.legacyId,body.legacyId);
  const call=admin.calls.at(-1);assert.ok(call.sql.includes('original_company_create_v1'));assert.deepEqual(call.args,['qa-new','QA Empresa',null]);assert.equal(call.subject,'qa');
+});
+
+test('administrative user directory is read-only, paged and never returns credentials',async()=>{
+ const path='/api/v1/device/admin/users';
+ const disabled=fixture({globalAdmin:true});assert.equal((await disabled.handle(disabled.req(path))).status,503);
+ const technician=fixture({allowUserRead:true});assert.equal((await technician.handle(technician.req(path))).status,403);assert.ok(!technician.calls.some(x=>x.sql.includes('admin_users')));
+ const f=fixture({allowUserRead:true,globalAdmin:true});
+ assert.equal((await f.handle(f.req(path,'POST',{}))).status,405);
+ assert.equal((await f.handle(f.req(path+'?limit=101'))).status,400);
+ assert.equal((await f.handle(f.req(path+'?offset=1&offset=2'))).status,400);
+ assert.equal((await f.handle(f.req(path+'?company=other'))).status,400);
+ const r=await f.handle(f.req(path+'?limit=10&offset=0'));assert.equal(r.status,200);
+ assert.deepEqual(await r.json(),{ok:true,items:[{id:c,name:'QA',active:false,role:'tecnico',legacyActive:true,allCompanies:false}],limit:10,offset:0,readOnly:true});
+ assert.deepEqual(f.calls.at(-1).args,[10,0]);assert.equal(r.headers.get('cache-control'),'private, no-store');
 });
