@@ -34,3 +34,26 @@ As três funções novas não têm EXECUTE para PUBLIC nem para auditar_sst_api,
 4. Após revisão de segurança, autorizar EXECUTE apenas à API, habilitar flag no ambiente exclusivo e executar testes de integração HTTP reais, incluindo acesso entre empresas e revogação.
 5. Homologar Android, Windows e Web em clientes reais. CI de roteador e SQL não equivalem a homologação completa.
 6. Coordenar numeração da migração 092 e eventual conflito em native-router.mjs com as demais branches antes do merge. Não fazer merge diretamente na branch de integração.
+
+## Segunda rodada — interface original e cadastro por e-mail (09/12/2026)
+
+- 0b3f39b: migração 093, preparação por e-mail de conta já verificada pelo provedor, identificador legado determinístico e consulta de vínculos de técnicos inscritos.
+- f0c9252, 6bb4d55: rotas administrativas por e-mail e detalhe, com testes de rejeição.
+- 08d9df5, 067c2b7: métodos do cliente Dart e formulário original Usuários e acessos, seleção de empresas e ativação explícita.
+- ca15620: testes SQL de e-mail e detalhe; fixtures revertidos.
+- 837ee33: vínculo candidato da edição de empresa ao método original updateCompany, com parada da montagem se o método não corresponder ao contrato esperado.
+- 892ac9b, d6df430, d56bab4, da4c34b: testes Dart, análise Flutter isolada, contrato de ligação do formulário e permissão PUT Web restrita às duas rotas cadastrais.
+- f1c65c9: teste de privilégios mínimos com GRANT temporário e rollback, sem deixar concessões de execução nem fixtures.
+
+Evidências confirmadas:
+- CI [48392761964](https://github.com/tstauditarsolucoes-tech/auditar-sst/actions/runs/48392761964): ambos os jobs concluídos com sucesso, node --check, node --test, flutter analyze das fontes de cadastro, teste Dart e contrato Python de updateCompany aprovados. A análise Flutter foi em projeto mínimo contendo as fontes reais, NÃO uma montagem integral nem teste de instalação.
+- Migração 093 aplicada e testes SQL de e-mail/detalhe e de privilégios executados com sucesso na branch Neon br-nameless-hat-beir83ow. Zero inscrições de técnico após rollback. Um ADM existente e zero técnicos ativos no banco isolado; nenhuma conta real alterada.
+- Configuração Neon Auth existe na branch isolada. A conta sintética SQL não equivale a login real, envio de convite ou verificação real de e-mail.
+
+Restrições mantidas:
+- O formulário novo depende de SST_NEON_REGISTRATION_WRITE_QA=true (default false). A API depende de allowRegistrationWrite=true (default false). Não houve deploy, mudança de configuração de host compartilhado ou concessão permanente de EXECUTE às novas funções.
+- O formulário usa a conta Neon Auth já verificada; não envia convites, não cria senha nem provisiona automaticamente o provedor. Cadastro ADM existente, contas históricas, permissões finas e CIPA não são editáveis pelo fluxo candidato.
+- O contrato de edição de empresa foi testado com uma estrutura sintética que reproduz a assinatura esperada; ainda deve passar pela montagem integral do original e conciliação de dados locais em outros dispositivos.
+- A ativação/revogação de empresas arquivadas e a criação de novos ADM exigem política própria para evitar reativação de testes históricos.
+- A composição de hospedagem atual restringe explicitamente a branch e o host anteriores. Para o teste HTTP real deve-se preparar a configuração exclusiva e a concessão mínima revisada; não apontar o host compartilhado para o banco isolado. Sem credenciais de teste válidas e confirmação de verificação real do provedor, o login operacional não está homologado.
+- Coordenar com a frente Web e sincronização as alterações nos arquivos compartilhados neon_browser_transport_v1.dart, neon_device_auth_v1.dart e patch_neon_original_entry_qa_v1.py. A montagem integral não foi executada nesta rodada.
