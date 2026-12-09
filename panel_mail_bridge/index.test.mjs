@@ -4,6 +4,7 @@ import {authorizedRun,createHandler} from './index.mjs';
 const claims={repository:'tstauditarsolucoes-tech/auditar-sst',repository_id:'1351711948',repository_owner_id:'322907676',environment:'auditar-email',ref:'refs/heads/main',workflow_ref:'tstauditarsolucoes-tech/auditar-sst/.github/workflows/panel-mail-delivery.yml@refs/heads/main',runner_environment:'github-hosted',event_name:'schedule',run_id:'123',run_attempt:'1'};
 test('strict scope binds repository, owner, environment, branch, workflow, runner and event',()=>{
  assert.deepEqual(authorizedRun(claims),{key:'123:1',manual:false});
+ assert.deepEqual(authorizedRun({...claims,event_name:'push'}),{key:'123:1',manual:true});
  for(const k of Object.keys(claims))assert.equal(authorizedRun({...claims,[k]:'invalid'}),null,k);
 });
 const req=(body,auth=true)=>new Request('https://example.test/v1/worker',{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer a.b.c'}:{})},body:JSON.stringify(body)});
