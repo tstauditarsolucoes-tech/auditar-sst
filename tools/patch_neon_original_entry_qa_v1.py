@@ -198,7 +198,24 @@ def apply(root,sources):
         for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart','neon_sync_inbox_v1.dart'):
             shutil.copyfile(sources/name,pilot/name)
         dbfile.write_text(dbsource,encoding='utf-8',newline='\n')
+        coordinator=files['sync_coordinator.dart']
+        guard="    if(neonOriginalQa)return; // Never drain existing queues."
+        if coordinator.count(guard)!=1: raise ValueError('Original sync guard changed')
+        coordinator= "import '../neon_pilot/neon_original_inspection_insert_v1.dart';\n"+coordinator.replace(guard,r'''
+    if(neonOriginalQa){
+      if(!neonOriginalSaveQa||!NeonOriginalSession.signedIn)return;
+      try{
+        await NeonOriginalInspectionInsert.synchronize(await AppDatabase.instance.database);
+      }catch(_){
+        // Keep the durable queue for the next original foreground timer.
+        // Never fall back to Apps Script or acknowledge an uncertain write.
+      }
+      return;
+    }
+''',1)
+        files['sync_coordinator.dart']=coordinator
         print('ORIGINAL_INSPECTION_INSERT_BOUND_QA_ONLY')
+        print('ORIGINAL_SYNC_COORDINATOR_BOUND_QA_ONLY')
     else:
         print('ORIGINAL_INSPECTION_INSERT_REVIEW_REQUIRED')
     renderer.write_text(report,encoding='utf-8',newline='\n')
