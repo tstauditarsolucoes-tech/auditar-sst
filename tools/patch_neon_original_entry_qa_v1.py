@@ -237,8 +237,8 @@ def apply(root,sources):
     report=adapt_report(renderer.read_text(encoding='utf-8'))
     for name in ('neon_ronda_report_evidence_v1.dart','neon_ronda_report_native_v1.dart','neon_ronda_report_web_v1.dart','neon_original_ronda_codec_v1.dart','neon_original_session_v1.dart','neon_original_library_binding_v1.dart','neon_browser_transport_v1.dart','neon_original_auth_native_v1.dart','neon_original_auth_web_v1.dart'):
         shutil.copyfile(sources/name,pilot/name)
-    # The original app's insertInspection is connected only if its SQL
-    # expression matches the reviewed form. Existing QA continues otherwise.
+    # Full original-app QA must not report success with unbound inspection
+    # writers. Stop assembly rather than silently omit records from Neon.
     dbfile=lib/'database.dart'
     dbsource=bind_original_inspection_insert(dbfile.read_text(encoding='utf-8'))
     if dbsource is not None:
@@ -249,8 +249,12 @@ def apply(root,sources):
             dbsource=finalization
             print('ORIGINAL_INSPECTION_FINALIZATION_BOUND_QA_ONLY')
         else:
-            print('ORIGINAL_INSPECTION_FINALIZATION_REVIEW_REQUIRED')
+            raise ValueError('ORIGINAL_INSPECTION_FINALIZATION_REVIEW_REQUIRED')
         dbsource,children=bind_original_inspection_children(dbsource)
+        expected={'insertAnswer','upsertAnswer','upsertNonConformity','insertAction'}
+        missing=expected-set(children)
+        if missing:
+            raise ValueError('ORIGINAL_INSPECTION_CHILD_WRITERS_REVIEW_REQUIRED: '+','.join(sorted(missing)))
         print('ORIGINAL_INSPECTION_CHILD_WRITERS_BOUND',','.join(children))
         dbfile.write_text(dbsource,encoding='utf-8',newline='\n')
         coordinator=files['sync_coordinator.dart']
@@ -272,7 +276,7 @@ def apply(root,sources):
         print('ORIGINAL_INSPECTION_INSERT_BOUND_QA_ONLY')
         print('ORIGINAL_SYNC_COORDINATOR_BOUND_QA_ONLY')
     else:
-        print('ORIGINAL_INSPECTION_INSERT_REVIEW_REQUIRED')
+        raise ValueError('ORIGINAL_INSPECTION_INSERT_REVIEW_REQUIRED')
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')
