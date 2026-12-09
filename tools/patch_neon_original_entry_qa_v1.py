@@ -73,6 +73,30 @@ def bind_original_inspection_insert(source):
     new=body[:m.start()]+replacement+body[m.end():]
     return "import 'neon_pilot/neon_original_inspection_insert_v1.dart';\n"+source[:method.end()]+new+tail[end.start():]
 
+def bind_original_inspection_children(source):
+    # Each named original writer has a literal table and explicit map.
+    # Fail closed on unknown call shapes instead of intercepting all inserts.
+    reviewed={'insertAnswer':'answers','upsertAnswer':'answers',
+              'upsertNonConformity':'non_conformities','insertAction':'action_plans'}
+    bound=[]
+    for name,table in reviewed.items():
+        method=re.search(r'(?m)^  (?:static\s+)?Future<(?:void|int)>\s+'+name+r'\([^;{}]*\)\s*async\s*\{',source)
+        if method is None:continue
+        tail=source[method.end():]
+        end=re.search(r'(?m)^  \}',tail)
+        if end is None:continue
+        body=tail[:end.start()]
+        pattern=re.compile(r"(?P<db>\w+)\.insert\(\s*'"+table+r"'\s*,\s*(?P<row>\w+(?:\.toMap\(\))?)\s*(?P<opts>,\s*(?:conflictAlgorithm:\s*ConflictAlgorithm\.\w+\s*,?)?)?\s*\)")
+        matches=list(pattern.finditer(body))
+        if len(matches)!=1:continue
+        m=matches[0]
+        if not re.search(r'\bfinal\s+'+re.escape(m['db'])+r'\s*=\s*await\s+(?:this\.)?database\s*;',body[:m.start()]):continue
+        opts=m['opts'] or ''
+        replacement="NeonOriginalInspectionInsert.insertChild("+m['db']+", '"+table+"', "+m['row']+", (neonTx, neonRow) => neonTx.insert('"+table+"', neonRow"+opts+"))"
+        source=source[:method.end()]+body[:m.start()]+replacement+body[m.end():]+tail[end.start():]
+        bound.append(name)
+    return source,bound
+
 def bind_original_inspection_finalization(source):
     # Only replace the reviewed literal table update in the named method.
     # Its map, WHERE and conflict options are passed through unchanged.
@@ -226,6 +250,8 @@ def apply(root,sources):
             print('ORIGINAL_INSPECTION_FINALIZATION_BOUND_QA_ONLY')
         else:
             print('ORIGINAL_INSPECTION_FINALIZATION_REVIEW_REQUIRED')
+        dbsource,children=bind_original_inspection_children(dbsource)
+        print('ORIGINAL_INSPECTION_CHILD_WRITERS_BOUND',','.join(children))
         dbfile.write_text(dbsource,encoding='utf-8',newline='\n')
         coordinator=files['sync_coordinator.dart']
         guard="    if(neonOriginalQa)return; // Never drain existing queues."

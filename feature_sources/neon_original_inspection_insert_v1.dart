@@ -124,6 +124,43 @@ class NeonOriginalInspectionInsert {
   }finally{bridge.close();}
  }
 
+ // The existing answer, finding and action writers keep their SQL and IDs.
+ // A child can only be queued under a reviewed inspection of the same company.
+ static Future<int> insertChild(Database db,String table,Map<String,Object?> row,
+  Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite)async{
+  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db,row);
+  final id=row['id'],parentId=row['inspection_id'],auth=NeonOriginalSession.auth;
+  if(!const ['answers','non_conformities','action_plans'].contains(table)||
+     id is! String||id.trim().isEmpty||parentId is! String||auth==null){
+   throw StateError('Registro da vistoria fora do escopo de homologação.');
+  }
+  final parents=await db.query('inspections',where:'id=?',whereArgs:[parentId],limit:1);
+  if(parents.length!=1||parents.single['company_id'] is! String)throw StateError('Vistoria não autorizada.');
+  final company=parents.single['company_id'] as String;
+  final bridge=await _attach(db,auth,company);
+  try{
+   await bridge.initialize();
+   late int count;
+   await bridge.save(table:table,id:id,write:(tx)async{
+    final current=await tx.query('inspections',where:'id=?',whereArgs:[parentId],limit:1);
+    if(current.length!=1||current.single['company_id']!=company)throw StateError('Vistoria alterada.');
+    final existing=await tx.query(table,where:'id=?',whereArgs:[id],limit:1);
+    if(existing.isNotEmpty&&existing.single['inspection_id']!=parentId)throw StateError('Vínculo da vistoria alterado.');
+    // Do not enqueue a child of an historical parent not enrolled in Neon.
+    final args=[bridge.outbox.scope,'inspections',parentId];
+    const where='scope=? AND table_name=? AND record_id=?';
+    final known=await tx.query('neon_known_v1',where:where,whereArgs:args,limit:1);
+    final pending=await tx.query('neon_pending_v1',where:where,whereArgs:args,limit:1);
+    if(known.isEmpty&&pending.isEmpty)throw StateError('Vistoria ainda não migrada.');
+    if(pending.isNotEmpty&&pending.single['conflict_json']!=null)throw StateError('Vistoria com conflito de sincronização.');
+    count=await originalWrite(tx,row);
+    final saved=await tx.query(table,where:'id=?',whereArgs:[id],limit:1);
+    if(saved.length!=1||saved.single['inspection_id']!=parentId)throw StateError('Registro da vistoria não confirmado.');
+   });
+   return count;
+  }finally{bridge.close();}
+ }
+
  static Future<int> insert(Database db,Map<String,Object?> row,
     Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite,
     {NeonOriginalInspectionSignatures? signatures})async{
