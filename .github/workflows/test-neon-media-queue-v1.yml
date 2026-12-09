@@ -6,6 +6,7 @@ on:
       - 'feature_sources/neon_media_queue*_v1.dart'
       - 'feature_sources/neon_media_http_v1.dart'
       - 'feature_sources/neon_original_ronda_photos*_v1.dart'
+      - 'feature_sources/neon_original_inspection_signatures*_v1.dart'
       - 'feature_sources/neon_device_auth_v1.dart'
       - 'feature_sources/neon_sync_transport_v1.dart'
       - '.github/workflows/test-neon-media-queue-v1.yml'
@@ -34,6 +35,7 @@ jobs:
           mkdir -p .qa_media/bin
           cp feature_sources/neon_{device_auth,sync_transport,media_queue,media_queue_test,media_http}_v1.dart .qa_media/bin/
           cp feature_sources/neon_original_ronda_photos{,_test}_v1.dart .qa_media/bin/
+          cp feature_sources/neon_original_inspection_signatures{,_test}_v1.dart .qa_media/bin/
           cat > .qa_media/pubspec.yaml <<'EOF'
           name: sst_media_queue_qa
           publish_to: none
@@ -54,4 +56,7 @@ jobs:
         working-directory: .qa_media
 
       - run: dart run bin/neon_original_ronda_photos_test_v1.dart
+        working-directory: .qa_media
+
+      - run: dart run bin/neon_original_inspection_signatures_test_v1.dart
         working-directory: .qa_media
