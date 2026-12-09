@@ -18,12 +18,49 @@ def change_main(s):
   if (kIsWeb && neonOriginalQa) {
     // ORIGINAL_WEB_QA_BOOT: native directories and FFI cannot run in a browser.
     databaseFactory = databaseFactoryFfiWeb;
+    debugPrint('ORIGINAL_WEB_BOOT_FACTORY_READY');
     runApp(const AuditarSstApp());
+    if (const bool.fromEnvironment('SST_WEB_SQLITE_SMOKE')) {
+      _originalWebSqliteSmoke();
+    }
     return;
   }
 """,1)
-    return ("import 'package:flutter/foundation.dart' show kIsWeb;\n"
-            "import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart' show databaseFactoryFfiWeb;\n"+s)
+    return ("import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;\n"
+            "import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart' show databaseFactoryFfiWeb;\n"
+            +s+"""
+// Isolated CI probe. Never accesses an account or the original database.
+// Disabled unless explicitly compiled with SST_WEB_SQLITE_SMOKE.
+Future<void> _originalWebSqliteSmoke() async {
+  const name = 'sst-web-ci-synthetic-sqlite-v1.db';
+  final factory = databaseFactoryFfiWeb;
+  try {
+    await factory.deleteDatabase(name);
+    final db = await factory.openDatabase(name);
+    try {
+      await db.execute('CREATE TABLE probe (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+      await db.transaction((tx) async {
+        await tx.insert('probe', {'id': 1, 'value': 'sst-ci-only'});
+      });
+    } finally {
+      await db.close();
+    }
+    final reopened = await factory.openDatabase(name);
+    try {
+      final rows = await reopened.query('probe');
+      if (rows.length != 1 || rows.single['value'] != 'sst-ci-only') {
+        throw StateError('SQLite re-open check failed');
+      }
+    } finally {
+      await reopened.close();
+    }
+    await factory.deleteDatabase(name);
+    debugPrint('ORIGINAL_WEB_SQLITE_REOPEN_OK');
+  } catch (error) {
+    debugPrint('ORIGINAL_WEB_SQLITE_REOPEN_FAILED: ${error.runtimeType}');
+  }
+}
+""")
 
 def guard_platform(s):
     # Guard all OS predicates in the two original entry screens. Preserve
