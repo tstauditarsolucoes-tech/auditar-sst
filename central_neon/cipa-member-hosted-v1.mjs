@@ -18,12 +18,25 @@ export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatab
   const publication=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/minutes-publication(?:\/(share|pdf|receipt|ack|signature|sign|signatures))?$/.exec(u.pathname);
   const activity=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/(inspection-schedules|work-actions)\/([^/]+)\/(submit|progress)$/.exec(u.pathname);
   const recommendation=/^\/api\/v1\/companies\/([^/]+)\/cipa\/observations\/([^/]+)\/recommendation(?:\/(ack|submit))?$/.exec(u.pathname);
-  if(!login&&!dashboard&&!meeting&&!publication&&!activity&&!recommendation)return null;
+  const profilePhoto=/^\/api\/v1\/companies\/([^/]+)\/cipa\/mandates\/([^/]+)\/members\/([^/]+)\/profile-photo(?:\/(remove))?$/.exec(u.pathname);
+  const correctionPhoto=/^\/api\/v1\/companies\/([^/]+)\/cipa\/observations\/([^/]+)\/corrections\/([^/]+)\/photos(?:\/(before|after))?$/.exec(u.pathname);
+  if(!login&&!dashboard&&!meeting&&!publication&&!activity&&!recommendation&&!profilePhoto&&!correctionPhoto)return null;
   if(u.origin!==origin||u.search||request.headers.has('origin')&&request.headers.get('origin')!==origin)return fail(403,'forbidden');
   const ids=[env.SST_CIPA_QA_COMPANY,env.SST_CIPA_QA_MANDATE,env.SST_CIPA_QA_MEMBER];
   const email=env.SST_CIPA_QA_EMAIL;
   if(env.SST_CIPA_MEMBER_HOST_QA!=='true'||env.SST_NATIVE_ENABLED!=='true'||env.SST_ENVIRONMENT!=='homologacao'||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||!ids.every(x=>typeof x==='string'&&uuid.test(x))||typeof email!=='string'||email!==email.trim().toLowerCase()||!(/^\S+@\S+\.\S+$/.test(email))||typeof env.SST_LOGIN_LIMIT_SECRET!=='string'||Buffer.byteLength(env.SST_LOGIN_LIMIT_SECRET)<32)return fail(503,'homologation_disabled');
-  if(activity||recommendation){
+  if(profilePhoto||correctionPhoto){
+   if(env.SST_CIPA_PHOTO_HOST_QA!=='true')return fail(503,'photo_disabled');
+   if(profilePhoto){
+    if(profilePhoto[1]!==ids[0]||profilePhoto[2]!==ids[1]||profilePhoto[3]!==ids[2])return fail(403,'forbidden');
+    if(!(profilePhoto[4]?['POST']:['GET','PUT']).includes(request.method))return fail(405,'method_not_allowed');
+   }else{
+    if(!uuid.test(env.SST_CIPA_QA_OBSERVATION??'')||!uuid.test(env.SST_CIPA_QA_CORRECTION??''))return fail(503,'photo_disabled');
+    if(correctionPhoto[1]!==ids[0]||correctionPhoto[2]!==env.SST_CIPA_QA_OBSERVATION||correctionPhoto[3]!==env.SST_CIPA_QA_CORRECTION)return fail(403,'forbidden');
+    if(!(correctionPhoto[4]?['GET']:['GET','PUT']).includes(request.method))return fail(405,'method_not_allowed');
+   }
+   if(request.method!=='GET'&&env.SST_CIPA_PHOTO_WRITE_QA!=='true')return fail(503,'photo_write_disabled');
+  }else if(activity||recommendation){
    if(env.SST_CIPA_ACTIVITY_HOST_QA!=='true')return fail(503,'activity_disabled');
    if(activity){
     const schedule=activity[3]==='inspection-schedules',record=env[schedule?'SST_CIPA_QA_SCHEDULE':'SST_CIPA_QA_ACTION'];
@@ -71,6 +84,13 @@ export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatab
    const matches=r=>r?.ok===true&&r.memberOnly===true&&r.profile?.profileReady===true&&r.profile.companyId===ids[0]&&r.profile.mandateId===ids[1]&&r.profile.memberId===ids[2];
    const deny=()=>Object.assign(Error('forbidden'),{code:'42501'});
    const scoped=async(subject,fn)=>transaction(subject,async q=>{
+    if(profilePhoto||correctionPhoto){
+     const r=(await q('SELECT auditar_sst.cipa_member_portal_reminders_v1() AS result',[])).rows[0]?.result;
+     if(!matches(r))throw deny();
+     if(correctionPhoto&&(!Array.isArray(r.observations)||!r.observations.some(x=>x.id===correctionPhoto[2]&&x.companyId===ids[0]&&x.mandateId===ids[1]&&x.assignedMemberId===ids[2]&&x.hasScheduledRecommendation===true)))throw deny();
+     // Existing SQL verifies own profile, report ownership, revision and immutable photo hashes.
+     return fn(q);
+    }
     if(activity||recommendation){
      const r=(await q('SELECT auditar_sst.cipa_member_portal_reminders_v1() AS result',[])).rows[0]?.result;
      if(!matches(r))throw deny();
@@ -105,7 +125,7 @@ export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatab
     return r;
    });
    const verify=login?auth.verify:async t=>{if(t!==token.slice(7))throw Error();return verified;};
-   const router=(meeting||publication||activity||recommendation)?createCipaStaffRouter({verify,transaction:scoped}):createCipaMemberRouter({verify,login:async(candidate,password)=>candidate===email?auth.login(candidate,password):null,transaction:scoped,limitLogin});
+   const router=(meeting||publication||activity||recommendation||profilePhoto||correctionPhoto)?createCipaStaffRouter({verify,transaction:scoped}):createCipaMemberRouter({verify,login:async(candidate,password)=>candidate===email?auth.login(candidate,password):null,transaction:scoped,limitLogin});
    const result=await router(request);
    if(!result)return fail(404,'not_found');
    const safeHeaders=new Headers(result.headers);safeHeaders.set('X-Robots-Tag','noindex, nofollow');

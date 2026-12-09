@@ -172,3 +172,62 @@ test('technical review, action creation and schedule cancellation never enter me
  }
  assert.equal(a.counts().opened,0);
 });
+
+const correctionId='22222222-2222-4222-8222-222222222222';
+const photoPath='/observations/'+observationId+'/corrections/'+correctionId+'/photos';
+const profilePath='/mandates/'+ids[1]+'/members/'+ids[2]+'/profile-photo';
+const jpeg=Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9','hex');
+const jpeg64=jpeg.toString('base64');
+function photoSetup({flag=true,write=false,revoked=false,wrongMember=false,corrupt=false}={}){
+ let opened=0,closed=0,operations=[];
+ const settings={...env,SST_CIPA_PHOTO_HOST_QA:String(flag),SST_CIPA_PHOTO_WRITE_QA:String(write),SST_CIPA_QA_OBSERVATION:observationId,SST_CIPA_QA_CORRECTION:correctionId};
+ const h=createHostedCipaMember({env:settings,Pool:class{constructor(){opened++;}async end(){closed++;}},preflight:async()=>({ok:true}),makeAuth:()=>({verify:async()=> 'qa-sub'}),makeDatabase:()=>({transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.equal(s,'qa-sub');
+  if(sql.includes('cipa_member_portal_reminders_v1'))return {rows:[{result:{ok:true,memberOnly:true,profile:{profileReady:!revoked,companyId:ids[0],mandateId:ids[1],memberId:wrongMember?ids[0]:ids[2]},observations:[{id:observationId,companyId:ids[0],mandateId:ids[1],assignedMemberId:ids[2],hasScheduledRecommendation:true}]}}]};
+  assert.equal(args[0],ids[0]);
+  const {createHash}=await import('node:crypto');
+  const sha256=corrupt?'0'.repeat(64):createHash('sha256').update(jpeg).digest('hex');
+  operations.push({sql,args,mode:args[3]});
+  if(sql.includes('cipa_profile_photo_v1')){
+   assert.equal(args[1],ids[1]);assert.equal(args[2],ids[2]);
+   return {rows:[{result:{ok:true,memberId:ids[2],revision:1,hasPhoto:args[3]!=='remove',base64:jpeg64,sha256}}]};
+  }
+  assert.equal(args[1],observationId);assert.equal(args[2],correctionId);
+  const phase=args[3]==='get'?JSON.parse(args[4]).phase:null;
+  return {rows:[{result:{ok:true,reportId:correctionId,phase,mime:'image/jpeg',base64:jpeg64,sha256,photos:[],saved:2}}]};
+ })})});
+ return {h,operations,counts:()=>({opened,closed})};
+}
+test('photos default closed; unrelated member or correction rejected before DB',async()=>{
+ const a=photoSetup({flag:false});assert.equal((await a.h(activityReq(profilePath))).status,503);
+ const b=photoSetup();assert.equal((await b.h(activityReq(profilePath.replace(ids[2],ids[0])))).status,403);
+ assert.equal((await b.h(activityReq(photoPath.replace(correctionId,actionId)))).status,403);
+ assert.equal((await b.h(activityReq(profilePath,'PUT',{baseVersion:0,base64:jpeg64,confirmed:true}))).status,503);
+ assert.equal(b.counts().opened,0);
+});
+test('profile and private correction photo reads retain original routes and integrity checks',async()=>{
+ const a=photoSetup();
+ const profile=await a.h(activityReq(profilePath));assert.equal(profile.status,200);assert.equal((await profile.json()).base64,jpeg64);
+ assert.equal((await a.h(activityReq(photoPath))).status,200);
+ for(const phase of ['before','after']){
+  const r=await a.h(activityReq(photoPath+'/'+phase));assert.equal(r.status,200);
+  assert.equal(r.headers.get('content-type'),'image/jpeg');assert.deepEqual(Buffer.from(await r.arrayBuffer()),jpeg);
+ }
+ assert.deepEqual(a.operations.map(x=>x.mode),['read','list','get','get']);assert.deepEqual(a.counts(),{opened:4,closed:4});
+ const b=photoSetup({corrupt:true});assert.equal((await b.h(activityReq(profilePath))).status,503);assert.equal((await b.h(activityReq(photoPath+'/before'))).status,503);
+});
+test('own photo save/remove and correction pair require explicit confirmation',async()=>{
+ const a=photoSetup({write:true});
+ assert.equal((await a.h(activityReq(profilePath,'PUT',{baseVersion:0,base64:jpeg64,confirmed:false}))).status,400);
+ assert.equal((await a.h(activityReq(profilePath,'PUT',{baseVersion:0,base64:jpeg64,confirmed:true}))).status,200);
+ assert.equal((await a.h(activityReq(profilePath+'/remove','POST',{baseVersion:1,confirmed:true}))).status,200);
+ const pair={before:{mime:'image/jpeg',base64:jpeg64},after:{mime:'image/jpeg',base64:Buffer.concat([jpeg.subarray(0,-2),Buffer.from([1]),jpeg.subarray(-2)]).toString('base64')}};
+ assert.equal((await a.h(activityReq(photoPath,'PUT',{...pair,confirmedPrivacyReview:false}))).status,400);
+ assert.equal((await a.h(activityReq(photoPath,'PUT',{...pair,confirmedPrivacyReview:true}))).status,200);
+ assert.deepEqual(a.operations.map(x=>x.mode),['save','remove','save']);
+});
+test('revoked or mismatched membership cannot access either photo route',async()=>{
+ for(const opts of [{revoked:true},{wrongMember:true}]){
+  const a=photoSetup(opts);assert.equal((await a.h(activityReq(profilePath))).status,403);assert.equal((await a.h(activityReq(photoPath))).status,403);assert.equal(a.operations.length,0);
+ }
+});
