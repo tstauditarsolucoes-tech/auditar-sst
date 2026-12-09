@@ -173,3 +173,14 @@ test('validity control and mail preferences have fixed parameters and distinct w
  assert.equal((await invoke('clientPortalEmailPrefsSave',[c,{...pref,[role==='cliente'?'apoio':'respostas']:true}])).status,400);
  }
 });
+
+test('panel update email settings accept only an administrative company toggle',async()=>{
+ const c='00000000-0000-4000-8000-000000000001';
+ for(const role of ['admin','tecnico','cliente']){
+ const calls=[],transaction=async(subject,fn)=>fn(async(sql,args)=>{calls.push([sql,args]);if(sql.includes('panel_session_v1'))return {rows:[{result:{ok:true,role}}]};if(sql.includes('original_visible_catalog_v1'))return {rows:[{result:{ok:true,company:{id:c}}}]};if(sql.includes('panel_update_email_admin_v1'))return {rows:[{result:{ok:true,deliveryConfigured:false}}]};throw Error('unexpected SQL');});
+ const invoke=args=>runReportExtension({payload:{method:'clientPortalPanelEmailSave',args},subject:'qa',transaction});
+ assert.equal((await invoke([c,{enabled:true}])).status,role==='admin'?200:403);
+ if(role==='admin')assert.deepEqual(calls.at(-1)[1],[c,'{"enabled":true}']);
+ for(const value of [{enabled:'true'},{enabled:true,email:'qa@example.test'},null])assert.equal((await invoke([c,value])).status,400);
+ }
+});
