@@ -11,7 +11,8 @@ const reply=(status,data)=>Response.json(data,{status,headers});
 export default {async fetch(request,env){
  const u=new URL(request.url);
  if(request.method!=='GET'||u.pathname!=='/api/qa/r2-binding'||u.search)return reply(404,{ok:false});
- if(Date.now()>Number(env.SST_QA_EXPIRES)||env.SST_QA_ENABLED!=='true')return reply(410,{ok:false});
+ const expires=Number(env.SST_QA_EXPIRES);
+ if(!Number.isSafeInteger(expires)||expires<=Date.now()||env.SST_QA_ENABLED!=='true')return reply(410,{ok:false});
  try{
   const storage=createR2BridgeStorage(env.SST_MEDIA);
   const req={bucket,key,body,contentType:'application/pdf',ifNoneMatch:'*'};
