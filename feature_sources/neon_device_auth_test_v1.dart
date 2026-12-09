@@ -264,5 +264,40 @@ Future<void> main()async{
  registration.logout();
  await fails(()async{await registration.originalTechnicianDetail(other);},'forbidden');
  check(registrationCalls==6,'no requests after logout');
+ // New company lifecycle: exact administrative scope and verified status.
+ var lifecycleActive=true, lifecycleCalls=0, badLifecycle=false;
+ final lifecycle=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+   sender:(method,uri,bearer,body)async{
+     if(uri.path=='/api/v1/auth/device-login'||uri.path=='/api/v1/device/session'){
+       final p=companyProfile();
+       p['companies']=lifecycleActive?[{'id':c,'legacyId':'qa-company','name':'QA Company','role':'auditar_admin'}]:[];
+       p['requiresCompanyAssignment']=!lifecycleActive;
+       return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':t,'profile':p}));
+     }
+     lifecycleCalls++;check(bearer==t,'company lifecycle token');
+     if(uri.path=='/api/v1/device/admin/company-directory'){
+       check(method=='GET'&&body==null&&uri.queryParameters['limit']=='20'&&uri.queryParameters['offset']=='0','company directory paging');
+       return CentralResponse(200,jsonEncode({'ok':true,'limit':20,'offset':0,'items':[{'id':c,'legacyId':'qa-company','name':'QA Company','active':lifecycleActive,'lifecycleEligible':!badLifecycle}]}));
+     }
+     check(uri.path=='/api/v1/device/admin/company-directory/'+c+'/status'&&method=='PUT','exact lifecycle path');
+     lifecycleActive=jsonDecode(body!)['active'] as bool;
+     return CentralResponse(200,jsonEncode({'ok':true,'id':c,'active':badLifecycle?!lifecycleActive:lifecycleActive}));
+   });
+ admin=false;await lifecycle.login('qa@example.com','qa-password');
+ await fails(()async{await lifecycle.originalCompanyDirectory(limit:20);},'forbidden');
+ admin=true;await lifecycle.login('qa@example.com','qa-password');
+ check(lifecycleCalls==0,'non-admin directory denied locally');
+ check((await lifecycle.originalCompanyDirectory(limit:20)).single['active']==true,'active directory');
+ await lifecycle.setOriginalCompanyActive(c,false);
+ check(lifecycle.profile!.companies.isEmpty,'archived company absent from profile');
+ check((await lifecycle.originalCompanyDirectory(limit:20)).single['active']==false,'archived directory');
+ badLifecycle=true;
+ await fails(()async{await lifecycle.originalCompanyDirectory(limit:20);},'invalid_response');
+ badLifecycle=false;
+ await lifecycle.setOriginalCompanyActive(c,true);
+ check(lifecycle.profile!.companies.single.id==c,'restored company in profile');
+ lifecycle.logout();
+ await fails(()async{await lifecycle.setOriginalCompanyActive(c,false);},'forbidden');
+ check(lifecycleCalls==5,'closed session cannot write');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }
