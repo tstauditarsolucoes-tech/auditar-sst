@@ -1,0 +1,119 @@
+name: Auditar SST - avisos automáticos
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+permissions: {}
+concurrency:
+  group: auditar-panel-email-delivery
+  cancel-in-progress: false
+jobs:
+  delivery:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: auditar-email
+    steps:
+      - name: Verificar cliente PostgreSQL
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Verificar integração ou processar avisos autorizados
+        env:
+          AUDITAR_GMAIL: ${{ secrets.SST_PANEL_MAIL_FROM }}
+          AUDITAR_APP_PASSWORD: ${{ secrets.SST_GMAIL_APP_PASSWORD }}
+          AUDITAR_DATABASE: ${{ secrets.SST_PANEL_MAIL_DATABASE_URL }}
+          AUDITAR_EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import os, re, ssl, smtplib, json, subprocess
+          from urllib.parse import urlsplit, urlunsplit, urlencode
+          from email.message import EmailMessage
+          from email.utils import formataddr
+          sender = os.environ.get('AUDITAR_GMAIL','').strip()
+          password = ''.join(os.environ.get('AUDITAR_APP_PASSWORD','').split())
+          uri = os.environ.get('AUDITAR_DATABASE','').strip()
+          check_only = os.environ.get('AUDITAR_EVENT') != 'schedule'
+          if not uri:
+              print('DATABASE_SECRET_REQUIRED: adicione SST_PANEL_MAIL_DATABASE_URL no ambiente auditar-email.')
+              raise SystemExit(1 if check_only else 0)
+          if not re.fullmatch(r'[A-Za-z0-9._+-]+@gmail\.com',sender,re.I) or not re.fullmatch(r'[A-Za-z0-9]{16}',password):
+              raise SystemExit('MAIL_CONFIGURATION_REQUIRED')
+          try:
+              u = urlsplit(uri)
+              if u.scheme not in ('postgres','postgresql') or u.username != 'auditar_panel_mail_login' or not u.password or not u.hostname or not re.fullmatch(r'ep-divine-butterfly-bea0o7k0(?:-pooler)?\.c-9\.us-east-2\.aws\.neon\.tech',u.hostname) or u.path != '/neondb' or u.fragment:
+                  raise ValueError()
+              uri = urlunsplit((u.scheme,u.netloc,u.path,urlencode({'sslmode':'verify-full','sslrootcert':'/etc/ssl/certs/ca-certificates.crt','connect_timeout':'10'}),''))
+          except Exception:
+              raise SystemExit('DATABASE_CONNECTION_NOT_ALLOWED: use somente o login dedicado do Neon.')
+          db_env = {'PATH':os.environ['PATH'],'PGDATABASE':uri}
+          def query(sql):
+              result = subprocess.run(['psql','-X','-qAt','-v','ON_ERROR_STOP=1','-c','BEGIN; SET LOCAL ROLE auditar_panel_mail_worker; SET LOCAL statement_timeout = 10000; '+sql+'; COMMIT;'],env=db_env,capture_output=True,text=True,timeout=25)
+              if result.returncode != 0:
+                  raise RuntimeError('database query failed')
+              lines = [x for x in result.stdout.splitlines() if x.strip()]
+              if len(lines)!=1:
+                  raise RuntimeError('unexpected database response')
+              return lines[0]
+          def health(stage):
+              assert stage in ('ready','smtp_verified','processed','failed')
+              return json.loads(query("SELECT auditar_sst.panel_update_email_worker_check_v1('"+stage+"')"))
+          def claim():
+              return json.loads(query('SELECT auditar_sst.panel_update_email_claim_v1()'))
+          def finish(job_id,accepted):
+              assert re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',job_id)
+              provider_id = "'auditar-panel-"+job_id+"'" if accepted else 'NULL'
+              return query("SELECT auditar_sst.panel_update_email_finish_v1('"+job_id+"'::uuid,"+('true' if accepted else 'false')+","+provider_id+")") == 't'
+          def valid_recipient(address):
+              return isinstance(address,str) and len(address)<=254 and re.fullmatch(r'[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+',address) and not address.lower().endswith('.local')
+          count = {'accepted':0,'failed':0,'skipped':0}
+          db_ready = False
+          try:
+              status = health('ready')
+              if status.get('ok') is not True:
+                  raise RuntimeError()
+              db_ready = True
+              if not check_only and status.get('due') == 0 and status.get('smtpVerifiedRecently') is True:
+                  print('PANEL_MAIL_IDLE: nenhuma alteração aguardando envio.')
+                  raise SystemExit(0)
+              with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=20) as smtp:
+                  smtp.login(sender,password)
+                  health('smtp_verified')
+                  if check_only:
+                      print('PANEL_MAIL_READY: conexão restrita Neon e autenticação Gmail aprovadas; nenhum aviso enviado.')
+                      raise SystemExit(0)
+                  for _ in range(10):
+                      job = claim()
+                      if job.get('state') == 'empty':
+                          break
+                      if job.get('state') == 'skipped':
+                          count['skipped'] += 1
+                          continue
+                      job_id,recipient = job.get('id'),job.get('to')
+                      if job.get('state') != 'claimed' or not isinstance(job_id,str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',job_id) or not valid_recipient(recipient):
+                          raise RuntimeError('invalid claim')
+                      msg = EmailMessage()
+                      msg['From'] = formataddr(('Auditar Soluções — SST',sender))
+                      msg['To'] = recipient
+                      msg['Subject'] = 'Auditar SST — Seu painel foi atualizado'
+                      msg['Message-ID'] = '<auditar-panel-'+job_id+'@gmail.com>'
+                      msg.set_content('Olá!\n\nO painel de acompanhamento de Segurança e Saúde do Trabalho da sua empresa recebeu novas atualizações.\n\nAcesse o sistema para consultar as informações, relatórios e acompanhar as adequações:\nhttps://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech/\n\nAtenciosamente,\nAuditar Soluções\nSegurança e Saúde do Trabalho')
+                      try:
+                          accepted = not smtp.send_message(msg,from_addr=sender,to_addrs=[recipient])
+                      except Exception:
+                          accepted = False
+                      count['accepted' if accepted else 'failed'] += 1
+                      if not finish(job_id,accepted) or not accepted:
+                          raise RuntimeError('unconfirmed delivery, no automatic replay')
+                  health('processed')
+                  print('PANEL_MAIL_PROCESSED: '+json.dumps(count))
+          except Exception:
+              if db_ready:
+                  try:
+                      health('failed')
+                  except Exception:
+                      pass
+              raise SystemExit('PANEL_MAIL_NOT_CONFIRMED: confira o histórico; nenhum reenvio automático.')
+          PY
