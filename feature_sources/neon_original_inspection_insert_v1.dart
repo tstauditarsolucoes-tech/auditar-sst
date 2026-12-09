@@ -3,6 +3,7 @@
 import 'package:sqflite_common/sqlite_api.dart';
 import 'package:uuid/uuid.dart';
 import 'neon_original_session_v1.dart';
+import 'neon_device_auth_v1.dart';
 import 'neon_original_company_map_v1.dart';
 import 'neon_original_save_bridge_v1.dart';
 import 'neon_sync_outbox_v1.dart';
@@ -11,17 +12,15 @@ const neonOriginalSaveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SAVE_QA',defaul
 const _qaDb=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_DB_NAME');
 const _platform=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_PLATFORM');
 class NeonOriginalInspectionInsert {
- static Future<int> insert(Database db,Map<String,Object?> row,
-    Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite)async{
-  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db,row);
+ static bool _syncing=false;
+ static Future<NeonOriginalSaveBridge> _attach(Database db,NeonDeviceAuth auth,String company)async{
   final name=db.path.replaceAll('\\','/').split('/').last;
   if(_qaDb.isEmpty||_qaDb!=name||!_qaDb.startsWith('sst-neon-qa-')||
      !const ['android','windows','web'].contains(_platform)){
    throw StateError('Banco descartável de homologação não autorizado.');
   }
-  final auth=NeonOriginalSession.auth,profile=auth?.profile;
-  final id=row['id'],company=row['company_id'];
-  if(auth==null||profile==null||profile.legacyUserId==null||id is! String||company is! String){
+  final profile=auth.profile;
+  if(profile==null||profile.legacyUserId==null){
    throw StateError('Vistoria sem empresa autorizada.');
   }
   final map=NeonOriginalCompanyMap.fromProfile(profile,profile.legacyUserId!,company);
@@ -39,7 +38,44 @@ class NeonOriginalInspectionInsert {
   });
   final outbox=NeonOutbox(db,account:map.account,companyId:map.centralCompanyId,
    epoch:auth.epoch,deviceId:device,platform:_platform,newOperationId:()=>const Uuid().v4());
-  final bridge=NeonOriginalSaveBridge(mapping:map,outbox:outbox,authorized:authorized,isolatedQaCopy:true);
+  return NeonOriginalSaveBridge(mapping:map,outbox:outbox,authorized:authorized,isolatedQaCopy:true);
+ }
+ /// Reuse the original foreground sync coordinator. Only scopes with an
+ /// already recorded explicit QA edit are eligible; no legacy queue scan.
+ /// Pull remains separately enabled because historical overlap needs review.
+ static Future<bool> synchronize(Database db)async{
+  if(!neonOriginalQa||!neonOriginalSaveQa||_syncing)return false;
+  final auth=NeonOriginalSession.auth,profile=auth?.profile;
+  if(auth==null||profile==null||profile.legacyUserId==null)return false;
+  final name=db.path.replaceAll('\\\\','/').split('/').last;
+  if(_qaDb.isEmpty||_qaDb!=name||!_qaDb.startsWith('sst-neon-qa-'))return false;
+  _syncing=true;
+  try{
+   // No network before a verified explicit edit in this account's queue.
+   final exists=await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='neon_pending_v1'");
+   if(exists.isEmpty)return false;
+   var didWork=false;
+   for(final company in profile.companies){
+    if(company.legacyId==null)continue;
+    if(!identical(NeonOriginalSession.auth,auth))break;
+    final bridge=await _attach(db,auth,company.legacyId!);
+    try{
+     await bridge.initialize();
+     if((await bridge.outbox.pending()).isEmpty)continue;
+     final result=await bridge.pushPending(auth.transportFor(company.id),maxBatches:2);
+     didWork=didWork||result['accepted']!>0;
+    }finally{bridge.close();}
+   }
+   return didWork;
+  }finally{_syncing=false;}
+ }
+
+ static Future<int> insert(Database db,Map<String,Object?> row,
+    Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite)async{
+  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db,row);
+  final auth=NeonOriginalSession.auth,id=row['id'],company=row['company_id'];
+  if(auth==null||id is! String||company is! String)throw StateError('Vistoria sem empresa autorizada.');
+  final bridge=await _attach(db,auth,company);
   try{
    await bridge.initialize();
    late int result;
