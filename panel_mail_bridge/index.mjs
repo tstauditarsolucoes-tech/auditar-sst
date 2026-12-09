@@ -8,8 +8,8 @@ const jwks=createRemoteJWKSet(new URL(issuer+'/.well-known/jwks'),{timeoutDurati
 const json=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export function authorizedRun(c){
- if(c.repository!==repository||String(c.repository_id)!=='1351711948'||String(c.repository_owner_id)!=='322907676'||c.environment!=='auditar-email'||c.ref!=='refs/heads/main'||c.workflow_ref!==workflow||c.runner_environment!=='github-hosted'||!['schedule','workflow_dispatch'].includes(c.event_name)||!/^\d{1,20}$/.test(String(c.run_id))||!/^\d{1,6}$/.test(String(c.run_attempt)))return null;
- return {key:String(c.run_id)+':'+String(c.run_attempt),manual:c.event_name==='workflow_dispatch'};
+ if(c.repository!==repository||String(c.repository_id)!=='1351711948'||String(c.repository_owner_id)!=='322907676'||c.environment!=='auditar-email'||c.ref!=='refs/heads/main'||c.workflow_ref!==workflow||c.runner_environment!=='github-hosted'||!['schedule','workflow_dispatch','push'].includes(c.event_name)||!/^\d{1,20}$/.test(String(c.run_id))||!/^\d{1,6}$/.test(String(c.run_attempt)))return null;
+ return {key:String(c.run_id)+':'+String(c.run_attempt),manual:c.event_name!=='schedule'};
 }
 export function createHandler({verify,query}){
  return async request=>{
