@@ -358,6 +358,19 @@ def apply(root,sources):
         print('ORIGINAL_SYNC_COORDINATOR_BOUND_QA_ONLY')
     else:
         raise ValueError('ORIGINAL_INSPECTION_INSERT_REVIEW_REQUIRED')
+    # Keep the original route and screen name; QA must never invoke Apps Script
+    # user management, nor imply that pending registration is available.
+    users=lib/'screens/users_screen.dart'
+    us=users.read_text(encoding='utf-8')
+    if 'class _UsersScreenState' not in us: raise ValueError('ORIGINAL_USERS_SCREEN_REVIEW_REQUIRED')
+    pos=us.index('class _UsersScreenState')
+    prefix,body=us[:pos],us[pos:]
+    body=inject(body,r'void initState\(\)\s*\{\s*super\.initState\(\);',"    if(neonOriginalQa)return;")
+    body=inject(body,r'Widget build\(BuildContext context\)\s*\{',"    if(neonOriginalQa)return const NeonOriginalUserDirectory();")
+    us="import '../neon_pilot/neon_original_session_v1.dart';\nimport 'neon_original_user_directory.dart';\n"+prefix+body
+    users.write_text(us,encoding='utf-8',newline='\n')
+    shutil.copyfile(sources/'neon_original_user_directory_v1.dart',lib/'screens/neon_original_user_directory.dart')
+    print('ORIGINAL_USERS_SCREEN_BOUND_READ_ONLY_QA')
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')

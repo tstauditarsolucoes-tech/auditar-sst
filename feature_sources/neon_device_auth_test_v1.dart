@@ -200,5 +200,30 @@ Future<void> main()async{
  companyAuth.logout();
  await fails(()async{await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');},'forbidden');
  check(companyWrites==3,'closed session cannot create companies');
+
+ // Original admin directory: only verified global administration, bounded page,
+ // no write methods, malformed replies rejected, and no stale response after logout.
+ var directoryReads=0, directoryBad=false;
+ final directory=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+  sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login')return companySession();
+   directoryReads++;
+   check(method=='GET'&&uri.path=='/api/v1/device/admin/users'&&bearer==t&&body==null,'directory read only');
+   check(uri.queryParameters['limit']=='10'&&uri.queryParameters['offset']=='0','bounded page');
+   return CentralResponse(200,jsonEncode({'ok':true,'readOnly':!directoryBad,'limit':10,'offset':0,'items':[
+    {'id':c,'name':'QA','role':'tecnico','active':false,'legacyActive':true,'allCompanies':false}
+   ]}));
+  });
+ await fails(()async{await directory.originalAdminUsers(limit:10);},'forbidden');
+ admin=false;await directory.login('qa@example.com','qa-password');
+ await fails(()async{await directory.originalAdminUsers(limit:10);},'forbidden');
+ directory.logout();admin=true;await directory.login('qa@example.com','qa-password');
+ await fails(()async{await directory.originalAdminUsers(limit:101);},'invalid_request');
+ check(directoryReads==0,'invalid and non-admin reads never reach API');
+ final dir=await directory.originalAdminUsers(limit:10);
+ check(dir.length==1&&dir.single['active']==false,'directory rows preserved');
+ directoryBad=true;await fails(()async{await directory.originalAdminUsers(limit:10);},'invalid_response');
+ directory.logout();await fails(()async{await directory.originalAdminUsers(limit:10);},'forbidden');
+ check(directoryReads==2,'closed session cannot read directory');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }
