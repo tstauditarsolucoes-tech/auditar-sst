@@ -1,4 +1,4 @@
-name: SST - transferir V47 avisos homologados
+name: SST - transferir V48 status de e-mail homologado
 on:
   push:
     branches: ['feature/neon-central-integracao-20261207']
@@ -21,8 +21,8 @@ jobs:
     steps:
       - name: Retrieve previously published public CI artifact
         run: |
-          gh run download 48192494635 -n auditar-sst-neon-functions-qa -D /tmp/verified
-          echo '5aa0945fad5322bf2f490a2557054caf40b1a8a5f1e0cb6f282a2eb7aaaaa4e0  /tmp/verified/function.zip' | sha256sum -c -
+          gh run download 48347411072 -n auditar-sst-neon-functions-qa -D /tmp/verified
+          echo '0e6599f50453a4d077e9920642ca6bfb5c7143f9cb4c9ff1872f6f0e0678b0a0  /tmp/verified/function.zip' | sha256sum -c -
       - name: Transfer verified bundle segment
         run: |
           python3 - <<'PY'
@@ -31,6 +31,6 @@ jobs:
           i=int(os.environ['PART'])
           part=b[i*84000:(i+1)*84000]
           for j in range(0,len(part),1000):
-              print(f'NEONV47:{i}:{j:06d}:{part[j:j+1000]}')
-          print(f'NEONV47END:{i}:{len(part)}')
+              print(f'NEONV48:{i}:{j:06d}:{part[j:j+1000]}')
+          print(f'NEONV48END:{i}:{len(part)}')
           PY
