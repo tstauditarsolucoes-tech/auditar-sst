@@ -28,6 +28,29 @@ jobs:
           persist-credentials: false
       - run: python3 tools/patch_equipment_ready_checklists_v1.py --self-test
       - run: python3 tools/patch_checklist_name_search_v1.py --self-test
+      - name: Verificar ligacao da gravacao original da vistoria
+        run: |
+          PYTHONPATH=tools python3 - <<'PY'
+          from patch_neon_original_entry_qa_v1 import bind_original_inspection_insert
+          source="""class AppDatabase {
+            Future<void> insertInspection(Inspection inspection) async {
+              final db = await database;
+              await db.insert('inspections', inspection.toMap(),
+                conflictAlgorithm: ConflictAlgorithm.replace);
+            }
+            Future<void> other() async {
+              await db.insert('inspections', data);
+            }
+          }
+          """
+          result=bind_original_inspection_insert(source)
+          assert result is not None
+          assert result.count('NeonOriginalInspectionInsert.insert(')==1
+          assert "neonTx.insert('inspections', neonRow," in result
+          assert "await db.insert('inspections', data);" in result
+          assert bind_original_inspection_insert(source.replace('inspection.toMap()', 'unknown(inspection)')) is None
+          print('ORIGINAL_INSPECTION_INSERT_CONTRACT_OK')
+          PY
   android:
     needs: catalog
     env:
