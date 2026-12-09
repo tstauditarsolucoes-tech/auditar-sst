@@ -47,7 +47,7 @@ class NeonOriginalInspectionInsert {
   if(!neonOriginalQa||!neonOriginalSaveQa||_syncing)return false;
   final auth=NeonOriginalSession.auth,profile=auth?.profile;
   if(auth==null||profile==null||profile.legacyUserId==null)return false;
-  final name=db.path.replaceAll('\\\\','/').split('/').last;
+  final name=db.path.replaceAll('\\','/').split('/').last;
   if(_qaDb.isEmpty||_qaDb!=name||!_qaDb.startsWith('sst-neon-qa-'))return false;
   _syncing=true;
   try{
@@ -56,7 +56,7 @@ class NeonOriginalInspectionInsert {
    if(exists.isEmpty)return false;
    var didWork=false;
    for(final company in profile.companies){
-    if(company.legacyId==null)continue;
+    if(company.legacyId==null||!const ['technician','auditar_admin'].contains(company.role))continue;
     if(!identical(NeonOriginalSession.auth,auth))break;
     final bridge=await _attach(db,auth,company.legacyId!);
     try{
