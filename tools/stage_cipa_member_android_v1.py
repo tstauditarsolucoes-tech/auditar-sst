@@ -32,6 +32,7 @@ pairs={
     "feature_sources/neon_cipa_photo_test_v1.dart": "test/neon_cipa_photo_test.dart",
     "feature_sources/neon_cipa_minutes_publication_v1.dart":
       "lib/screens/neon_cipa_minutes_publication.dart",
+    "feature_sources/neon_cipa_work_draft_v1.dart": "lib/screens/neon_cipa_work_draft.dart",
     "feature_sources/neon_cipa_minutes_draft_v1.dart": "lib/services/neon_cipa_minutes_draft.dart",
     "feature_sources/neon_cipa_minutes_draft_test_v1.dart": "test/neon_cipa_minutes_draft_test.dart",
     "feature_sources/neon_cipa_meeting_editor_v1.dart":

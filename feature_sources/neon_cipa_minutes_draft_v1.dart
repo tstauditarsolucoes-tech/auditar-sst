@@ -27,7 +27,21 @@ class NeonCipaMinutesDraftStore {
  static bool get supported=>!kIsWeb&&(defaultTargetPlatform==TargetPlatform.android||defaultTargetPlatform==TargetPlatform.windows);
  void _check(String key){
   if(!supported)throw StateError('Rascunho protegido indisponível neste dispositivo.');
-  if(!RegExp(r'^cipa\.minutes\.v1\.[a-f0-9]{64}$').hasMatch(key))throw StateError('Escopo inválido.');
+  if(!RegExp(r'^cipa\.(minutes|inspection|progress)\.v1\.[a-f0-9]{64}).hasMatch(key))throw StateError('Escopo inválido.');
+ }
+ Future<NeonCipaMinutesDraft?> read(String key)async{
+  _check(key);
+  final raw=await _storage.read(key:key);
+  return raw==null?null:NeonCipaMinutesDraft.decode(raw);
+ }
+ Future<void> write(String key,NeonCipaMinutesDraft draft)async{
+  _check(key);await _storage.write(key:key,value:draft.encode());
+ }
+ Future<void> remove(String key)async{
+  _check(key);await _storage.delete(key:key);
+ }
+}
+).hasMatch(key))throw StateError('Escopo inválido.');
  }
  Future<NeonCipaMinutesDraft?> read(String key)async{
   _check(key);

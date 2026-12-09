@@ -147,10 +147,15 @@ class CipaGuidedInspectionDialog extends StatefulWidget {
     this.initialCategory,this.initialPlace,
     this.memberName='',this.companyName='',
     this.memberRole='',this.mandateLabel='',
+    this.embedded=false,this.initialDraft,this.onSaveDraft,this.onClose,
   });
   final Future<void> Function(String place,String note) onSend;
   final String? initialCategory,initialPlace;
   final String memberName,companyName,memberRole,mandateLabel;
+  final bool embedded;
+  final Map<String,dynamic>? initialDraft;
+  final Future<void> Function(Map<String,dynamic>)? onSaveDraft;
+  final VoidCallback? onClose;
 
   @override
   State<CipaGuidedInspectionDialog> createState()=>
@@ -178,6 +183,13 @@ class _CipaGuidedInspectionDialogState
     final initial=widget.initialPlace?.trim()??'';
     if(initial.length>=2&&initial.length<=120)place.text=initial;
     _resetAnswers();
+    final d=widget.initialDraft;
+    if(d!=null){
+      final c=d['category'],p=d['place'],o=d['observation'],a=d['answers'];
+      if(c is String&&(CipaGuidedInspection.questions.containsKey(c)||CipaGuidedInspection.sectorQuestions.containsKey(c))&&p is String&&p.length<=120&&o is String&&o.length<=250&&a is List&&a.length==3&&a.every((v)=>v==null||const ['Sim','Não','Não sei/não verifiquei'].contains(v))){
+        category=c;place.text=p;observation.text=o;answers=a.cast<String?>();
+      }
+    }
   }
   void _resetAnswers() {
     answers=List<String?>.filled(
@@ -198,6 +210,14 @@ class _CipaGuidedInspectionDialogState
     }
   }
 
+  Map<String,dynamic> _draft()=>{'category':category,'place':place.text,'observation':observation.text,'answers':List<String?>.of(answers)};
+  Future<void> _saveLocal() async {
+    if(sending||widget.onSaveDraft==null)return;
+    setState((){sending=true;error='';});
+    try{await widget.onSaveDraft!(_draft());if(mounted)setState(()=>error='Rascunho salvo neste dispositivo. Não enviado.');}
+    catch(_){if(mounted)setState(()=>error='Não foi possível salvar o rascunho protegido.');}
+    finally{if(mounted)setState(()=>sending=false);}
+  }
   Future<void> _send() async {
     if(sending||page!=4||place.text.trim().length<2||
         answers.any((answer)=>answer==null))return;
@@ -206,8 +226,9 @@ class _CipaGuidedInspectionDialogState
       final note=CipaGuidedInspection.summary(
         place:place.text,category:category,
         answers:answers.cast<String>(),observation:observation.text);
+      if(widget.onSaveDraft!=null)await widget.onSaveDraft!(_draft());
       await widget.onSend(place.text.trim(),note);
-      if(mounted)Navigator.of(context).pop(true);
+      if(mounted){if(widget.embedded){widget.onClose?.call();}else{Navigator.of(context).pop(true);}}
     } catch (_) {
       if(mounted)setState(()=>error='Envio não confirmado. '
         'Confira a conexão e consulte o histórico antes de tentar novamente.');
@@ -220,9 +241,7 @@ class _CipaGuidedInspectionDialogState
     final questions=CipaGuidedInspection.questionsFor(category);
     final step=page;
     final answered=answers.where((a)=>a!=null).length;
-    return AlertDialog(
-      title:const Text('Minha Vistoria CIPA'),
-      content:SizedBox(width:460,child:SingleChildScrollView(
+    final content=SizedBox(width:460,child:SingleChildScrollView(
         child:Column(
           mainAxisSize:MainAxisSize.min,
           crossAxisAlignment:CrossAxisAlignment.stretch,
@@ -331,18 +350,19 @@ class _CipaGuidedInspectionDialogState
               const Text('A equipe técnica receberá o relato. '
                 'As respostas não comprovam conformidade e não encerram '
                 'não conformidades. Não inclua nomes ou dados de saúde. '
-                'É necessária internet para enviar; não há rascunho offline.',
+                'É necessária internet para enviar. ',
                 style:TextStyle(fontSize:12)),
             ],
             if(error.isNotEmpty)
               Text(error,style:TextStyle(
                 color:Theme.of(context).colorScheme.error)),
           ],
-        ))),
-      actions:[
+        )));
+    final actions=<Widget>[
         TextButton(
-          onPressed:sending?null:()=>Navigator.pop(context,false),
+          onPressed:sending?null:(){if(widget.embedded){widget.onClose?.call();}else{Navigator.pop(context,false);}},
           child:const Text('Cancelar')),
+        if(widget.onSaveDraft!=null)OutlinedButton.icon(onPressed:sending?null:_saveLocal,icon:const Icon(Icons.save_outlined),label:const Text('Salvar offline')),
         if(step>0)OutlinedButton(
           onPressed:sending?null:()=>setState(()=>page=page-1),
           child:const Text('Voltar')),
@@ -356,7 +376,8 @@ class _CipaGuidedInspectionDialogState
           onPressed:sending||answers.any((a)=>a==null)?null:_send,
           icon:const Icon(Icons.send_outlined),
           label:Text(sending?'Enviando...':'Enviar para análise')),
-      ],
-    );
+      ];
+    if(widget.embedded)return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Text('Minha Vistoria CIPA',style:TextStyle(fontWeight:FontWeight.bold)),content,Wrap(spacing:8,runSpacing:8,children:actions)])));
+    return AlertDialog(title:const Text('Minha Vistoria CIPA'),content:content,actions:actions);
   }
 }
