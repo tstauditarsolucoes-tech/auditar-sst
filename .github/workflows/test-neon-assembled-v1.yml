@@ -1,5 +1,5 @@
 name: SST - montagem integral com entrada Neon (homologacao sem credenciais)
-# Reuses the complete checklist-name-search assembly, no release or artifact upload.
+# Full original assembly. Private CI artifacts only; no release, deployment, or production installation.
 on:
   push:
     branches: ['feature/neon-central-integracao-20261207']
@@ -1439,6 +1439,13 @@ jobs:
           flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
           test -s build/app/outputs/flutter-apk/app-debug.apk
           echo 'ANDROID_NEON_BUILD_OK — candidato de teste, nao instalar sobre producao'
+      - name: Guardar APK de acesso QA para laboratorio isolado
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-neon-QA-LOGIN-ONLY-NAO-INSTALAR-SOBRE-PRODUCAO
+          path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
 
 
   windows:
@@ -3268,6 +3275,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Compilacao Neon Windows falhou' }
           if (-not (Get-ChildItem build/windows -Filter auditar_sst.exe -Recurse -File | Select-Object -First 1)) { throw 'Executavel Windows ausente' }
           Write-Host 'WINDOWS_NEON_BUILD_OK — candidato de teste, nao substituir producao'
+      - name: Guardar pacote Windows QA completo para laboratorio isolado
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-neon-QA-LOGIN-ONLY-NAO-SUBSTITUIR-PRODUCAO
+          path: ${{ env.APP_DIR }}/build/windows/x64/runner/Debug/
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Diagnosticar compilação Web das telas originais (não publicar)
         working-directory: ${{ env.APP_DIR }}
@@ -3279,3 +3293,11 @@ jobs:
           flutter build web --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
           if ($LASTEXITCODE -ne 0) { throw 'Diagnostico: adaptacoes Web ainda necessarias' }
           Write-Host 'WEB_COMPILE_ONLY: nao comprova runtime, persistencia, camera, sincronizacao ou paridade; nao publicar'
+      - name: Guardar compilacao Web apenas para laboratorio isolado
+        if: ${{ success() && hashFiles('app/Auditar_SST_v1_5_dashboard/build/web/index.html', 'app/Auditar_SST_v1_5_dashboard/build/web/main.dart.js') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-neon-QA-COMPILE-ONLY-NAO-PUBLICAR
+          path: ${{ env.APP_DIR }}/build/web/
+          if-no-files-found: error
+          retention-days: 3
