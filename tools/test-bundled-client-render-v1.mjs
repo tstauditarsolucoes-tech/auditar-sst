@@ -347,4 +347,13 @@ ctx.call=(method,args,done)=>{assert.equal(method,'clientPortalValidityRead');as
 reg46.children[0].children[1].onclick();assert.equal(reg46.children[4].children[2].children[0].textContent,'NR 06');
 ctx.current={user:{role:'cliente'}};const email46=ctx.nc46EmailPreferences(cv);email46.isConnected=true;
 ctx.call=(method,args,done)=>{assert.equal(method,'clientTreatmentEmailPrefsGet');done({ok:true,enabled:false,email:'qa@example.test'});};email46.children[0].children[1].onclick();assert.match(email46.children[1].textContent,/não configurado/);
+ctx.current={user:{role:'admin'}};const mail47=ctx.nc46EmailQueue();mail47.isConnected=true;
+ctx.call=(method,args,done)=>{assert.equal(method,'clientPortalEmailQueueStatus');assert.deepEqual(Array.from(args),['session']);done({ok:true,deliveryConfigured:false,counts:{waiting_provider:1},companies:[{id:'company',name:'QA',enabled:false}],items:[{companyId:'company',companyName:'QA',kinds:['report','finding'],eventCount:2,status:'waiting_provider'}]});};
+mail47.children[0].children[1].onclick();
+assert.match(mail47.children[1].textContent,/não configurada/);
+const mailBody=mail47.children[2];assert.equal(mailBody.children[0].children[0].children[1].textContent,'1');
+const picker47=mailBody.children[1].children[0].children[0];picker47.value='company';picker47.onchange();
+const settings47=mailBody.children[2];assert.equal(settings47.children[0].children[0].checked,false);
+settings47.children[0].children[0].checked=true;
+let saved47=false;const load47=ctx.call;ctx.call=(method,args,done)=>{if(method==='clientPortalPanelEmailSave'){assert.equal(args[1],'company');assert.equal(args[2].enabled,true);saved47=true;done({ok:true});}else load47(method,args,done);};settings47.children[1].onclick();assert.equal(saved47,true);
 console.log('BUNDLED_CLIENT_RENDER_OK');
