@@ -15,12 +15,19 @@ export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatab
  return async request=>{
   const u=new URL(request.url),login=u.pathname==='/api/v1/cipa/member/login',dashboard=u.pathname==='/api/v1/cipa/member/dashboard';
   const meeting=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/(attendance(?:\/([^/]+))?|minutes(?:\/validate)?|attendance-validator\/confirm-held)$/.exec(u.pathname);
-  if(!login&&!dashboard&&!meeting)return null;
+  const publication=/^\/api\/v1\/companies\/([^/]+)\/cipa\/meetings\/([^/]+)\/minutes-publication(?:\/(share|pdf|receipt|ack|signature|sign|signatures))?$/.exec(u.pathname);
+  if(!login&&!dashboard&&!meeting&&!publication)return null;
   if(u.origin!==origin||u.search||request.headers.has('origin')&&request.headers.get('origin')!==origin)return fail(403,'forbidden');
   const ids=[env.SST_CIPA_QA_COMPANY,env.SST_CIPA_QA_MANDATE,env.SST_CIPA_QA_MEMBER];
   const email=env.SST_CIPA_QA_EMAIL;
   if(env.SST_CIPA_MEMBER_HOST_QA!=='true'||env.SST_NATIVE_ENABLED!=='true'||env.SST_ENVIRONMENT!=='homologacao'||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||!ids.every(x=>typeof x==='string'&&uuid.test(x))||typeof email!=='string'||email!==email.trim().toLowerCase()||!(/^\S+@\S+\.\S+$/.test(email))||typeof env.SST_LOGIN_LIMIT_SECRET!=='string'||Buffer.byteLength(env.SST_LOGIN_LIMIT_SECRET)<32)return fail(503,'homologation_disabled');
-  if(meeting){
+  if(publication){
+   if(env.SST_CIPA_DOCUMENT_HOST_QA!=='true'||!uuid.test(env.SST_CIPA_QA_MEETING??''))return fail(503,'document_disabled');
+   if(publication[1]!==ids[0]||publication[2]!==env.SST_CIPA_QA_MEETING)return fail(403,'forbidden');
+   const mode=publication[3],method=mode==='share'?'PUT':mode==='ack'||mode==='sign'?'POST':'GET';
+   if(request.method!==method)return fail(405,'method_not_allowed');
+   if(method!=='GET'&&env.SST_CIPA_DOCUMENT_WRITE_QA!=='true')return fail(503,'document_write_disabled');
+  }else if(meeting){
    if(env.SST_CIPA_MEETING_HOST_QA!=='true'||!uuid.test(env.SST_CIPA_QA_MEETING??''))return fail(503,'meeting_disabled');
    if(meeting[1]!==ids[0]||meeting[2]!==env.SST_CIPA_QA_MEETING)return fail(403,'forbidden');
    const route=meeting[3],method=route==='attendance'||route==='minutes'?['GET',...(route==='minutes'?['PUT']:[])]:route.startsWith('attendance/')?['PUT']:['POST'];
@@ -49,6 +56,18 @@ export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatab
    const matches=r=>r?.ok===true&&r.memberOnly===true&&r.profile?.profileReady===true&&r.profile.companyId===ids[0]&&r.profile.mandateId===ids[1]&&r.profile.memberId===ids[2];
    const deny=()=>Object.assign(Error('forbidden'),{code:'42501'});
    const scoped=async(subject,fn)=>transaction(subject,async q=>{
+    if(publication){
+     const r=(await q('SELECT auditar_sst.cipa_member_portal_reminders_v1() AS result',[])).rows[0]?.result;
+     if(!matches(r)||!Array.isArray(r.documents))throw deny();
+     const doc=r.documents.find(d=>d.id===publication[2]&&d.companyId===ids[0]&&d.mandateId===ids[1]&&d.assignedMemberId===ids[2]&&d.canExport===true);
+     if(!doc)throw deny();
+     const mode=publication[3];
+     if(mode==='share'||mode==='signatures'){if(doc.canManageShare!==true)throw deny();}
+     else if(['receipt','ack','signature','sign'].includes(mode)){if(doc.shared!==true)throw deny();}
+     else if(doc.shared!==true&&doc.canManageShare!==true)throw deny();
+     // SQL independently rechecks publication, roster, revision and document fingerprint.
+     return fn(q);
+    }
     if(meeting){
      const r=(await q('SELECT auditar_sst.cipa_member_portal_reminders_v1() AS result',[])).rows[0]?.result;
      if(!matches(r)||!Array.isArray(r.meetings)||!r.meetings.some(m=>m.id===meeting[2]&&m.companyId===ids[0]&&m.mandateId===ids[1]&&m.assignedMemberId===ids[2]&&m.canValidate===true))throw deny();
@@ -59,7 +78,7 @@ export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatab
     return r;
    });
    const verify=login?auth.verify:async t=>{if(t!==token.slice(7))throw Error();return verified;};
-   const router=meeting?createCipaStaffRouter({verify,transaction:scoped}):createCipaMemberRouter({verify,login:async(candidate,password)=>candidate===email?auth.login(candidate,password):null,transaction:scoped,limitLogin});
+   const router=(meeting||publication)?createCipaStaffRouter({verify,transaction:scoped}):createCipaMemberRouter({verify,login:async(candidate,password)=>candidate===email?auth.login(candidate,password):null,transaction:scoped,limitLogin});
    const result=await router(request);
    if(!result)return fail(404,'not_found');
    const safeHeaders=new Headers(result.headers);safeHeaders.set('X-Robots-Tag','noindex, nofollow');

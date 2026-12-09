@@ -78,3 +78,48 @@ test('opt-in member writes use original meeting SQL and reject unconfirmed valid
  assert.equal((await a.h(meetingReq('/minutes/validate','POST',{baseVersion:1,attendanceFingerprint:'a'.repeat(64),confirmed:true}))).status,200);
  assert.deepEqual(a.operations.map(x=>x.mode),['confirm_held','save','save','validate']);
 });
+
+const docReq=(suffix='',method='GET',body=null)=>meetingReq('/minutes-publication'+suffix,method,body);
+function documentSetup({flag=true,write=false,shared=true,manager=false,revoked=false,exportable=true,wrongScope=false}={}){
+ let opened=0,closed=0,operations=[];
+ const settings={...env,SST_CIPA_DOCUMENT_HOST_QA:String(flag),SST_CIPA_DOCUMENT_WRITE_QA:String(write),SST_CIPA_QA_MEETING:meetingId};
+ const h=createHostedCipaMember({env:settings,Pool:class{constructor(){opened++;}async end(){closed++;}},preflight:async()=>({ok:true}),makeAuth:()=>({verify:async()=> 'qa-sub'}),makeDatabase:()=>({transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.equal(s,'qa-sub');
+  if(sql.includes('cipa_member_portal_reminders_v1'))return {rows:[{result:{ok:true,memberOnly:true,profile:{profileReady:!revoked,companyId:ids[0],mandateId:ids[1],memberId:ids[2]},documents:[{id:meetingId,companyId:ids[0],mandateId:wrongScope?ids[0]:ids[1],assignedMemberId:ids[2],canExport:exportable,shared,canManageShare:manager}]}}]};
+  assert.equal(args[0],ids[0]);assert.equal(args[1],meetingId);
+  operations.push({sql,mode:args[2]});
+  return {rows:[{result:{ok:true,meetingId,companyId:ids[0],mandateId:ids[1],certifiedSignature:false,attendanceNotesOmitted:true,companyName:'Empresa QA',mandateTitle:'2026/2027',title:'Reunião QA',startsAt:'2026-12-08T09:00:00-03:00',endsAt:'2026-12-08T10:00:00-03:00',format:'online',kind:'ordinary',content:'Ata sintética',participants:[{name:'João',role:'Titular',status:'present',participation:'online'}],revision:2,validatedBy:'João',validatedAt:'2026-12-08T10:01:00-03:00',attendanceFingerprint:'a'.repeat(64),documentFingerprint:'b'.repeat(64),exportedAt:'2026-12-08T10:03:00-03:00',signatureMethod:'authenticated_explicit_acceptance',signatures:[{memberName:'João',role:'Titular',signed:true,signedAt:'2026-12-08T10:02:00-03:00'}]}}]};
+ })})});
+ return {h,operations,counts:()=>({opened,closed})};
+}
+test('document gate is independent and write defaults closed',async()=>{
+ const a=documentSetup({flag:false});assert.equal((await a.h(docReq())).status,503);assert.equal(a.counts().opened,0);
+ const b=documentSetup();assert.equal((await b.h(docReq('/ack','POST',{revision:2,documentFingerprint:'b'.repeat(64),confirmed:true}))).status,503);assert.equal(b.counts().opened,0);
+});
+test('shared validated minutes, individual receipt/signature and PDF use existing SQL',async()=>{
+ const a=documentSetup();
+ for(const p of ['', '/receipt','/signature'])assert.equal((await a.h(docReq(p))).status,200);
+ const pdf=await a.h(docReq('/pdf'));assert.equal(pdf.status,200);assert.equal(pdf.headers.get('content-type'),'application/pdf');assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,8).toString(),'%PDF-1.4');
+ assert.equal(a.operations.length,4);assert.deepEqual(a.counts(),{opened:4,closed:4});
+});
+test('revoked member, wrong mandate, draft or unshared minutes denied',async()=>{
+ for(const opts of [{shared:false},{revoked:true},{wrongScope:true},{exportable:false}]){
+  const a=documentSetup(opts);assert.equal((await a.h(docReq())).status,403);assert.equal(a.operations.length,0);
+ }
+});
+test('only manager shares minutes and reads summary, individual acceptance requires explicit confirmation',async()=>{
+ const a=documentSetup({write:true});
+ const share={baseVersion:0,shared:true,confirmedPrivacyReview:true};
+ assert.equal((await a.h(docReq('/share','PUT',share))).status,403);
+ assert.equal((await a.h(docReq('/signatures'))).status,403);
+ const ack={revision:2,documentFingerprint:'b'.repeat(64),confirmed:true};
+ assert.equal((await a.h(docReq('/ack','POST',{...ack,confirmed:false}))).status,400);
+ assert.equal((await a.h(docReq('/ack','POST',ack))).status,200);
+ assert.equal((await a.h(docReq('/sign','POST',{...ack,declarationVersion:'cipa-minutes-agreement-v1'}))).status,200);
+ assert.deepEqual(a.operations.map(x=>x.mode),['ack','sign']);
+ const b=documentSetup({write:true,manager:true,shared:false});
+ assert.equal((await b.h(docReq('/share','PUT',share))).status,200);
+ assert.equal((await b.h(docReq('/signatures'))).status,200);
+ assert.equal((await b.h(docReq('/receipt'))).status,403);
+ assert.deepEqual(b.operations.map(x=>x.mode),['share','summary']);
+});
