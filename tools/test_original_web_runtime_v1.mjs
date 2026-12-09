@@ -9,17 +9,18 @@ const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aw
 const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.ttf':'font/ttf','.otf':'font/otf','.css':'text/css','.bin':'application/octet-stream'};
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
-const errors=[],blocked=[],api=[];let report={};
+const errors=[],blocked=[],api=[],bundled=[];let report={};
 try{
  const context=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'block'});
  await context.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url());
   if(url.origin!==origin){
    // Flutter sometimes resolves CanvasKit to its CDN. Use the identical bundled asset only.
-   const suffix=url.pathname.match(/\/canvaskit\/(.+)$/)?.[1];
+   const suffix=url.pathname.match(/^\/flutter-canvaskit\/[a-f0-9]{40}\/((?:chromium\/)?canvaskit\.(?:js|wasm))$/)?.[1]
+     ??url.pathname.match(/^\/canvaskit\/((?:chromium\/)?canvaskit\.(?:js|wasm))$/)?.[1];
    if(url.hostname==='www.gstatic.com'&&suffix&&!suffix.includes('..')){
     const candidate=path.resolve(root,'canvaskit',suffix);
-    if(candidate.startsWith(root+path.sep)){try{return await route.fulfill({status:200,contentType:types[path.extname(candidate)]||'application/octet-stream',body:await readFile(candidate),headers:{'access-control-allow-origin':origin}});}catch{}}
+    if(candidate.startsWith(root+path.sep)){try{const body=await readFile(candidate);bundled.push(suffix);return await route.fulfill({status:200,contentType:types[path.extname(candidate)]||'application/octet-stream',body,headers:{'access-control-allow-origin':origin}});}catch{}}
    }
    blocked.push(url.hostname+url.pathname.slice(0,100));return route.abort();
   }
@@ -51,7 +52,7 @@ try{
   text:(document.body.innerText||'').slice(0,2000)
  }));
  const combined=[dom.text,...dom.semantics].join(' ');
- report={...dom,loginVisible:/entrar|acessar|senha|usu.rio|e-mail/i.test(combined),errors:errors.slice(0,40),blocked:[...new Set(blocked)].slice(0,40),api};
+ report={...dom,loginVisible:/entrar|acessar|senha|usu.rio|e-mail/i.test(combined),errors:errors.slice(0,40),blocked:[...new Set(blocked)].slice(0,40),bundled:[...new Set(bundled)],api};
  await writeFile(path.join(out,'report.json'),JSON.stringify(report,null,2));
  console.log('SST_ORIGINAL_WEB_RUNTIME',JSON.stringify(report));
  assert.equal(dom.flutterView,true,'Flutter original did not mount');
