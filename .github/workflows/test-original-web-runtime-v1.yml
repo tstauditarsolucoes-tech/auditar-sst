@@ -1,11 +1,11 @@
 name: SST - Chrome real da compilacao Web original
 on:
-  push:
-    branches: ['feature/neon-central-integracao-20261207']
-    paths:
-      - 'tools/test_original_web_runtime_v1.mjs'
-      - '.github/workflows/test-original-web-runtime-v1.yml'
   workflow_dispatch:
+    inputs:
+      assembly_run_id:
+        description: 'ID da execução da montagem integral com artefato Web atualizado'
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
@@ -22,12 +22,14 @@ jobs:
         with:
           name: web-neon-QA-COMPILE-ONLY-NAO-PUBLICAR
           path: .qa_web_full
-          run-id: 48374793985
+          run-id: ${{ inputs.assembly_run_id }}
           github-token: ${{ github.token }}
       - name: Verificar pacote real
         run: |
           test -s .qa_web_full/index.html
           test -s .qa_web_full/main.dart.js
+          test -s .qa_web_full/sqlite3.wasm
+          test -s .qa_web_full/sqflite_sw.js
           npm install --no-save --package-lock=false playwright-core@1.51.1
       - name: Abrir no Chrome em ambiente de rede isolado
         run: node tools/test_original_web_runtime_v1.mjs .qa_web_full

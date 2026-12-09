@@ -14,6 +14,7 @@ on:
       - 'feature_sources/neon_*.dart'
       - 'tools/audit_original_windows_web_v1.py'
       - 'tools/patch_neon_original_web_boot_v1.py'
+      - 'tools/test_original_web_runtime_v1.mjs'
       - 'tools/audit_original_save_calls_v1.py'
   workflow_dispatch:
 permissions:
@@ -3290,10 +3291,9 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Diagnosticar compilação Web das telas originais (não publicar)
+      - name: Compilar Web das telas originais (não publicar)
         working-directory: ${{ env.APP_DIR }}
         shell: pwsh
-        continue-on-error: true
         run: |
           flutter create --no-pub --platforms=web --org br.com.auditar --project-name auditar_sst .
           if ($LASTEXITCODE -ne 0) { throw 'Preparacao Web falhou' }
@@ -3314,4 +3314,35 @@ jobs:
           name: web-neon-QA-COMPILE-ONLY-NAO-PUBLICAR
           path: ${{ env.APP_DIR }}/build/web/
           if-no-files-found: error
+          retention-days: 3
+
+  web-runtime:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Recuperar Web original compilado nesta mesma execucao
+        uses: actions/download-artifact@v4
+        with:
+          name: web-neon-QA-COMPILE-ONLY-NAO-PUBLICAR
+          path: .qa_web_full
+      - name: Verificar recursos e preparar Chrome
+        run: |
+          test -s .qa_web_full/index.html
+          test -s .qa_web_full/main.dart.js
+          test -s .qa_web_full/sqlite3.wasm
+          test -s .qa_web_full/sqflite_sw.js
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+      - name: Testar o pacote novo no navegador sem rede real
+        run: node tools/test_original_web_runtime_v1.mjs .qa_web_full
+      - name: Guardar diagnostico do Chrome
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: original-web-chrome-diagnostic
+          path: .qa_web_diagnostic/
+          if-no-files-found: warn
           retention-days: 3
