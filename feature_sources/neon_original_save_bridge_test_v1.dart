@@ -276,6 +276,19 @@ Future<void> main()async{
   check(await bridge.synchronizeOnce(pull,receive:true),'remote signature references received');
   check((await bridge.inspectionSignatureManifest('remote-signed')).single['assetId']==receivedSignatures.signatures.single.assetId,'portable reference on second device');
   check((await db.query('inspections',where:'id=?',whereArgs:['remote-signed'])).single['technician_signature_path']==null,'no invented local path');
+  var downloads=0;
+  Future<Uint8List> signatureReader(Uri origin,String token,String company,String record,Map<String,dynamic> ref)async{
+   downloads++;
+   check(company==c&&record=='remote-signed'&&ref['role']=='technician','remote signature bound to selected inspection');
+   return Uint8List.fromList(png);
+  }
+  final localSignatures=await bridge.readInspectionSignatures('signed',pull,reader:signatureReader);
+  check(localSignatures.length==2&&downloads==0,'staged signatures readable offline');
+  final restored=await bridge.readInspectionSignatures('remote-signed',pull,reader:signatureReader);
+  check(restored.length==1&&restored['technician']!.last==1&&downloads==1,'remote signature bytes verified');
+  await fails(()async{await bridge.readInspectionSignatures('remote-signed',pull,reader:(o,t,c,r,m)async=>Uint8List.fromList([...png.take(8),9]));},'media_integrity_error');
+  await fails(()async{await bridge.readInspectionSignatures('remote-signed',pull,reader:(o,t,c,r,m)async{allowed=false;return png;});},'session_closed');
+  allowed=true;
   expectedCursor=14;
   final invalidRemote=remote('bad-signed',15);
   (invalidRemote['payload'] as Map)['signature_assets_v1']=jsonEncode(receivedSignatures.manifest);

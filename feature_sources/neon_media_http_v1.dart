@@ -49,16 +49,28 @@ class NeonMediaHttp {
   }finally{client.close(force:true);}
  }
 
+ Future<Uint8List> downloadInspectionSignature(Uri origin,String token,{
+  required String companyId,required String recordId,required String assetId,
+  required String mime,required String checksum,required int size,
+ })=>_downloadImage(origin,token,companyId:companyId,recordId:recordId,assetId:assetId,
+  mime:mime,checksum:checksum,size:size,kind:'signature');
+
  // Retrieve one verified Ronda manifest entry. Caller selects a private
  // local destination only after integrity and session validation.
  Future<Uint8List> downloadRondaPhoto(Uri origin,String token,{
   required String companyId,required String recordId,required String assetId,
   required String mime,required String checksum,required int size,
+ })=>_downloadImage(origin,token,companyId:companyId,recordId:recordId,assetId:assetId,
+  mime:mime,checksum:checksum,size:size,kind:'photo');
+ Future<Uint8List> _downloadImage(Uri origin,String token,{
+  required String companyId,required String recordId,required String assetId,
+  required String mime,required String checksum,required int size,required String kind,
  })async{
   final uuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
   if(origin.scheme!='https'||origin.host.isEmpty||origin.userInfo.isNotEmpty||
    origin.hasQuery||origin.hasFragment||(origin.path.isNotEmpty&&origin.path!='/')||
-   !uuid.hasMatch(companyId)||!uuid.hasMatch(recordId)||!uuid.hasMatch(assetId)||
+   !uuid.hasMatch(companyId)||!uuid.hasMatch(assetId)||
+   !(kind=='photo'?uuid.hasMatch(recordId):kind=='signature'&&RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(recordId)&&!recordId.startsWith('ronda-'))||
    !const ['image/jpeg','image/png'].contains(mime)||
    !RegExp(r'^[0-9a-f]{64}$').hasMatch(checksum)||size<4||size>maxMediaBytes){
    throw const CentralSyncException('invalid_scope');
@@ -66,7 +78,7 @@ class NeonMediaHttp {
   if(token.length>8192||!RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(token)){
    throw const CentralSyncException('authentication_required');
   }
-  final uri=origin.replace(pathSegments:['api','v1','companies',companyId,'media','photo','ronda-'+recordId,assetId],queryParameters:{'epoch':epoch});
+  final uri=origin.replace(pathSegments:['api','v1','companies',companyId,'media',kind,kind=='photo'?'ronda-'+recordId:recordId,assetId],queryParameters:{'epoch':epoch});
   final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
   try{
    return await (()async{

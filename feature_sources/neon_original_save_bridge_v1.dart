@@ -14,6 +14,7 @@ import 'neon_sync_inbox_v1.dart';
 import 'neon_sync_transport_v1.dart';
 
 typedef OriginalFormWrite=Future<void> Function(Transaction tx);
+typedef OriginalSignatureReader=Future<Uint8List> Function(Uri origin,String token,String companyId,String recordId,Map<String,dynamic> reference);
 Never _fail(String code)=>throw CentralSyncException(code);
 class NeonOriginalSaveBridge {
  final NeonOriginalCompanyMap mapping;
@@ -81,6 +82,45 @@ class NeonOriginalSaveBridge {
    final encoded=await _signatureManifest(tx,id);
    return encoded==null?<Map<String,dynamic>>[]:decodeInspectionSignatureManifest(mapping.centralCompanyId,id,encoded);
   });
+  _check();return result;
+ }
+ /// Resolve exactly the selected inspection's current signature references.
+ /// Local staged copies remain available offline; cloud bytes are never trusted
+ /// without recomputing the deterministic reference. No original path is replaced.
+ Future<Map<String,Uint8List>> readInspectionSignatures(String id,NeonSyncTransport transport,{required OriginalSignatureReader reader})async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(transport.expectedAccount!=mapping.account||transport.expectedCompany!=mapping.centralCompanyId||
+     transport.expectedEpoch!=outbox.epoch)_fail('scope_mismatch');
+  final manifest=await inspectionSignatureManifest(id);
+  final result=<String,Uint8List>{};
+  for(final reference in manifest){
+   _check();
+   final role=reference['role'] as String;
+   final asset=reference['assetId'] as String;
+   final local=await outbox.db.transaction((tx)async{
+    final tables=await tx.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='neon_original_signature_stage_v1'");
+    if(tables.isEmpty)return null;
+    final rows=await tx.query('neon_original_signature_stage_v1',where:'scope=? AND record_id=? AND asset_id=?',whereArgs:[outbox.scope,id,asset],limit:1);
+    return rows.isEmpty?null:rows.single['data'];
+   });
+   final Uint8List bytes;
+   if(local!=null){
+    if(local is! Uint8List)_fail('media_integrity_error');
+    bytes=local;
+   }else{
+    await transport.verifyEpoch();_check();
+    final token=await transport.token();
+    if(token==null)_fail('authentication_required');
+    bytes=await reader(transport.origin,token,mapping.centralCompanyId,id,Map.unmodifiable(reference)).timeout(const Duration(seconds:45));
+    _check();if(await transport.token()!=token)_fail('session_closed');
+   }
+   final verified=NeonOriginalInspectionSignatures(companyId:mapping.centralCompanyId,recordId:id,selected:{role:bytes}).signatures.single;
+   if(!verified.reference.entries.every((e)=>reference[e.key]==e.value))_fail('media_integrity_error');
+   result[role]=verified.bytes;
+  }
+  _check();
+  // A simultaneous edit must not return a signature belonging to an older manifest.
+  if(jsonEncode(await inspectionSignatureManifest(id))!=jsonEncode(manifest))_fail('media_ack_conflict');
   _check();return result;
  }
  Future<void> _enqueueSaved(Transaction tx,String table,String id,(int,int) versions)async{
