@@ -7,6 +7,7 @@ import {createInternalMediaObjectBridge} from './internal-correction-media-objec
 const bucketName='auditar-sst-homologacao',MAX=3*1024*1024;
 const u='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',h='([0-9a-f]{64})';
 const patterns=[
+ [new RegExp('^companies/'+u+'/ronda/ronda-'+u+'/photo/'+u+'/'+h+'$'),['image/jpeg','image/png']],
  [new RegExp('^companies/'+u+'/external-reports/'+u+'/'+h+'\\.pdf$'),['application/pdf']],
  [new RegExp('^companies/'+u+'/findings/'+u+'/external-photos/'+u+'/'+h+'\\.jpg$'),['image/jpeg']],
  [new RegExp('^companies/'+u+'/findings/'+u+'/corrections/'+u+'/(?:before|after)/'+h+'\\.jpg$'),['image/jpeg']],
@@ -100,16 +101,88 @@ function createInternalRecovery({transaction,storage}){
   return {bytes,meta:{companyId:company,recordId,kind,assetId,mime:first.mime,size:first.size,sha256:first.sha256}};
  };
 }
+// Shared recovery for previously verified R2 objects, scoped to authorized records.
+function createFamilyRecovery({transaction,storage,family}){
+ const uuid=new RegExp('^'+u+'$');
+ return async ({subject,company,recordId,kind,assetId,findingId,reportId,correctionId})=>{
+  if(typeof subject!=='string'||!subject.trim()||subject.length>512||!uuid.test(company??''))throw Error('invalid recovery scope');
+  let params,expected,keyFor,allowed;
+  if(family==='ronda'){
+   if(!new RegExp('^ronda-'+u+'$').test(recordId??'')||kind!=='photo'||!uuid.test(assetId??''))throw Error('invalid Ronda scope');
+   params=[company,family,recordId,assetId,null,kind];expected={companyId:company,recordId,kind,assetId};
+   keyFor=h=>'companies/'+company+'/ronda/'+recordId+'/photo/'+assetId+'/'+h;allowed=['image/jpeg','image/png'];
+  }else if(family==='report'){
+   if(!uuid.test(reportId??''))throw Error('invalid report scope');
+   params=[company,family,null,reportId,null,null];expected={companyId:company,reportId};
+   keyFor=h=>'companies/'+company+'/external-reports/'+reportId+'/'+h+'.pdf';allowed=['application/pdf'];
+  }else if(family==='photo'){
+   if(!uuid.test(findingId??'')||!uuid.test(assetId??''))throw Error('invalid photo scope');
+   params=[company,family,null,assetId,findingId,null];expected={companyId:company,findingId,assetId};
+   keyFor=h=>'companies/'+company+'/findings/'+findingId+'/external-photos/'+assetId+'/'+h+'.jpg';allowed=['image/jpeg'];
+  }else if(family==='correction'){
+   if(!uuid.test(findingId??'')||!uuid.test(correctionId??'')||!['before','after'].includes(kind))throw Error('invalid correction scope');
+   params=[company,family,null,correctionId,findingId,kind];expected={companyId:company,findingId,correctionId,kind};
+   keyFor=h=>'companies/'+company+'/findings/'+findingId+'/corrections/'+correctionId+'/'+kind+'/'+h+'.jpg';allowed=['image/jpeg'];
+  }else throw Error('invalid recovery family');
+  const manifest=()=>transaction(subject,async q=>(await q(receiptSql,[...params,'recover',null,null])).rows?.[0]?.result);
+  const check=m=>{
+   if(m?.ok!==true||m.provider!=='cloudflare-r2'||m.verified!==true||m.reserved!==true||
+      !Object.entries(expected).every(([k,v])=>m[k]===v)||!/^[0-9a-f]{64}$/.test(m.sha256??''))throw Error('invalid recovery receipt');
+   size(m.size);
+   const key=keyFor(m.sha256),mime=m.mime??(allowed.length===1?allowed[0]:null);
+   if(m.objectKey!==key||!allowed.includes(mime)||!scope(bucketName,key).types.includes(mime))throw Error('invalid recovery metadata');
+   return {key,mime,size:m.size,sha256:m.sha256};
+  };
+  const first=check(await manifest());
+  const bytes=await storage.get({bucket:bucketName,key:first.key,maxBytes:first.size,expectedContentType:first.mime});
+  const last=check(await manifest());
+  if(Object.keys(first).some(k=>first[k]!==last[k]))throw Error('recovery authorization or metadata changed');
+  return {bytes,meta:{...expected,mime:first.mime,size:first.size,sha256:first.sha256}};
+ };
+}
+function createRondaCopy({transaction,storage}){
+ const uuid=new RegExp('^'+u+'$');
+ return async ({subject,company,recordId,kind,assetId,confirmedNewDataSource})=>{
+  if(confirmedNewDataSource!==true||typeof subject!=='string'||!subject.trim()||subject.length>512||
+     !uuid.test(company??'')||!new RegExp('^ronda-'+u+'$').test(recordId??'')||kind!=='photo'||!uuid.test(assetId??''))throw Error('invalid Ronda scope');
+  const params=[company,'ronda',recordId,assetId,null,kind];
+  const run=(sql,args)=>transaction(subject,async q=>(await q(sql,args)).rows?.[0]?.result);
+  const manifest=(mode,h=null,n=null)=>run(receiptSql,[...params,mode,h,n]);
+  const m=await manifest('metadata'),expected={companyId:company,recordId,kind,assetId};
+  const key='companies/'+company+'/ronda/'+recordId+'/photo/'+assetId+'/'+m?.sha256;
+  const same=x=>x?.ok===true&&x.provider==='cloudflare-r2'&&Object.entries(expected).every(([k,v])=>x[k]===v)&&x.objectKey===key&&x.sha256===m.sha256&&x.size===m.size&&x.mime===m.mime;
+  if(!same(m)||!/^[0-9a-f]{64}$/.test(m.sha256)||!['image/jpeg','image/png'].includes(m.mime))throw Error('invalid Ronda receipt');
+  size(m.size);
+  const f=await run('SELECT auditar_sst.ronda_photo_get_v1($1::uuid,$2,$3::uuid) AS result',[company,recordId,assetId]);
+  if(!f?.meta||!Object.entries(expected).every(([k,v])=>f.meta[k]===v)||f.meta.sha256!==m.sha256||f.meta.mime!==m.mime||f.meta.size!==m.size||
+     typeof f.base64!=='string'||f.base64.length>Math.ceil(m.size/3)*4+Math.ceil(m.size/57)+4)throw Error('invalid Ronda source');
+  const encoded=f.base64.replace(/\n/g,''),bytes=Buffer.from(encoded,'base64');
+  const magic=m.mime==='image/png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes[0]===255&&bytes[1]===216&&bytes[2]===255&&bytes.at(-2)===255&&bytes.at(-1)===217;
+  if(!magic||bytes.length!==m.size||bytes.toString('base64')!==encoded||digest(bytes)!==m.sha256)throw Error('Ronda source integrity failure');
+  const reservation=await manifest('reserve',m.sha256,m.size);
+  if(!same(reservation)||reservation.reserved!==true)throw Error('Ronda reservation failed');
+  try{await storage.put({bucket:bucketName,key,body:bytes,contentType:m.mime,ifNoneMatch:'*'});}catch(e){if(e?.$metadata?.httpStatusCode!==412)throw e;}
+  await storage.get({bucket:bucketName,key,maxBytes:m.size,expectedContentType:m.mime});
+  const final=await manifest('record_verified',m.sha256,m.size);
+  if(!same(final)||final.verified!==true)throw Error('Ronda verification failed');
+  return {ok:true,...expected,sha256:m.sha256,size:m.size,shadowVerified:true};
+ };
+}
 // No HTTP routes are opened here. Reuse verified-subject SQL transactions.
 export function createCloudflareMediaBridges({env,transaction}){
  if(env?.SST_ENVIRONMENT!=='homologacao'||env.SST_R2_SHADOW_ENABLED!=='true'||env.SST_R2_PROVIDER_RECEIPTS_QA!=='true'||typeof transaction!=='function')throw Error('R2 shadow disabled');
  const storage=createR2BridgeStorage(env.SST_MEDIA);
  const recoverInternal=createInternalRecovery({transaction,storage});
+ const rondaPhoto=createRondaCopy({transaction,storage});
+ const recoverRonda=createFamilyRecovery({transaction,storage,family:'ronda'});
+ const recoverExternalReport=createFamilyRecovery({transaction,storage,family:'report'});
+ const recoverExternalPhoto=createFamilyRecovery({transaction,storage,family:'photo'});
+ const recoverCorrection=createFamilyRecovery({transaction,storage,family:'correction'});
  transaction=r2ReceiptTransaction(transaction);
  return Object.freeze({
   externalPhoto:createExternalPhotoObjectBridge({transaction,storage,enabled:true}),
   externalReport:createExternalReportObjectBridge({transaction,storage,enabled:true}),
   internalMedia:createInternalMediaObjectBridge({transaction,storage,enabled:true,allowSignature:true}),
-  recoverInternal
+  recoverInternal,rondaPhoto,recoverRonda,recoverExternalReport,recoverExternalPhoto,recoverCorrection
  });
 }
