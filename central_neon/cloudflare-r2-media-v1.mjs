@@ -45,10 +45,40 @@ export function createR2BridgeStorage(binding){
   }
  });
 }
+// Restrict all manifest/reservation writes to the separate R2 registry.
+// The original source queries still execute unchanged under the verified subject.
+const receiptSql='SELECT auditar_sst.r2_shadow_receipt_v1($1::uuid,$2,$3,$4::uuid,$5::uuid,$6,$7,$8,$9::integer) AS result';
+function r2ReceiptTransaction(transaction){
+ return (subject,run)=>transaction(subject,async q=>run(async(sql,args)=>{
+  let mapped;
+  switch(sql){
+   case 'SELECT auditar_sst.external_report_object_v1($1::uuid,$2::uuid,$3,$4,$5::integer) AS result':
+    mapped=[args[0],'report',null,args[1],null,null,args[2],args[3],args[4]];break;
+   case 'SELECT auditar_sst.reserve_external_report_object_v1($1::uuid,$2::uuid,$3,$4::integer) AS result':
+    mapped=[args[0],'report',null,args[1],null,null,'reserve',args[2],args[3]];break;
+   case 'SELECT auditar_sst.external_photo_object_v1($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::integer) AS result':
+    mapped=[args[0],'photo',null,args[2],args[1],null,args[3],args[4],args[5]];break;
+   case 'SELECT auditar_sst.internal_media_object_v1($1::uuid,$2,$3,$4::uuid,$5,$6,$7::integer) AS result':
+    mapped=[args[0],'internal',args[1],args[3],null,args[2],args[4],args[5],args[6]];break;
+   case 'SELECT auditar_sst.correction_media_object_v1($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::integer) AS result':
+    mapped=[args[0],'correction',null,args[2],args[1],args[3],args[4],args[5],args[6]];break;
+   case 'SELECT auditar_sst.external_report_v1($1::uuid,$2::uuid,$3,$4::jsonb) AS result':
+   case 'SELECT auditar_sst.external_finding_photo_v1($1::uuid,$2::uuid,$3::uuid,$4,$5::jsonb) AS result':
+   case 'SELECT auditar_sst.finding_correction_evidence_v1($1::uuid,$2::uuid,$3,$4::jsonb) AS result':
+   case 'SELECT auditar_sst.private_media_get_v1($1::uuid,$2,$3,$4::uuid) AS result':
+    return q(sql,args);
+   default:throw Error('unexpected R2 bridge SQL');
+  }
+  const result=await q(receiptSql,mapped);
+  if(result?.rows?.[0]?.result?.provider!=='cloudflare-r2')throw Error('R2 receipt provider mismatch');
+  return result;
+ }));
+}
 // No HTTP routes are opened here. Reuse verified-subject SQL transactions.
 export function createCloudflareMediaBridges({env,transaction}){
- if(env?.SST_ENVIRONMENT!=='homologacao'||env.SST_R2_SHADOW_ENABLED!=='true'||typeof transaction!=='function')throw Error('R2 shadow disabled');
+ if(env?.SST_ENVIRONMENT!=='homologacao'||env.SST_R2_SHADOW_ENABLED!=='true'||env.SST_R2_PROVIDER_RECEIPTS_QA!=='true'||typeof transaction!=='function')throw Error('R2 shadow disabled');
  const storage=createR2BridgeStorage(env.SST_MEDIA);
+ transaction=r2ReceiptTransaction(transaction);
  return Object.freeze({
   externalPhoto:createExternalPhotoObjectBridge({transaction,storage,enabled:true}),
   externalReport:createExternalReportObjectBridge({transaction,storage,enabled:true}),

@@ -36,10 +36,12 @@ test('QA flag and original report bridge',async()=>{
  const transaction=async(subject,run)=>{
   assert.equal(subject,'qa-admin');calls++;
   return run(async(sql,args)=>{
-   assert.equal(args[0],company);assert.equal(args[1],report);
+   assert.equal(args[0],company);if(!sql.includes('r2_shadow_receipt_v1'))assert.equal(args[1],report);
    let result;
-   if(sql.includes('reserve_external_report_object_v1'))result={...manifest,reserved:true};
-   else if(sql.includes('external_report_object_v1'))result={...manifest,verified:args[2]==='record_verified'};
+   if(sql.includes('r2_shadow_receipt_v1')){
+    assert.deepEqual(args.slice(0,6),[company,'report',null,report,null,null]);
+    result={...manifest,provider:'cloudflare-r2',reserved:args[6]!=='metadata',verified:args[6]==='record_verified'};
+   }
    else if(sql.includes('external_report_v1'))result={ok:true,id:report,sha256,base64:body.toString('base64')};
    else throw Error('unexpected query');
    return {rows:[{result}]};
@@ -47,7 +49,8 @@ test('QA flag and original report bridge',async()=>{
  };
  assert.throws(()=>createCloudflareMediaBridges({env:{SST_ENVIRONMENT:'production',SST_R2_SHADOW_ENABLED:'true',SST_MEDIA:binding},transaction}));
  assert.throws(()=>createCloudflareMediaBridges({env:{SST_ENVIRONMENT:'homologacao',SST_MEDIA:binding},transaction}));
- const bridges=createCloudflareMediaBridges({env:{SST_ENVIRONMENT:'homologacao',SST_R2_SHADOW_ENABLED:'true',SST_MEDIA:binding},transaction});
+ assert.throws(()=>createCloudflareMediaBridges({env:{SST_ENVIRONMENT:'homologacao',SST_R2_SHADOW_ENABLED:'true',SST_MEDIA:binding},transaction}));
+ const bridges=createCloudflareMediaBridges({env:{SST_ENVIRONMENT:'homologacao',SST_R2_SHADOW_ENABLED:'true',SST_R2_PROVIDER_RECEIPTS_QA:'true',SST_MEDIA:binding},transaction});
  const input={subject:'qa-admin',company,reportId:report,confirmedNewDataSource:true};
  await assert.rejects(bridges.externalReport({...input,confirmedNewDataSource:false}));
  assert.equal(calls,0);assert.equal(binding.writes,0);
