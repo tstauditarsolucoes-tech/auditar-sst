@@ -7,6 +7,7 @@ import 'neon_original_ronda_codec_v1.dart';
 import 'neon_original_company_map_v1.dart';
 import 'neon_core_sqlite_adapter_v1.dart';
 import 'neon_sync_outbox_v1.dart';
+import 'neon_sync_inbox_v1.dart';
 import 'neon_sync_transport_v1.dart';
 
 typedef OriginalFormWrite=Future<void> Function(Transaction tx);
@@ -254,6 +255,51 @@ class NeonOriginalSaveBridge {
    }
    _check();
    return {'sentBatches':batches,'accepted':accepted,'conflicts':conflicts};
+  }finally{_sending=false;}
+ }
+ /// Receive reviewed records into the same original SQLite schema. Never
+ /// overwrite a pre-migration local row without an acknowledged base version.
+ /// An unsupported table or tombstone aborts the whole page and its cursor.
+ Future<Map<String,int>> receivePending(NeonSyncTransport transport,{int limit=100})async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(transport.expectedAccount!=mapping.account||transport.expectedCompany!=mapping.centralCompanyId||
+     transport.expectedEpoch!=outbox.epoch)_fail('scope_mismatch');
+  if(limit<1||limit>500)_fail('invalid_round_limit');
+  if(_sending)_fail('sync_busy');
+  _sending=true;
+  try{
+   final inbox=NeonInbox(outbox);
+   await inbox.initialize();
+   await outbox.db.transaction((tx)async{
+    _check();
+    await tx.execute('CREATE TABLE IF NOT EXISTS neon_original_receive_scope_v1(scope TEXT PRIMARY KEY)');
+    final marker=await tx.query('neon_original_receive_scope_v1',where:'scope=?',whereArgs:[outbox.scope]);
+    if(marker.isEmpty){
+     // An earlier mirror-only preview may have advanced the cursor without
+     // applying records to the original tables. Require explicit review.
+     for(final table in ['neon_cursor_v1','neon_remote_v1']){
+      if((await tx.query(table,where:'scope=?',whereArgs:[outbox.scope],limit:1)).isNotEmpty)_fail('operational_bootstrap_required');
+     }
+     await tx.insert('neon_original_receive_scope_v1',{'scope':outbox.scope});
+    }
+   });
+   _check();
+   final since=await inbox.cursor();
+   final page=await transport.pull(mapping.centralCompanyId,since,limit:limit);
+   _check();
+   return await inbox.applyPage(since,page,limit:limit,applyOperational:(tx,remote)async{
+    _check();
+    final original=mapping.toOriginal(remote);
+    final table=original['table'] as String,id=original['id'] as String;
+    final existing=await _adapter.readForSync(tx,table,id);
+    if(existing!=null){
+     final known=await tx.query('neon_known_v1',where:'scope=? AND table_name=? AND record_id=?',
+      whereArgs:[outbox.scope,table,remote['id']],limit:1);
+     if(known.isEmpty)_fail('historical_record_requires_review');
+    }
+    await _adapter.write(tx,original);
+    _check();
+   });
   }finally{_sending=false;}
  }
  void close(){_closed=true;}
