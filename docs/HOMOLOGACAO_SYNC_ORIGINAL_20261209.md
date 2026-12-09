@@ -18,3 +18,7 @@ Manter SST_NEON_ORIGINAL_QA=true, SST_NEON_ORIGINAL_SAVE_QA=true, SST_NEON_ORIGI
 3. Fechar e reabrir Chrome, confirmar persistência da fila e do cursor. Simular perda de resposta após gravação do servidor e conferir operação idempotente.
 4. Ligar a interface original de revisão aos métodos listConflicts e resolveTextConflict; exibir ambas as versões e confirmar decisão explícita. Validar itens que não são de texto separadamente.
 5. Repetir em empresas QA distintas e validar troca de conta, reconexão, sessão offline e recuperação após reinício. Limpar apenas fixtures autorizadas.
+
+## Atualização da evidência
+- A execução 48434775246 aprovou os seis grupos, incluindo a interface de conflito isolada e as filas SQLite Linux/Windows. O erro de sintaxe da execução 48391872526 foi corrigido em 3d1f176.
+- A revisão foi ligada ao AppBar original por patch de montagem QA; ainda falta validar a montagem completa. Novo cenário de três clientes persistentes usa servidor simulado compartilhado, com versões concorrentes, perda de resposta e reinício. Não é teste de navegador ou dispositivo real.
