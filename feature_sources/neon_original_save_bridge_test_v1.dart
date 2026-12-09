@@ -134,6 +134,40 @@ Future<void> main()async{
   check(writes==1,'historical guard before original writer');
   await fails(()=>bridge.saveInspectionWithOriginalWriter(inspectionId:'writer-inspection',answerIds:['group-answer'],write:(tx)async{writes++;}),'scope_mismatch');
   check(writes==1,'cross inspection guard before original writer');
+
+  // The real transport receives the frozen records from the original SQL
+  // writer, not a second set of reconstructed form data.
+  final jwt='qa.${base64Url.encode(utf8.encode(jsonEncode({'sub':'qa'}))).replaceAll('=','')}.token';
+  final sentBodies=<String>[];
+  bool offline=true,logoutDuringSend=false;
+  NeonSyncTransport transport(String company)=>NeonSyncTransport(
+   origin:Uri.parse('https://central.example'),expectedEpoch:out.epoch,
+   expectedAccount:out.account,expectedCompany:company,token:()async=>jwt,
+   sender:(method,uri,token,body)async{
+    if(uri.path=='/api/v1/sync/capabilities')return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':out.epoch}));
+    check(method=='POST'&&uri.path=='/api/v1/companies/$c/sync/push','scoped original send');
+    sentBodies.add(body!);
+    if(offline)return const CentralResponse(503,'');
+    final changes=(jsonDecode(body)['changes'] as List);
+    final acks=changes.map((r)=>{'table':r['table'],'id':r['id'],'localVersion':r['localVersion'],'serverVersion':11}).toList();
+    if(logoutDuringSend)allowed=false;
+    return CentralResponse(200,jsonEncode({'ok':true,'processed':acks.length,'accepted':acks.length,'version':11,'acceptedChanges':acks,'conflicts':[]}));
+   });
+  await fails(()async{await bridge.pushPending(transport('bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'));},'scope_mismatch');
+  check(sentBodies.isEmpty,'other company blocked before network');
+  await fails(()async{await bridge.pushPending(transport(c));},'central_not_ready');
+  check((await out.pending()).length==6,'offline retains original records');
+  final frozen=(await out.prepare())!.body;
+  offline=false;logoutDuringSend=true;
+  await fails(()async{await bridge.pushPending(transport(c));},'session_closed');
+  check((await out.prepare())!.body==frozen,'logout retains uncertain operation');
+  allowed=true;logoutDuringSend=false;
+  final pushed=await bridge.pushPending(transport(c));
+  check(pushed['accepted']==6&&pushed['conflicts']==0&&pushed['sentBatches']==1,'all original queued records accepted');
+  check(sentBodies.length==3&&sentBodies.every((b)=>b==frozen),'same operation after failure and logout');
+  check((await out.pending()).isEmpty,'acknowledgements clear only Neon queue');
+  check((await db.query('device_sync_changes')).single['id']=='old-queue','old GS queue untouched');
+  check((await db.query('inspections',where:'id=?',whereArgs:['historical'])).length==1,'historical record untouched');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}
