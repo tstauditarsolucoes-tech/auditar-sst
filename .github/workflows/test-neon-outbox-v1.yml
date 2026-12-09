@@ -19,6 +19,7 @@ on:
       - 'feature_sources/neon_original_save_bridge*_v1.dart'
       - 'feature_sources/neon_original_inspection_signatures_v1.dart'
       - 'feature_sources/neon_media_queue_v1.dart'
+      - 'feature_sources/neon_original_signature_file*_v1.dart'
       - 'feature_sources/neon_publication*_v1.dart'
       - '.github/workflows/test-neon-outbox-v1.yml'
   workflow_dispatch:
@@ -51,6 +52,7 @@ jobs:
           cp feature_sources/neon_original_ronda_codec_v1.dart .qa_neon/bin/
           cp feature_sources/neon_original_save_bridge{,_test}_v1.dart .qa_neon/bin/
           cp feature_sources/neon_original_inspection_signatures_v1.dart feature_sources/neon_media_queue_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_original_signature_file{,_test}_v1.dart .qa_neon/bin/
           cp feature_sources/neon_{device_auth,pilot_binding,pilot_binding_test}_v1.dart .qa_neon/bin/
           cp feature_sources/neon_publication{,_test}_v1.dart .qa_neon/bin/
           cat > .qa_neon/pubspec.yaml <<'EOF'
@@ -100,3 +102,7 @@ jobs:
       - name: Testar gravação original e fila Neon na mesma transação
         working-directory: .qa_neon
         run: dart run bin/neon_original_save_bridge_test_v1.dart
+
+      - name: Testar leitura restrita de assinatura original
+        working-directory: .qa_neon
+        run: dart run bin/neon_original_signature_file_test_v1.dart

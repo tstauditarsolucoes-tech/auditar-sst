@@ -7,9 +7,12 @@ import 'neon_device_auth_v1.dart';
 import 'neon_original_company_map_v1.dart';
 import 'neon_original_save_bridge_v1.dart';
 import 'neon_original_inspection_signatures_v1.dart';
+import 'neon_original_signature_read_native_v1.dart'
+ if (dart.library.js_interop) 'neon_original_signature_read_web_v1.dart';
 import 'neon_sync_outbox_v1.dart';
 
 const neonOriginalSaveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SAVE_QA',defaultValue:false);
+const neonOriginalSignatureQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SIGNATURE_QA',defaultValue:false);
 const neonOriginalReceiveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_RECEIVE_QA',defaultValue:false);
 const _qaDb=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_DB_NAME');
 const _platform=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_PLATFORM');
@@ -86,8 +89,15 @@ class NeonOriginalInspectionInsert {
     // Keep the original SQL expression and options.
     result=await originalWrite(tx,row);
    }
-   if(signatures!=null){
-    await bridge.saveSignedInspection(id:id,signatures:signatures,write:write);
+   var selected=signatures;
+   if(selected==null&&neonOriginalSignatureQa){
+    final bytes=await readOriginalInspectionSignatures(row);
+    if(bytes.isNotEmpty){
+     selected=NeonOriginalInspectionSignatures(companyId:bridge.mapping.centralCompanyId,recordId:id,selected:bytes);
+    }
+   }
+   if(selected!=null){
+    await bridge.saveSignedInspection(id:id,signatures:selected,write:write);
    }else{
     await bridge.save(table:'inspections',id:id,write:write);
    }
