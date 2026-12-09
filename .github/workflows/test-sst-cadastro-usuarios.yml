@@ -67,3 +67,23 @@ jobs:
               raise AssertionError('Unrecognized writer accepted')
           print('ORIGINAL_COMPANY_EDIT_BINDING_CONTRACT_OK')
           PY
+  original-company-writer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Assemble original Android source and validate actual company methods
+        run: |
+          bash tools/assemble_android_v32966.sh app/Auditar_SST_v1_5_dashboard
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          from patch_neon_original_entry_qa_v1 import bind_original_company_update,bind_original_company_insert
+          p=Path('app/Auditar_SST_v1_5_dashboard/lib/database.dart')
+          source=p.read_text(encoding='utf-8')
+          result=bind_original_company_update(bind_original_company_insert(source))
+          assert result.count('AuthService.editOriginalNeonCompany(')==1
+          assert result.count('AuthService.registerOriginalNeonCompany(')==1
+          print('ACTUAL_ORIGINAL_COMPANY_WRITERS_BOUND_OK')
+          PY
