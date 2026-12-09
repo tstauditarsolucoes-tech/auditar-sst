@@ -1,11 +1,32 @@
 // Same original login and HomeScreen; this is a closed-by-default QA cutover.
 // No JWT enters the old auth file, SQLite, or Apps Script transport.
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'neon_device_auth_v1.dart';
 import 'neon_original_auth_native_v1.dart'
   if (dart.library.js_interop) 'neon_original_auth_web_v1.dart';
 const neonOriginalQa=bool.fromEnvironment('SST_NEON_ORIGINAL_QA',defaultValue:false);
 const neonOriginalOrigin=String.fromEnvironment('SST_NEON_ORIGIN');
 const neonOriginalEpoch=String.fromEnvironment('SST_NEON_EPOCH');
+// Exact, case-independent-safe QA database identity. The digest binds the
+// verified account, legacy user and environment epoch, not a display name.
+String originalQaDatabaseName(DeviceProfile profile,String epoch){
+  final user=profile.legacyUserId;
+  if(user==null||user.isEmpty||profile.account.isEmpty||epoch.isEmpty){
+    throw StateError('Identidade de homologação inválida.');
+  }
+  final digest=sha256.convert(utf8.encode(jsonEncode([profile.account,user,epoch])));
+  return 'sst-neon-qa-v1-user-$digest.db';
+}
+bool originalQaDatabaseAllowed(String path,DeviceProfile profile,String epoch,
+    String configuredName,String platform){
+  if(!const ['android','windows','web'].contains(platform))return false;
+  try{
+    final expected=originalQaDatabaseName(profile,epoch);
+    final actual=path.replaceAll('\\','/').split('/').last;
+    return actual==expected&&(configuredName=='per-user-v1'||configuredName==expected);
+  }catch(_){return false;}
+}
 class NeonOriginalSession {
   static NeonDeviceAuth? _auth;
   static NeonDeviceAuth? get auth=>_auth;

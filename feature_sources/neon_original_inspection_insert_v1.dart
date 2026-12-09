@@ -30,14 +30,12 @@ class NeonOriginalInspectionInsert {
   }
  }
  static Future<NeonOriginalSaveBridge> _attach(Database db,NeonDeviceAuth auth,String company)async{
-  final name=db.path.replaceAll('\\','/').split('/').last;
-  if(_qaDb.isEmpty||_qaDb!=name||!_qaDb.startsWith('sst-neon-qa-')||
-     !const ['android','windows','web'].contains(_platform)){
-   throw StateError('Banco descartável de homologação não autorizado.');
-  }
   final profile=auth.profile;
   if(profile==null||profile.legacyUserId==null){
    throw StateError('Vistoria sem empresa autorizada.');
+  }
+  if(!originalQaDatabaseAllowed(db.path,profile,auth.epoch,_qaDb,_platform)){
+   throw StateError('Banco descartável de homologação não autorizado.');
   }
   final map=NeonOriginalCompanyMap.fromProfile(profile,profile.legacyUserId!,company);
   bool authorized()=>identical(NeonOriginalSession.auth,auth)&&map.matches(auth.profile);
@@ -63,8 +61,7 @@ class NeonOriginalInspectionInsert {
   if(!neonOriginalQa||!neonOriginalSaveQa||_syncing)return false;
   final auth=NeonOriginalSession.auth,profile=auth?.profile;
   if(auth==null||profile==null||profile.legacyUserId==null)return false;
-  final name=db.path.replaceAll('\\','/').split('/').last;
-  if(_qaDb.isEmpty||_qaDb!=name||!_qaDb.startsWith('sst-neon-qa-'))return false;
+  if(!originalQaDatabaseAllowed(db.path,profile,auth.epoch,_qaDb,_platform))return false;
   _syncing=true;
   try{
    // Without explicit receive opt-in, retain the previous send-only guard.

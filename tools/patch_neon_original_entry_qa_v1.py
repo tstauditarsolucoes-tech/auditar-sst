@@ -60,10 +60,16 @@ def bind_original_qa_database(source):
     # and signed-in prefixes. Never copy the legacy database into QA.
     source=inject(source,r'Future<String>\s+get\s+databaseFilePath\s+async\s*\{',"""
     if(neonOriginalQa) {
-      final qaName = _activeUserId.isEmpty
-          ? 'sst-neon-qa-v1-bootstrap.db'
-          : 'sst-neon-qa-v1-user-$_activeUserId.db';
-      return join(await getDatabasesPath(), qaName);
+      if(_activeUserId.isEmpty) {
+        return join(await getDatabasesPath(), 'sst-neon-qa-v1-bootstrap.db');
+      }
+      final auth=NeonOriginalSession.auth;
+      final profile=auth?.profile;
+      if(auth==null||profile==null||profile.legacyUserId==null||
+          _safeUserId(profile.legacyUserId!)!=_activeUserId) {
+        throw StateError('Banco de homologação sem sessão correspondente.');
+      }
+      return join(await getDatabasesPath(), originalQaDatabaseName(profile,auth.epoch));
     }
 """)
     source=inject(source,r'static Future<void>\s+_migrateLegacyDatabaseIfNeeded\s*\([^;{}]*\)\s*async\s*\{',
@@ -297,6 +303,9 @@ def apply(root,sources):
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')
+    testdir=root/'test'
+    testdir.mkdir(exist_ok=True)
+    shutil.copyfile(sources/'neon_original_qa_db_test_v1.dart',testdir/'neon_original_qa_db_test.dart')
     print('ORIGINAL_ENTRY_QA_PATCH_READY; full original screens; no release')
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('app',type=Path);a=p.parse_args()

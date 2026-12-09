@@ -1431,6 +1431,7 @@ jobs:
           python3 tools/patch_neon_original_entry_qa_v1.py "$APP_DIR"
           cd "$APP_DIR"
           flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test test/neon_original_qa_db_test.dart
 
       - name: Compilar candidato Android com endereço Neon fixo (sem distribuição)
         working-directory: ${{ env.APP_DIR }}
@@ -3265,6 +3266,8 @@ jobs:
           Push-Location "$env:APP_DIR"
           flutter analyze --no-fatal-infos --no-fatal-warnings
           if ($LASTEXITCODE -ne 0) { throw 'Analise da integracao original falhou' }
+          flutter test test/neon_original_qa_db_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Isolamento do banco QA falhou' }
           Pop-Location
 
       - name: Compilar candidato Windows com endereço Neon fixo (sem distribuição)
