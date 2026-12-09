@@ -6,6 +6,7 @@ import 'neon_original_session_v1.dart';
 import 'neon_device_auth_v1.dart';
 import 'neon_original_company_map_v1.dart';
 import 'neon_original_save_bridge_v1.dart';
+import 'neon_original_inspection_signatures_v1.dart';
 import 'neon_sync_outbox_v1.dart';
 
 const neonOriginalSaveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SAVE_QA',defaultValue:false);
@@ -72,7 +73,8 @@ class NeonOriginalInspectionInsert {
  }
 
  static Future<int> insert(Database db,Map<String,Object?> row,
-    Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite)async{
+    Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite,
+    {NeonOriginalInspectionSignatures? signatures})async{
   if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db,row);
   final auth=NeonOriginalSession.auth,id=row['id'],company=row['company_id'];
   if(auth==null||id is! String||company is! String)throw StateError('Vistoria sem empresa autorizada.');
@@ -80,11 +82,15 @@ class NeonOriginalInspectionInsert {
   try{
    await bridge.initialize();
    late int result;
-   await bridge.save(table:'inspections',id:id,write:(tx)async{
-    // The original INSERT expression and options are executed unchanged,
-    // on the same transaction as the Neon outbox.
+   Future<void> write(Transaction tx)async{
+    // Keep the original SQL expression and options.
     result=await originalWrite(tx,row);
-   });
+   }
+   if(signatures!=null){
+    await bridge.saveSignedInspection(id:id,signatures:signatures,write:write);
+   }else{
+    await bridge.save(table:'inspections',id:id,write:write);
+   }
    return result;
   }finally{bridge.close();}
  }

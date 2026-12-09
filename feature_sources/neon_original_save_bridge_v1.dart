@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'package:sqflite_common/sqlite_api.dart';
 import 'neon_original_ronda_codec_v1.dart';
+import 'neon_original_inspection_signatures_v1.dart';
 import 'neon_original_company_map_v1.dart';
 import 'neon_core_sqlite_adapter_v1.dart';
 import 'neon_sync_outbox_v1.dart';
@@ -66,6 +67,39 @@ class NeonOriginalSaveBridge {
     'baseServerVersion':base,'localVersion':version,'payload':Map<String,dynamic>.from(after)});
    await outbox.enqueueInTransaction(tx,row);
    _check();
+ }
+ /// Preserve selected original signature bytes atomically with the original
+ /// inspection and its structured outbox. This is a private QA staging table,
+ /// not a server receipt. No automatic scan or deletion of original files.
+ Future<void> saveSignedInspection({required String id,required NeonOriginalInspectionSignatures signatures,
+  required OriginalFormWrite write})async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(signatures.companyId!=mapping.centralCompanyId||signatures.recordId!=id)_fail('scope_mismatch');
+  await outbox.db.transaction((tx)async{
+   await _saveInTransaction(tx,'inspections',id,write);
+   final saved=await _adapter.readForSync(tx,'inspections',id);
+   if(saved==null)_fail('missing_saved_record');
+   for(final role in const ['technician','responsible']){
+    final path=saved[role+'_signature_path'];
+    if(path is String&&path.trim().isNotEmpty&&!signatures.signatures.any((s)=>s.role==role)){
+     _fail('private_file_requires_upload');
+    }
+   }
+   await tx.execute('''CREATE TABLE IF NOT EXISTS neon_original_signature_stage_v1(
+    scope TEXT NOT NULL, record_id TEXT NOT NULL, asset_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('technician','responsible')),
+    mime TEXT NOT NULL, checksum TEXT NOT NULL, size INTEGER NOT NULL,
+    data BLOB NOT NULL, PRIMARY KEY(scope,record_id,asset_id))''');
+   for(final s in signatures.signatures){
+    _check();
+    final bytes=s.bytes;
+    await tx.insert('neon_original_signature_stage_v1',{
+     'scope':outbox.scope,'record_id':id,'asset_id':s.assetId,'role':s.role,
+     'mime':s.mime,'checksum':s.checksum,'size':bytes.length,'data':bytes
+    },conflictAlgorithm:ConflictAlgorithm.ignore);
+   }
+   _check();
+  });
  }
  /// Keep the original SQL writer. The reviewed caller declares the affected
  /// row IDs and must use only the supplied transaction. Never scan history.

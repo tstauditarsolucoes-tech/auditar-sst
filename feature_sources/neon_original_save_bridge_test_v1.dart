@@ -5,6 +5,8 @@ import 'neon_device_auth_v1.dart';
 import 'neon_sync_outbox_v1.dart';
 import 'neon_sync_transport_v1.dart';
 import 'dart:convert';
+import 'dart:typed_data';
+import 'neon_original_inspection_signatures_v1.dart';
 const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 const old='original-company';
 int seq=0;
@@ -217,6 +219,21 @@ Future<void> main()async{
   check(pullRequests==requestsBefore,'failed push prevents pull');
   check((await out.pending()).length==1,'failed cycle retains queued row');
   check((await db.query('neon_cursor_v1')).single['cursor']==13,'failed push leaves cursor unchanged');
+  final png=Uint8List.fromList([137,80,78,71,13,10,26,10,1]);
+  final signed=NeonOriginalInspectionSignatures(companyId:c,recordId:'signed',selected:{'technician':png,'responsible':png});
+  await bridge.saveSignedInspection(id:'signed',signatures:signed,write:(tx)async{
+   await tx.insert('inspections',inspection('signed'));
+  });
+  final staged=await db.query('neon_original_signature_stage_v1',where:'record_id=?',whereArgs:['signed']);
+  check(staged.length==2&&staged.every((r)=>r['size']==png.length),'two private copies atomically staged');
+  check((await db.query('inspections',where:'id=?',whereArgs:['signed'])).single['technician_signature_path']=='local-only','original signature path preserved');
+  final partial=NeonOriginalInspectionSignatures(companyId:c,recordId:'signed-partial',selected:{'responsible':png});
+  await fails(()=>bridge.saveSignedInspection(id:'signed-partial',signatures:partial,write:(tx)async{
+   await tx.insert('inspections',inspection('signed-partial'));
+  }),'private_file_requires_upload');
+  check((await db.query('inspections',where:'id=?',whereArgs:['signed-partial'])).isEmpty,'missing signature rolls back original row');
+  check((await out.pending()).length==2,'failed signature staging rolls back outbox');
+  check((await db.query('neon_original_signature_stage_v1')).length==2,'no partial signature staging');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}
