@@ -135,3 +135,39 @@ jobs:
         working-directory: .qa_contract
       - run: dart run bin/neon_device_auth_test_v1.dart
         working-directory: .qa_contract
+
+  conflict-review-widget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 tools/patch_neon_sync_review_v1.py
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Preparar teste da interface sem credenciais
+        run: |
+          mkdir -p .qa_sync_ui/lib .qa_sync_ui/test
+          cp feature_sources/neon_sync_conflict_review_v1.dart .qa_sync_ui/lib/neon_sync_conflict_review.dart
+          cp feature_sources/neon_sync_conflict_review_test_v1.dart .qa_sync_ui/test/conflict_review_test.dart
+          cat > .qa_sync_ui/pubspec.yaml <<'EOF'
+          name: sst_sync_ui_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            flutter:
+              sdk: flutter
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+          EOF
+      - run: flutter pub get
+        working-directory: .qa_sync_ui
+      - run: flutter analyze
+        working-directory: .qa_sync_ui
+      - run: flutter test
+        working-directory: .qa_sync_ui
