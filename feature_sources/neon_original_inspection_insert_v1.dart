@@ -12,8 +12,8 @@ const _qaDb=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_DB_NAME');
 const _platform=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_PLATFORM');
 class NeonOriginalInspectionInsert {
  static Future<int> insert(Database db,Map<String,Object?> row,
-    Future<int> Function(DatabaseExecutor executor) originalWrite)async{
-  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db);
+    Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite)async{
+  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db,row);
   final name=db.path.replaceAll('\\','/').split('/').last;
   if(_qaDb.isEmpty||_qaDb!=name||!_qaDb.startsWith('sst-neon-qa-')||
      !const ['android','windows','web'].contains(_platform)){
@@ -46,7 +46,7 @@ class NeonOriginalInspectionInsert {
    await bridge.save(table:'inspections',id:id,write:(tx)async{
     // The original INSERT expression and options are executed unchanged,
     // on the same transaction as the Neon outbox.
-    result=await originalWrite(tx);
+    result=await originalWrite(tx,row);
    });
    return result;
   }finally{bridge.close();}
