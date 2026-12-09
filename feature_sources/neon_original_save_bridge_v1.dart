@@ -2,6 +2,8 @@
 // QA database copies only until all original form call sites are reviewed.
 // Old Apps Script queue and historical records are never scanned or drained.
 import 'dart:convert';
+import 'dart:typed_data';
+import 'neon_media_queue_v1.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 import 'neon_original_ronda_codec_v1.dart';
 import 'neon_original_inspection_signatures_v1.dart';
@@ -100,6 +102,64 @@ class NeonOriginalSaveBridge {
    }
    _check();
   });
+ }
+ /// Send one already staged signature after the original record is confirmed.
+ /// Keep the private local copy and a durable receipt. No production route is
+ /// activated by this method; the caller must supply the verified QA sender.
+ Future<bool> sendStagedSignatureOnce(NeonSyncTransport transport,{required NeonMediaSender sender})async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(transport.expectedAccount!=mapping.account||transport.expectedCompany!=mapping.centralCompanyId||
+     transport.expectedEpoch!=outbox.epoch)_fail('scope_mismatch');
+  if(_sending)_fail('sync_busy');
+  _sending=true;
+  try{
+   final selected=await outbox.db.transaction((tx)async{
+    _check();
+    final tables=await tx.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='neon_original_signature_stage_v1'");
+    if(tables.isEmpty)return null;
+    await tx.execute('''CREATE TABLE IF NOT EXISTS neon_original_signature_receipt_v1(
+     scope TEXT NOT NULL, record_id TEXT NOT NULL, asset_id TEXT NOT NULL,
+     receipt_json TEXT NOT NULL, PRIMARY KEY(scope,record_id,asset_id))''');
+    final rows=await tx.rawQuery("""SELECT s.* FROM neon_original_signature_stage_v1 s
+     WHERE s.scope=? AND EXISTS(SELECT 1 FROM neon_known_v1 k WHERE k.scope=s.scope AND
+      k.table_name='inspections' AND k.record_id=s.record_id AND k.server_version>0)
+     AND NOT EXISTS(SELECT 1 FROM neon_pending_v1 p WHERE p.scope=s.scope AND p.table_name='inspections' AND p.record_id=s.record_id)
+     AND NOT EXISTS(SELECT 1 FROM neon_original_signature_receipt_v1 r WHERE r.scope=s.scope AND r.record_id=s.record_id AND r.asset_id=s.asset_id)
+     ORDER BY s.rowid LIMIT 1""",[outbox.scope]);
+    return rows.isEmpty?null:rows.single;
+   });
+   if(selected==null)return false;
+   final id=selected['record_id'],role=selected['role'],bytes=selected['data'];
+   if(id is! String||role is! String||bytes is! Uint8List)_fail('media_integrity_error');
+   final signature=NeonOriginalInspectionSignatures(companyId:mapping.centralCompanyId,recordId:id,selected:{role:bytes}).signatures.single;
+   if(signature.assetId!=selected['asset_id']||signature.mime!=selected['mime']||signature.checksum!=selected['checksum']||bytes.length!=selected['size'])_fail('media_integrity_error');
+   final item=NeonMediaItem.inspectionSignature(companyId:mapping.centralCompanyId,recordId:id,
+    assetId:signature.assetId,mime:signature.mime,bytes:bytes);
+   _check();await transport.verifyEpoch();_check();
+   final token=await transport.token();
+   if(token==null)_fail('authentication_required');
+   final CentralResponse response;
+   try{response=await sender(transport.origin,token,item).timeout(const Duration(seconds:45));}
+   on CentralSyncException{rethrow;}catch(_){_fail('connection_unavailable');}
+   if(response.status!=200&&response.status!=201)_fail(switch(response.status){
+    401=>'authentication_required',403=>'forbidden',409=>'asset_conflict',_=>'media_send_failed'});
+   try{
+    final decoded=jsonDecode(response.body);
+    if(decoded is! Map||decoded['ok']!=true||decoded['asset'] is! Map)_fail('invalid_media_ack');
+    for(final e in item.metadata.entries){if(decoded['asset'][e.key]!=e.value)_fail('invalid_media_ack');}
+   }on CentralSyncException{rethrow;}catch(_){_fail('invalid_media_ack');}
+   _check();if(await transport.token()!=token)_fail('session_closed');
+   await outbox.db.transaction((tx)async{
+    _check();
+    final current=await tx.query('neon_original_signature_stage_v1',where:'scope=? AND record_id=? AND asset_id=?',
+     whereArgs:[outbox.scope,id,item.assetId],limit:1);
+    if(current.length!=1||current.single['checksum']!=item.checksum)_fail('media_ack_conflict');
+    await tx.insert('neon_original_signature_receipt_v1',{'scope':outbox.scope,'record_id':id,
+     'asset_id':item.assetId,'receipt_json':jsonEncode(item.metadata)},conflictAlgorithm:ConflictAlgorithm.ignore);
+    _check();
+   });
+   return true;
+  }finally{_sending=false;}
  }
  /// Keep the original SQL writer. The reviewed caller declares the affected
  /// row IDs and must use only the supplied transaction. Never scan history.

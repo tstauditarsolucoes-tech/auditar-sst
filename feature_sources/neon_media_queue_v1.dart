@@ -24,6 +24,16 @@ class NeonMediaItem {
  final String companyId,recordId,assetId,kind,mime,checksum;
  final Uint8List _bytes;
  NeonMediaItem._(this.companyId,this.recordId,this.assetId,this.kind,this.mime,this.checksum,this._bytes);
+ factory NeonMediaItem.inspectionSignature({required String companyId,required String recordId,
+  required String assetId,required String mime,required Uint8List bytes}){
+  if(!_uuid.hasMatch(companyId)||!_id.hasMatch(recordId)||recordId.startsWith('ronda-')||!_uuid.hasMatch(assetId))_fail('invalid_scope');
+  final copy=Uint8List.fromList(bytes);
+  if(copy.length<4||copy.length>maxMediaBytes)_fail('invalid_size');
+  final png=copy.length>=8&&[137,80,78,71,13,10,26,10].asMap().entries.every((e)=>copy[e.key]==e.value);
+  final jpeg=copy[0]==255&&copy[1]==216&&copy[2]==255&&copy[copy.length-2]==255&&copy.last==217;
+  if(!((mime=='image/png'&&png)||(mime=='image/jpeg'&&jpeg)))_fail('invalid_media');
+  return NeonMediaItem._(companyId,recordId,assetId,'signature',mime,sha256.convert(copy).toString(),copy);
+ }
  Uint8List get bytes=>Uint8List.fromList(_bytes);
  Map<String,Object> get metadata=>{'companyId':companyId,'recordId':recordId,
   'assetId':assetId,'kind':kind,'mime':mime,'size':_bytes.length,'sha256':checksum};

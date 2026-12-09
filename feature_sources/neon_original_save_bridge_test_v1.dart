@@ -7,6 +7,7 @@ import 'neon_sync_transport_v1.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'neon_original_inspection_signatures_v1.dart';
+import 'neon_media_queue_v1.dart';
 const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 const old='original-company';
 int seq=0;
@@ -234,6 +235,33 @@ Future<void> main()async{
   check((await db.query('inspections',where:'id=?',whereArgs:['signed-partial'])).isEmpty,'missing signature rolls back original row');
   check((await out.pending()).length==2,'failed signature staging rolls back outbox');
   check((await db.query('neon_original_signature_stage_v1')).length==2,'no partial signature staging');
+  var mediaCalls=0,mediaMode='offline';
+  Future<CentralResponse> mediaSender(Uri origin,String token,NeonMediaItem item)async{
+   mediaCalls++;
+   check(item.kind=='signature'&&item.recordId=='signed'&&item.companyId==c,'signature scope');
+   if(mediaMode=='offline')throw StateError('offline');
+   final receipt=Map<String,Object>.of(item.metadata);
+   if(mediaMode=='bad')receipt['sha256']='wrong';
+   if(mediaMode=='logout')allowed=false;
+   return CentralResponse(201,jsonEncode({'ok':true,'asset':receipt}));
+  }
+  check(!await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender),'unconfirmed parent blocks upload');
+  check(mediaCalls==0,'no media call before structured acknowledgement');
+  offline=false;
+  await bridge.pushPending(transport(c));
+  await fails(()async{await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender);},'connection_unavailable');
+  mediaMode='bad';
+  await fails(()async{await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender);},'invalid_media_ack');
+  mediaMode='logout';
+  await fails(()async{await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender);},'session_closed');
+  allowed=true;
+  check((await db.query('neon_original_signature_receipt_v1')).isEmpty,'no receipt on uncertain upload');
+  mediaMode='ok';
+  check(await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender),'first signature confirmed');
+  check(await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender),'second signature confirmed');
+  check(!await bridge.sendStagedSignatureOnce(transport(c),sender:mediaSender),'no duplicate upload');
+  check((await db.query('neon_original_signature_receipt_v1')).length==2,'both exact receipts persisted');
+  check((await db.query('neon_original_signature_stage_v1')).length==2,'local copies retained');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}
