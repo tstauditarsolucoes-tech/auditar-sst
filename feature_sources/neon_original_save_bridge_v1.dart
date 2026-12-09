@@ -16,7 +16,7 @@ class NeonOriginalSaveBridge {
  final NeonOutbox outbox;
  final bool Function() authorized;
  final NeonCoreSqliteAdapter _adapter;
- bool _ready=false,_closed=false;
+ bool _ready=false,_closed=false,_sending=false;
  NeonOriginalSaveBridge({required this.mapping,required this.outbox,required this.authorized,required bool isolatedQaCopy,bool allowRonda=false})
  :_adapter=NeonCoreSqliteAdapter(mapping.centralCompanyId,originalCompanyId:mapping.localCompanyId,allowRonda:allowRonda){
   if(!isolatedQaCopy||outbox.account!=mapping.account||outbox.companyId!=mapping.centralCompanyId)_fail('qa_scope_required');
@@ -226,6 +226,35 @@ class NeonOriginalSaveBridge {
       const ['assetId','mime','sha256','size'].every((k)=>m[k]==asset[k]));
   });
   _check();return result;
+ }
+ /// Send only explicitly queued edits from the original writer. This does
+ /// not scan historical records or pull over the original database.
+ /// A failed or interrupted request retains the frozen operation for retry.
+ Future<Map<String,int>> pushPending(NeonSyncTransport transport,{int maxBatches=4})async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(transport.expectedAccount!=mapping.account||transport.expectedCompany!=mapping.centralCompanyId||
+     transport.expectedEpoch!=outbox.epoch)_fail('scope_mismatch');
+  if(maxBatches<1||maxBatches>10)_fail('invalid_round_limit');
+  if(_sending)_fail('sync_busy');
+  _sending=true;
+  var batches=0,accepted=0,conflicts=0;
+  try{
+   for(var n=0;n<maxBatches;n++){
+    _check();
+    final batch=await outbox.prepare();
+    if(batch==null)break;
+    _check();
+    final reply=await transport.push(batch);
+    // Do not acknowledge after a logout or membership change. The server
+    // may have accepted the request; replay its exact operation on reopen.
+    _check();
+    await outbox.complete(batch,reply);
+    batches++;accepted+=reply['accepted'] as int;
+    conflicts+=(reply['conflicts'] as List).length;
+   }
+   _check();
+   return {'sentBatches':batches,'accepted':accepted,'conflicts':conflicts};
+  }finally{_sending=false;}
  }
  void close(){_closed=true;}
 }
