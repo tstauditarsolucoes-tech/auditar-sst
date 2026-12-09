@@ -54,6 +54,22 @@ def audit_ai_calls(source):
               'explicit_company' if explicit else 'review_company_scope')
 
 
+def bind_original_qa_database(source):
+    # Isolate every QA open, including pre-login settings, from legacy SQLite.
+    # Use the existing sanitized local-user identifier, with distinct bootstrap
+    # and signed-in prefixes. Never copy the legacy database into QA.
+    source=inject(source,r'Future<String>\s+get\s+databaseFilePath\s+async\s*\{',"""
+    if(neonOriginalQa) {
+      final qaName = _activeUserId.isEmpty
+          ? 'sst-neon-qa-v1-bootstrap.db'
+          : 'sst-neon-qa-v1-user-$_activeUserId.db';
+      return join(await getDatabasesPath(), qaName);
+    }
+""")
+    source=inject(source,r'static Future<void>\s+_migrateLegacyDatabaseIfNeeded\s*\([^;{}]*\)\s*async\s*\{',
+      "    if(neonOriginalQa)throw StateError('Migração de banco legado desabilitada na homologação.');")
+    return "import 'neon_pilot/neon_original_session_v1.dart';\n"+source
+
 def bind_original_inspection_insert(source):
     # Recognize only a single, explicit original insert in insertInspection.
     # No other insert, update, deletion or old queue is intercepted.
@@ -240,7 +256,8 @@ def apply(root,sources):
     # Full original-app QA must not report success with unbound inspection
     # writers. Stop assembly rather than silently omit records from Neon.
     dbfile=lib/'database.dart'
-    dbsource=bind_original_inspection_insert(dbfile.read_text(encoding='utf-8'))
+    dbsource=bind_original_inspection_insert(bind_original_qa_database(dbfile.read_text(encoding='utf-8')))
+    print('ORIGINAL_QA_DATABASE_PATH_ISOLATED')
     if dbsource is not None:
         for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart','neon_sync_inbox_v1.dart','neon_original_inspection_signatures_v1.dart','neon_media_queue_v1.dart','neon_original_signature_file_v1.dart','neon_original_signature_read_native_v1.dart','neon_original_signature_read_web_v1.dart','neon_original_signature_sender_native_v1.dart','neon_original_signature_sender_web_v1.dart','neon_media_http_v1.dart'):
             shutil.copyfile(sources/name,pilot/name)
