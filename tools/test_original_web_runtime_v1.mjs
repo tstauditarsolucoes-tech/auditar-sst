@@ -37,10 +37,10 @@ try{
   catch{return route.fulfill({status:404,body:''});}
  });
  const page=await context.newPage();
- page.on('pageerror',e=>errors.push(e.message.slice(0,400)));
+ page.on('pageerror',e=>errors.push((e.stack||e.message).slice(0,2500)));
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,400));});
  await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
- await page.waitForTimeout(12000);
+ await page.waitForTimeout(18000);
  const placeholder=page.locator('flt-semantics-placeholder');
  if(await placeholder.count()){try{await placeholder.first().click({force:true,timeout:3000});}catch{}}
  await page.waitForTimeout(2500);

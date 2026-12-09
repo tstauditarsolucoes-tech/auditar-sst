@@ -13,6 +13,7 @@ on:
       - 'tools/test_neon_assembled_entry_v1.py'
       - 'feature_sources/neon_*.dart'
       - 'tools/audit_original_windows_web_v1.py'
+      - 'tools/patch_neon_original_web_boot_v1.py'
       - 'tools/audit_original_save_calls_v1.py'
   workflow_dispatch:
 permissions:
@@ -3296,6 +3297,13 @@ jobs:
         run: |
           flutter create --no-pub --platforms=web --org br.com.auditar --project-name auditar_sst .
           if ($LASTEXITCODE -ne 0) { throw 'Preparacao Web falhou' }
+          python ../../tools/patch_neon_original_web_boot_v1.py .
+          if ($LASTEXITCODE -ne 0) { throw 'Adaptacao do inicio original Web recusada' }
+          flutter pub get
+          if ($LASTEXITCODE -ne 0) { throw 'Dependencias SQLite Web falharam' }
+          dart run sqflite_common_ffi_web:setup
+          if ($LASTEXITCODE -ne 0) { throw 'Preparacao SQLite Web falhou' }
+          if (-not (Test-Path web/sqlite3.wasm) -or -not (Test-Path web/sqflite_sw.js)) { throw 'Recursos SQLite Web ausentes' }
           flutter build web --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
           if ($LASTEXITCODE -ne 0) { throw 'Diagnostico: adaptacoes Web ainda necessarias' }
           Write-Host 'WEB_COMPILE_ONLY: nao comprova runtime, persistencia, camera, sincronizacao ou paridade; nao publicar'
