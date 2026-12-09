@@ -53,6 +53,26 @@ def audit_ai_calls(source):
         print('ORIGINAL_AI_CALL',mode[1],source.count('\n',0,call.start())+1,
               'explicit_company' if explicit else 'review_company_scope')
 
+
+def bind_original_inspection_insert(source):
+    # Recognize only a single, explicit original insert in insertInspection.
+    # No other insert, update, deletion or old queue is intercepted.
+    method=re.search(r'(?m)^  (?:static\s+)?Future<(?:void|int)>\s+insertInspection\([^;{}]*\)\s*async\s*\{',source)
+    if method is None: return None
+    tail=source[method.end():]
+    end=re.search(r'(?m)^  \}',tail)
+    if end is None: return None
+    body=tail[:end.start()]
+    pattern=re.compile(r"(?P<db>\w+)\.insert\(\s*'inspections'\s*,\s*(?P<row>\w+(?:\.toMap\(\))?)\s*(?P<opts>,\s*(?:conflictAlgorithm:\s*ConflictAlgorithm\.\w+\s*,?)?)?\s*\)")
+    matches=list(pattern.finditer(body))
+    if len(matches)!=1:return None
+    m=matches[0]
+    if not re.search(r'\bfinal\s+'+re.escape(m['db'])+r'\s*=\s*await\s+(?:this\.)?database\s*;',body[:m.start()]):return None
+    opts=m['opts'] or ''
+    replacement="NeonOriginalInspectionInsert.insert("+m['db']+", "+m['row']+", (neonTx, neonRow) => neonTx.insert('inspections', neonRow"+opts+"))"
+    new=body[:m.start()]+replacement+body[m.end():]
+    return "import 'neon_pilot/neon_original_inspection_insert_v1.dart';\n"+source[:method.end()]+new+tail[end.start():]
+
 def apply(root,sources):
     lib=root/'lib'; svc=lib/'services'; pilot=lib/'neon_pilot'
     if not (pilot/'neon_device_auth_v1.dart').exists(): raise ValueError('Prepare native sources first')
@@ -170,6 +190,17 @@ def apply(root,sources):
     report=adapt_report(renderer.read_text(encoding='utf-8'))
     for name in ('neon_ronda_report_evidence_v1.dart','neon_ronda_report_native_v1.dart','neon_ronda_report_web_v1.dart','neon_original_ronda_codec_v1.dart','neon_original_session_v1.dart','neon_original_library_binding_v1.dart','neon_browser_transport_v1.dart','neon_original_auth_native_v1.dart','neon_original_auth_web_v1.dart'):
         shutil.copyfile(sources/name,pilot/name)
+    # The original app's insertInspection is connected only if its SQL
+    # expression matches the reviewed form. Existing QA continues otherwise.
+    dbfile=lib/'database.dart'
+    dbsource=bind_original_inspection_insert(dbfile.read_text(encoding='utf-8'))
+    if dbsource is not None:
+        for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart'):
+            shutil.copyfile(sources/name,pilot/name)
+        dbfile.write_text(dbsource,encoding='utf-8',newline='\n')
+        print('ORIGINAL_INSPECTION_INSERT_BOUND_QA_ONLY')
+    else:
+        print('ORIGINAL_INSPECTION_INSERT_REVIEW_REQUIRED')
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')
