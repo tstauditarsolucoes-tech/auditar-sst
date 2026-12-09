@@ -3,7 +3,8 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '7,22,37,52 * * * *'
-permissions: {}
+permissions:
+  id-token: write
 concurrency:
   group: auditar-panel-email-delivery
   cancel-in-progress: false
@@ -14,58 +15,49 @@ jobs:
     timeout-minutes: 5
     environment: auditar-email
     steps:
-      - name: Verificar cliente PostgreSQL
-        run: |
-          if ! command -v psql >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
       - name: Verificar integração ou processar avisos autorizados
         env:
           AUDITAR_GMAIL: ${{ secrets.SST_PANEL_MAIL_FROM }}
           AUDITAR_APP_PASSWORD: ${{ secrets.SST_GMAIL_APP_PASSWORD }}
-          AUDITAR_DATABASE: ${{ secrets.SST_PANEL_MAIL_DATABASE_URL }}
           AUDITAR_EVENT: ${{ github.event_name }}
         run: |
           python3 - <<'PY'
-          import os, re, ssl, smtplib, json, subprocess
-          from urllib.parse import urlsplit, urlunsplit, urlencode
+          import os, re, ssl, smtplib, json, urllib.request, urllib.parse
           from email.message import EmailMessage
           from email.utils import formataddr
           sender = os.environ.get('AUDITAR_GMAIL','').strip()
           password = ''.join(os.environ.get('AUDITAR_APP_PASSWORD','').split())
-          uri = os.environ.get('AUDITAR_DATABASE','').strip()
           check_only = os.environ.get('AUDITAR_EVENT') != 'schedule'
-          if not uri:
-              print('DATABASE_SECRET_REQUIRED: adicione SST_PANEL_MAIL_DATABASE_URL no ambiente auditar-email.')
-              raise SystemExit(1 if check_only else 0)
           if not re.fullmatch(r'[A-Za-z0-9._+-]+@gmail\.com',sender,re.I) or not re.fullmatch(r'[A-Za-z0-9]{16}',password):
               raise SystemExit('MAIL_CONFIGURATION_REQUIRED')
-          try:
-              u = urlsplit(uri)
-              if u.scheme not in ('postgres','postgresql') or u.username != 'auditar_panel_mail_login' or not u.password or not u.hostname or not re.fullmatch(r'ep-divine-butterfly-bea0o7k0(?:-pooler)?\.c-9\.us-east-2\.aws\.neon\.tech',u.hostname) or u.path != '/neondb' or u.fragment:
-                  raise ValueError()
-              uri = urlunsplit((u.scheme,u.netloc,u.path,urlencode({'sslmode':'verify-full','sslrootcert':'/etc/ssl/certs/ca-certificates.crt','connect_timeout':'10'}),''))
-          except Exception:
-              raise SystemExit('DATABASE_CONNECTION_NOT_ALLOWED: use somente o login dedicado do Neon.')
-          db_env = {'PATH':os.environ['PATH'],'PGDATABASE':uri}
-          def query(sql):
-              result = subprocess.run(['psql','-X','-qAt','-v','ON_ERROR_STOP=1','-c','BEGIN; SET LOCAL ROLE auditar_panel_mail_worker; SET LOCAL statement_timeout = 10000; '+sql+'; COMMIT;'],env=db_env,capture_output=True,text=True,timeout=25)
-              if result.returncode != 0:
-                  raise RuntimeError('database query failed')
-              lines = [x for x in result.stdout.splitlines() if x.strip()]
-              if len(lines)!=1:
-                  raise RuntimeError('unexpected database response')
-              return lines[0]
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          endpoint = 'https://br-noisy-mode-bess53yc-panelmail.compute.c-9.us-east-2.aws.neon.tech/v1/worker'
+          def token():
+              url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']
+              sep = '&' if '?' in url else '?'
+              request = urllib.request.Request(url+sep+urllib.parse.urlencode({'audience':'auditar-sst-panel-mail-v1'}),headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'],'Accept':'application/json'})
+              with opener.open(request,timeout=15) as response:
+                  value = json.load(response).get('value')
+              if not isinstance(value,str) or not value:
+                  raise RuntimeError('OIDC authorization unavailable')
+              return value
+          def worker(op,**kwargs):
+              body = json.dumps({'op':op,**kwargs}).encode()
+              request = urllib.request.Request(endpoint,data=body,headers={'Authorization':'Bearer '+token(),'Content-Type':'application/json'},method='POST')
+              with opener.open(request,timeout=30) as response:
+                  result = json.load(response)
+              if not isinstance(result,dict):
+                  raise RuntimeError('invalid worker response')
+              return result
           def health(stage):
-              assert stage in ('ready','smtp_verified','processed','failed')
-              return json.loads(query("SELECT auditar_sst.panel_update_email_worker_check_v1('"+stage+"')"))
+              return worker('health',stage=stage)
           def claim():
-              return json.loads(query('SELECT auditar_sst.panel_update_email_claim_v1()'))
+              return worker('claim')
           def finish(job_id,accepted):
-              assert re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',job_id)
-              provider_id = "'auditar-panel-"+job_id+"'" if accepted else 'NULL'
-              return query("SELECT auditar_sst.panel_update_email_finish_v1('"+job_id+"'::uuid,"+('true' if accepted else 'false')+","+provider_id+")") == 't'
+              return worker('finish',id=job_id,accepted=accepted).get('ok') is True
           def valid_recipient(address):
               return isinstance(address,str) and len(address)<=254 and re.fullmatch(r'[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+',address) and not address.lower().endswith('.local')
           count = {'accepted':0,'failed':0,'skipped':0}
@@ -76,12 +68,14 @@ jobs:
                   raise RuntimeError()
               db_ready = True
               if not check_only and status.get('due') == 0 and status.get('smtpVerifiedRecently') is True:
+                  health('processed')
                   print('PANEL_MAIL_IDLE: nenhuma alteração aguardando envio.')
                   raise SystemExit(0)
               with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=20) as smtp:
                   smtp.login(sender,password)
                   health('smtp_verified')
                   if check_only:
+                      health('processed')
                       print('PANEL_MAIL_READY: conexão restrita Neon e autenticação Gmail aprovadas; nenhum aviso enviado.')
                       raise SystemExit(0)
                   for _ in range(10):
