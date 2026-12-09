@@ -10,11 +10,11 @@ function magic(b,m){
  if(m==='image/png')return b.length>=8&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
  return m==='image/webp'&&b.length>=12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP';
 }
-export function createInternalMediaObjectBridge({transaction,storage,enabled=false}){
+export function createInternalMediaObjectBridge({transaction,storage,enabled=false,allowSignature=false}){
  return async ({subject,company,recordId,kind,assetId,findingId,correctionId,confirmedNewDataSource})=>{
   const correction=correctionId!==undefined;
   if(enabled!==true||confirmedNewDataSource!==true||typeof subject!=='string'||!subject.trim()||subject.length>512||!uuid.test(company))throw Error('invalid scope');
-  if(correction?(!uuid.test(findingId)||!uuid.test(correctionId)||!['before','after'].includes(kind)||recordId!==undefined||assetId!==undefined):(!/^[A-Za-z0-9_-]{1,120}$/.test(recordId??'')||!uuid.test(assetId)||!['photo','pdf','signature'].includes(kind)||findingId!==undefined))throw Error('invalid media scope');
+  if(correction?(!uuid.test(findingId)||!uuid.test(correctionId)||!['before','after'].includes(kind)||recordId!==undefined||assetId!==undefined):(!/^[A-Za-z0-9_-]{1,120}$/.test(recordId??'')||!uuid.test(assetId)||!['photo','pdf',...(allowSignature===true?['signature']:[])].includes(kind)||findingId!==undefined))throw Error('invalid media scope');
   const run=(sql,p)=>transaction(subject,async q=>(await q(sql,p)).rows[0]?.result);
   const manifest=(mode,h=null,n=null)=>correction?run('SELECT auditar_sst.correction_media_object_v1($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::integer) AS result',[company,findingId,correctionId,kind,mode,h,n]):run('SELECT auditar_sst.internal_media_object_v1($1::uuid,$2,$3,$4::uuid,$5,$6,$7::integer) AS result',[company,recordId,kind,assetId,mode,h,n]);
   const m=await manifest('metadata');
