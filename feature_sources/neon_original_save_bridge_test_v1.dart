@@ -168,6 +168,31 @@ Future<void> main()async{
   check((await out.pending()).isEmpty,'acknowledgements clear only Neon queue');
   check((await db.query('device_sync_changes')).single['id']=='old-queue','old GS queue untouched');
   check((await db.query('inspections',where:'id=?',whereArgs:['historical'])).length==1,'historical record untouched');
+
+  // Receive a remote inspection from the same company without changing
+  // historical records or allowing a partially applied cursor.
+  Map<String,dynamic> remote(String id,int version)=>{'table':'inspections','id':id,'companyId':c,
+   'deleted':false,'serverVersion':version,'payload':{...inspection(id),'company_id':c}..remove('technician_signature_path')};
+  var incoming=[remote('received',12),remote('historical',13)];
+  final pull=NeonSyncTransport(origin:Uri.parse('https://central.example'),expectedEpoch:out.epoch,
+   expectedAccount:out.account,expectedCompany:c,token:()async=>jwt,
+   sender:(method,uri,token,body)async{
+    if(uri.path=='/api/v1/sync/capabilities')return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':out.epoch}));
+    check(method=='GET'&&uri.path=='/api/v1/companies/$c/sync/pull','scoped pull');
+    check(uri.queryParameters['sinceVersion']=='0','failed page never advances cursor');
+    final last=incoming.last['serverVersion'];
+    return CentralResponse(200,jsonEncode({'ok':true,'changes':incoming,'nextSinceVersion':last,'version':last,'hasMore':false}));
+   });
+  await fails(()async{await bridge.receivePending(pull);},'historical_record_requires_review');
+  check((await db.query('inspections',where:'id=?',whereArgs:['received'])).isEmpty,'entire incoming page rolled back');
+  check((await db.query('neon_cursor_v1')).isEmpty,'cursor not advanced');
+  incoming=[remote('received',12)];
+  final received=await bridge.receivePending(pull);
+  check(received['applied']==1&&received['cursor']==12,'incoming original row applied');
+  final receivedRow=(await db.query('inspections',where:'id=?',whereArgs:['received'])).single;
+  check(receivedRow['company_id']==old&&receivedRow['area']=='QA','local company identity retained');
+  check((await db.query('inspections',where:'id=?',whereArgs:['historical'])).single['technician_signature_path']=='local-only','historical local file retained');
+  check((await out.pending()).isEmpty,'receiving does not enqueue a duplicate');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}
