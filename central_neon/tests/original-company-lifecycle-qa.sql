@@ -5,6 +5,8 @@ BEGIN
  BEGIN
  INSERT INTO auditar_sst.identities(id,auth_subject,display_name,active) VALUES(a,a::text,'QA admin synthetic',true),(t,t::text,'QA tech synthetic',true);
  INSERT INTO auditar_sst.legacy_user_access(identity_id,legacy_user_id,legacy_role,legacy_active,all_companies,company_ids,permissions) VALUES(a,'qa-admin-'||suffix,'admin',true,true,'[]','{}'),(t,'qa-tech-'||suffix,'tecnico',true,false,'[]','{}');
+ INSERT INTO neon_auth."user"(id,name,email,"emailVerified",banned) VALUES(a,'QA synthetic administrator','qa-admin-'||suffix||'@example.invalid',true,false);
+ INSERT INTO neon_auth.account("accountId","providerId","userId",password,"updatedAt") VALUES(a::text,'credential',a,'synthetic-not-a-valid-hash',now());
  PERFORM set_config('auditar.subject',a::text,true);
  r:=auditar_sst.original_company_create_v2('qa-old-'||suffix,'QA historical',NULL,NULL,NULL);old:=(r->'company'->>'id')::uuid;
  BEGIN PERFORM auditar_sst.original_company_create_v3('qa-old-'||suffix,'QA historical',NULL,NULL,NULL);RAISE EXCEPTION 'historical enrollment allowed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
@@ -26,5 +28,5 @@ BEGIN
  RAISE EXCEPTION 'rollback synthetic' USING ERRCODE='Z0001';
  EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL;
  END;
- IF EXISTS(SELECT 1 FROM auditar_sst.companies WHERE id IN(c,old)) OR EXISTS(SELECT 1 FROM auditar_sst.identities WHERE id IN(a,t)) OR EXISTS(SELECT 1 FROM auditar_sst.original_company_enrollment_v1 WHERE company_id=c) THEN RAISE EXCEPTION 'fixture leak';END IF;
+ IF EXISTS(SELECT 1 FROM auditar_sst.companies WHERE id IN(c,old)) OR EXISTS(SELECT 1 FROM auditar_sst.identities WHERE id IN(a,t)) OR EXISTS(SELECT 1 FROM neon_auth."user" WHERE id=a) OR EXISTS(SELECT 1 FROM auditar_sst.original_company_enrollment_v1 WHERE company_id=c) THEN RAISE EXCEPTION 'fixture leak';END IF;
 END $test$;
