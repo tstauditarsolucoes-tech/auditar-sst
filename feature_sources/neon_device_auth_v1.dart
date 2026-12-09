@@ -410,6 +410,67 @@ class NeonDeviceAuth {
       rethrow;
     }
   }
+  // Administrative registration reuses only the verified individual session.
+  Future<Map<String,dynamic>> _registration(String method,String suffix,Map<String,dynamic>? body)async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!p.globalAdmin||p.role!='admin')_denied('forbidden');
+    _claims(t);
+    try{
+      final r=await _request(method,'/api/v1/device/'+suffix,t,body==null?null:jsonEncode(body),external:true);
+      if(g!=_generation||_profile?.account!=p.account||_profile?.globalAdmin!=true)_denied('session_closed');
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&e.code=='authentication_required')logout();
+      rethrow;
+    }
+  }
+  bool _registrationCompanies(Object? value)=>value is List&&value.isNotEmpty&&value.length<=100&&
+    value.every((x)=>x is String&&_companyUuid.hasMatch(x))&&value.toSet().length==value.length;
+  bool _registrationName(String name,int min)=>name.trim()==name&&name.length>=min&&name.length<=200&&!RegExp(r'[\x00-\x1f\x7f]').hasMatch(name);
+  void _validateTechnician(Map<String,dynamic> r,{String? id,List<String>? companies,bool? active}){
+    final actual=r['companyIds'];
+    if(r['id'] is! String||!_companyUuid.hasMatch(r['id'] as String)||(id!=null&&r['id']!=id)||
+      r['role']!='tecnico'||r['active'] is! bool||(active!=null&&r['active']!=active)||
+      !_registrationCompanies(actual)||(companies!=null&&((actual as List).length!=companies.length||!actual.toSet().containsAll(companies))))_denied('invalid_response');
+  }
+  Future<Map<String,dynamic>> prepareOriginalTechnician(String email,String name,List<String> companies)async{
+    email=email.trim().toLowerCase();name=name.trim();
+    if(email.length>254||!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)||!_registrationName(name,3)||!_registrationCompanies(companies))_denied('invalid_request');
+    final r=await _registration('POST','admin/technicians/by-email',{'email':email,'name':name,'companyIds':companies});
+    _validateTechnician(r,companies:companies,active:false);
+    if(r['created'] is! bool||r['activationRequired']!=true)_denied('invalid_response');
+    return r;
+  }
+  Future<Map<String,dynamic>> originalTechnicianDetail(String id)async{
+    if(!_companyUuid.hasMatch(id))_denied('invalid_request');
+    final r=await _registration('GET','admin/technicians/'+id,null);
+    if(r['id']!=id||r['editable'] is! bool)_denied('invalid_response');
+    if(r['editable']==true){
+      _validateTechnician(r,id:id);
+      if(r['name'] is! String)_denied('invalid_response');
+    }
+    return r;
+  }
+  Future<void> editOriginalTechnician(String id,String name,List<String> companies,bool active)async{
+    name=name.trim();
+    if(!_companyUuid.hasMatch(id)||!_registrationName(name,3)||!_registrationCompanies(companies))_denied('invalid_request');
+    final r=await _registration('PUT','admin/technicians/'+id,{'name':name,'companyIds':companies,'active':active});
+    _validateTechnician(r,id:id,companies:companies,active:active);
+    if(r['name']!=name)_denied('invalid_response');
+  }
+  Future<DeviceCompany> editOriginalCompany(String id,String name,String? cnpj,{String? city,String? uf})async{
+    final current=_profile?.companies.where((c)=>c.id==id&&c.role=='auditar_admin').toList();
+    if(current==null||current.length!=1)_denied('forbidden');
+    if(!_registrationName(name,1)||(cnpj!=null&&!RegExp(r'^[0-9]{14}$').hasMatch(cnpj))||!_validCity(city)||!_validUf(uf))_denied('invalid_request');
+    final legacy=current.single.legacyId;
+    final r=await _registration('PUT','companies/'+id,{'name':name,'cnpj':cnpj,'city':city,'uf':uf});
+    final c=r['company'];
+    if(c is! Map||c['id']!=id||c['legacyId']!=legacy||c['name']!=name||c['cnpj']!=cnpj||c['city']!=city||c['uf']!=uf||c['role']!='auditar_admin')_denied('invalid_response');
+    final fresh=await refreshProfile();
+    final matches=fresh.companies.where((x)=>x.id==id&&x.legacyId==legacy&&x.name==name&&x.cnpj==cnpj&&x.city==city&&x.uf==uf&&x.role=='auditar_admin').toList();
+    if(!fresh.globalAdmin||matches.length!=1)_denied('invalid_profile');
+    return matches.single;
+  }
   // Read-only directory from the original individual admin session.
   Future<List<Map<String,dynamic>>> originalAdminUsers({int limit=50,int offset=0})async{
     final t=_token,p=_profile,g=_generation;
