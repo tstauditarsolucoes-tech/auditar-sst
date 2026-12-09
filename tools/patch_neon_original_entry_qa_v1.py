@@ -15,6 +15,44 @@ def inject(s,pat,code):
     i=hits[0].end()
     return s[:i]+'\n'+code+'\n'+s[i:]
 
+# Only literal maps starting with a reviewed mode and the existing Company
+# object's name qualify. Existing explicit IDs are preserved. Unrecognized
+# maps are inventoried, never assigned to a guessed company.
+AI_MODES=('checklist_photo','safety_observation_photo','report_conclusion',
+          'report_review_chat','report_template_import','company_priorities',
+          'training_management','training_document_import','employee_pdf_import',
+          'medical_pdf_import','pgr_extract','pgr_question','checklist_builder',
+          'dds_suggestions','dds_generate','prevention_suggestions')
+def bind_original_company_ids(source):
+    pattern=re.compile(r"(_send\(\{\s*'mode':\s*'("+ '|'.join(AI_MODES) +r")',\s*(?:'rondaDeferred':\s*(?:true|false),\s*)?)('companyName':\s*company\.name,)")
+    count=0
+    def bind(m):
+        nonlocal count
+        # Original direct _send calls terminate in }); or }) followed by an
+        # await expression. Reject an existing companyId rather than add a
+        # second key. The actual call-site audit below reports other forms.
+        tail=source[m.end():]
+        end=re.search(r'\}\s*\)',tail)
+        if not end or "'companyId'" in tail[:end.start()] or '"companyId"' in tail[:end.start()]:
+            return m.group()
+        count+=1
+        return m[1]+"if(neonOriginalQa) 'companyId': company.id,\n          "+m[3]
+    return pattern.sub(bind,source),count
+
+def audit_ai_calls(source):
+    # Report names/line numbers only; no payloads or credentials in CI logs.
+    calls=re.finditer(r"_send\(\s*\{",source)
+    for call in calls:
+        tail=source[call.end():]
+        end=re.search(r'\}\s*\)',tail)
+        if not end: continue
+        body=tail[:end.start()]
+        mode=re.search(r"['\"]mode['\"]\s*:\s*['\"]([a-z_]+)['\"]",body)
+        if not mode: continue
+        explicit=bool(re.search(r"['\"]companyId['\"]\s*:",body))
+        print('ORIGINAL_AI_CALL',mode[1],source.count('\n',0,call.start())+1,
+              'explicit_company' if explicit else 'review_company_scope')
+
 def apply(root,sources):
     lib=root/'lib'; svc=lib/'services'; pilot=lib/'neon_pilot'
     if not (pilot/'neon_device_auth_v1.dart').exists(): raise ValueError('Prepare native sources first')
@@ -101,14 +139,13 @@ def apply(root,sources):
       }
     }
 '''.replace(r'\$', '$'))
-    # Original Ronda/checklist calls have an explicit Company object, but
-    # previously sent only the display name. Supply its ID only in QA.
-    # Never infer company access from a display name or a default company.
-    pattern=re.compile(r"(_send\(\{\s*'mode':\s*'(?:checklist_photo|safety_observation_photo)',\s*(?:'rondaDeferred':\s*(?:true|false),\s*)?)('companyName':\s*company\.name,)")
-    a,n=pattern.subn(lambda m:m[1]+"if(neonOriginalQa) 'companyId': company.id,\n          "+m[2],a)
+    # Reuse verified Company objects from original methods, not a display
+    # name or a guessed default company. Include non-photo modes as well.
+    a,n=bind_original_company_ids(a)
     if n<1: raise ValueError('Original photo payload marker not found')
-    print('Original photo payloads with explicit company ID:',n)
+    print('Original direct AI payloads with explicit company ID:',n)
     a=adapt_photo_isolate(adapt_ronda_ai_bytes(adapt_checklist_ai(a)))
+    audit_ai_calls(a)
     files['ai_assistant_service.dart']=a
     # Native legacy transport is blocked at the actual public method, even if
     # saved Apps Script URL/key are still present. No automatic old sync.
