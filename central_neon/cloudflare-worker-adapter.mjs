@@ -1,6 +1,7 @@
 // Cloudflare adaptation of the existing API. Restricted pilot, no new website.
 import {isIP} from 'node:net';
 import {createNativeRuntimeCore} from './native-runtime-core.mjs';
+import {matchesR2QaMediaPath} from './cloudflare-r2-private-route-v1.mjs';
 const routes=new Map([
  ['/api/v1/auth/device-login','POST'],
  ['/api/v1/device/session','GET'],
@@ -13,12 +14,13 @@ export function createCloudflareAdapter({Pool,jose,makeRuntime=createNativeRunti
   const url=new URL(request.url);
   const enabled=env.SST_CLOUDFLARE_ENABLED==='true'&&env.SST_NATIVE_ENABLED==='true'&&env.SST_ENVIRONMENT==='homologacao'&&env.SST_HYPERDRIVE_CACHE_DISABLED_CONFIRMED==='true';
   if(url.pathname==='/api/health'&&request.method==='GET')return reply(200,{ok:true,service:'auditar-sst',environment:'homologacao',host:'cloudflare',pilotEnabled:enabled,scope:'authentication-pilot'});
-  if(!routes.has(url.pathname))return reply(404,{ok:false,error:'pilot_route_not_available'});
+  const media=matchesR2QaMediaPath(url.pathname,env);
+  if(!routes.has(url.pathname)&&!media)return reply(404,{ok:false,error:'pilot_route_not_available'});
   if(!enabled)return reply(503,{ok:false,error:'homologation_disabled'});
-  if(routes.get(url.pathname)!==request.method)return reply(405,{ok:false,error:'method_not_allowed'});
+  if(media?!['GET','PUT'].includes(request.method):routes.get(url.pathname)!==request.method)return reply(405,{ok:false,error:'method_not_allowed'});
   let pool;
   try{
-   if(url.protocol!=='https:'||url.origin!==env.SST_AUTH_ORIGIN||url.search||request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return reply(403,{ok:false,error:'invalid_origin'});
+   if(url.protocol!=='https:'||url.origin!==env.SST_AUTH_ORIGIN||(media?(url.searchParams.getAll('epoch').length!==1||[...url.searchParams.keys()].some(k=>k!=='epoch')):Boolean(url.search))||request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return reply(403,{ok:false,error:'invalid_origin'});
    // Origin IP is injected by the Cloudflare edge; never accept an arbitrary forwarding header.
    const ip=request.headers.get('CF-Connecting-IP');
    if(!ip||!isIP(ip))return reply(403,{ok:false,error:'invalid_peer'});
