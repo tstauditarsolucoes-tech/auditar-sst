@@ -4,6 +4,7 @@ on:
   push:
     branches: ['feature/neon-central-integracao-20261207']
     paths:
+      - 'tools/ensure-windows-unzip-v1.sh'
       - '.github/workflows/test-neon-assembled-v1.yml'
       - 'tools/patch_neon_original_entry_qa_v1.py'
       - 'tools/patch_neon_ronda_ai_bytes_v1.py'
@@ -1618,6 +1619,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Falha na verificacao de motivo de rejeicao e isolamento do cliente' }
           if ($LASTEXITCODE -ne 0) { throw 'Falha na legibilidade das NCs e evidências' }
           if ($LASTEXITCODE -ne 0) { throw 'Teste de administracao do portal falhou' }
+
+      - name: Preparar extracao ZIP do Flutter no Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash tools/ensure-windows-unzip-v1.sh
 
       - uses: subosito/flutter-action@v2
         with:

@@ -3,6 +3,7 @@ on:
   push:
     branches: ['feature/neon-central-integracao-20261207']
     paths:
+      - 'tools/ensure-windows-unzip-v1.sh'
       - 'feature_sources/neon_sync_outbox_v1.dart'
       - 'feature_sources/neon_sync_outbox_test_v1.dart'
       - 'feature_sources/neon_sync_inbox_v1.dart'
@@ -37,6 +38,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Preparar extracao ZIP do Flutter no Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash tools/ensure-windows-unzip-v1.sh
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.29.3'
