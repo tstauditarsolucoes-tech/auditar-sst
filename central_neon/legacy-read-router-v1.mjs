@@ -3,7 +3,7 @@
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const routes=Object.freeze({
  clientPortalTechnicianRoutine:{sql:'SELECT auditar_sst.original_technician_routine_v1() AS result',argc:0,techOnly:true},
- clientPortalEmailQueueStatus:{sql:'SELECT auditar_sst.notification_queue_status() AS result',argc:0,admin:true},
+ clientPortalEmailQueueStatus:{sql:'SELECT auditar_sst.panel_update_email_admin_v1(NULL,NULL) AS result',argc:0,auditarAdmin:true},
  clientPortalGlobalAgenda:{sql:'SELECT auditar_sst.original_global_agenda_v1($1::date,$2::date) AS result',argc:2,dateRange:true,auditarAdmin:true},
  clientPortalStartData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,false) AS result',argc:0},
  clientPortalData:{sql:'SELECT auditar_sst.original_visible_catalog_v1(NULL,true) AS result',argc:0},
