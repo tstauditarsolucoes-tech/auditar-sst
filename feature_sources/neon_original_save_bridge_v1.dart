@@ -60,13 +60,41 @@ class NeonOriginalSaveBridge {
    _check();
    return (base,version);
  }
+ Future<void> _signatureManifestTable(Transaction tx)=>tx.execute('''CREATE TABLE IF NOT EXISTS neon_original_signature_manifest_v1(
+  scope TEXT NOT NULL, record_id TEXT NOT NULL, manifest_json TEXT NOT NULL, PRIMARY KEY(scope,record_id))''');
+ Future<void> _storeSignatureManifest(Transaction tx,String id,Object? value)async{
+  final manifest=decodeInspectionSignatureManifest(mapping.centralCompanyId,id,value);
+  await _signatureManifestTable(tx);
+  await tx.insert('neon_original_signature_manifest_v1',{'scope':outbox.scope,'record_id':id,
+   'manifest_json':jsonEncode(manifest)},conflictAlgorithm:ConflictAlgorithm.replace);
+ }
+ Future<String?> _signatureManifest(Transaction tx,String id)async{
+  await _signatureManifestTable(tx);
+  final rows=await tx.query('neon_original_signature_manifest_v1',where:'scope=? AND record_id=?',
+   whereArgs:[outbox.scope,id],limit:1);
+  return rows.isEmpty?null:rows.single['manifest_json'] as String;
+ }
+ Future<List<Map<String,dynamic>>> inspectionSignatureManifest(String id)async{
+  _check();if(!_ready)_fail('not_initialized');
+  final result=await outbox.db.transaction((tx)async{
+   if(await _adapter.readForSync(tx,'inspections',id)==null)_fail('missing_saved_record');
+   final encoded=await _signatureManifest(tx,id);
+   return encoded==null?<Map<String,dynamic>>[]:decodeInspectionSignatureManifest(mapping.centralCompanyId,id,encoded);
+  });
+  _check();return result;
+ }
  Future<void> _enqueueSaved(Transaction tx,String table,String id,(int,int) versions)async{
    _check();
    final (base,version)=versions;
    final after=await _adapter.readForSync(tx,table,id);
    if(after==null)_fail('missing_saved_record');
+   final payload=Map<String,dynamic>.from(after);
+   if(table=='inspections'){
+    final manifest=await _signatureManifest(tx,id);
+    if(manifest!=null)payload['signature_assets_v1']=manifest;
+   }
    final row=mapping.toCentral({'table':table,'id':id,'companyId':mapping.localCompanyId,'deleted':false,
-    'baseServerVersion':base,'localVersion':version,'payload':Map<String,dynamic>.from(after)});
+    'baseServerVersion':base,'localVersion':version,'payload':payload});
    await outbox.enqueueInTransaction(tx,row);
    _check();
  }
@@ -78,7 +106,8 @@ class NeonOriginalSaveBridge {
   _check();if(!_ready)_fail('not_initialized');
   if(signatures.companyId!=mapping.centralCompanyId||signatures.recordId!=id)_fail('scope_mismatch');
   await outbox.db.transaction((tx)async{
-   await _saveInTransaction(tx,'inspections',id,write);
+   final versions=await _versions(tx,'inspections',id);
+   await write(tx);
    final saved=await _adapter.readForSync(tx,'inspections',id);
    if(saved==null)_fail('missing_saved_record');
    for(final role in const ['technician','responsible']){
@@ -87,6 +116,8 @@ class NeonOriginalSaveBridge {
      _fail('private_file_requires_upload');
     }
    }
+   await _storeSignatureManifest(tx,id,jsonEncode(signatures.manifest));
+   await _enqueueSaved(tx,'inspections',id,versions);
    await tx.execute('''CREATE TABLE IF NOT EXISTS neon_original_signature_stage_v1(
     scope TEXT NOT NULL, record_id TEXT NOT NULL, asset_id TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('technician','responsible')),
@@ -125,8 +156,14 @@ class NeonOriginalSaveBridge {
       k.table_name='inspections' AND k.record_id=s.record_id AND k.server_version>0)
      AND NOT EXISTS(SELECT 1 FROM neon_pending_v1 p WHERE p.scope=s.scope AND p.table_name='inspections' AND p.record_id=s.record_id)
      AND NOT EXISTS(SELECT 1 FROM neon_original_signature_receipt_v1 r WHERE r.scope=s.scope AND r.record_id=s.record_id AND r.asset_id=s.asset_id)
-     ORDER BY s.rowid LIMIT 1""",[outbox.scope]);
-    return rows.isEmpty?null:rows.single;
+     ORDER BY s.rowid""",[outbox.scope]);
+    for(final row in rows){
+     final encoded=await _signatureManifest(tx,row['record_id'] as String);
+     if(encoded==null)continue;
+     final manifest=decodeInspectionSignatureManifest(mapping.centralCompanyId,row['record_id'] as String,encoded);
+     if(manifest.any((m)=>m['assetId']==row['asset_id']))return row;
+    }
+    return null;
    });
    if(selected==null)return false;
    final id=selected['record_id'],role=selected['role'],bytes=selected['data'];
@@ -411,6 +448,13 @@ class NeonOriginalSaveBridge {
      final known=await tx.query('neon_known_v1',where:'scope=? AND table_name=? AND record_id=?',
       whereArgs:[outbox.scope,table,remote['id']],limit:1);
      if(known.isEmpty)_fail('historical_record_requires_review');
+    }
+    if(table=='inspections'){
+     final payload=Map<String,dynamic>.from(original['payload'] as Map);
+     if(payload.containsKey('signature_assets_v1')){
+      await _storeSignatureManifest(tx,id,payload.remove('signature_assets_v1'));
+     }
+     original['payload']=payload;
     }
     await _adapter.write(tx,original);
     _check();

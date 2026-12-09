@@ -225,6 +225,10 @@ Future<void> main()async{
   await bridge.saveSignedInspection(id:'signed',signatures:signed,write:(tx)async{
    await tx.insert('inspections',inspection('signed'));
   });
+  final signedChange=(await out.pending()).map((r)=>jsonDecode(r['change_json'] as String) as Map).singleWhere((r)=>r['id']=='signed');
+  final portable=signedChange['payload']['signature_assets_v1'] as String;
+  check(jsonEncode(decodeInspectionSignatureManifest(c,'signed',portable))==jsonEncode(await bridge.inspectionSignatureManifest('signed')),'portable manifest queued with original row');
+  check(!portable.contains('local-only')&&!portable.contains('bytes'),'no private paths or bytes in manifest');
   final staged=await db.query('neon_original_signature_stage_v1',where:'record_id=?',whereArgs:['signed']);
   check(staged.length==2&&staged.every((r)=>r['size']==png.length),'two private copies atomically staged');
   check((await db.query('inspections',where:'id=?',whereArgs:['signed'])).single['technician_signature_path']=='local-only','original signature path preserved');
@@ -265,6 +269,19 @@ Future<void> main()async{
   check(!await bridge.synchronizeOnce(transport(c),receive:false,signatureSender:mediaSender),'no duplicate upload');
   check((await db.query('neon_original_signature_receipt_v1')).length==2,'both exact receipts persisted');
   check((await db.query('neon_original_signature_stage_v1')).length==2,'local copies retained');
+  final receivedSignatures=NeonOriginalInspectionSignatures(companyId:c,recordId:'remote-signed',selected:{'technician':png});
+  final signedRemote=remote('remote-signed',14);
+  (signedRemote['payload'] as Map)['signature_assets_v1']=jsonEncode(receivedSignatures.manifest);
+  incoming=[signedRemote];
+  check(await bridge.synchronizeOnce(pull,receive:true),'remote signature references received');
+  check((await bridge.inspectionSignatureManifest('remote-signed')).single['assetId']==receivedSignatures.signatures.single.assetId,'portable reference on second device');
+  check((await db.query('inspections',where:'id=?',whereArgs:['remote-signed'])).single['technician_signature_path']==null,'no invented local path');
+  expectedCursor=14;
+  final invalidRemote=remote('bad-signed',15);
+  (invalidRemote['payload'] as Map)['signature_assets_v1']=jsonEncode(receivedSignatures.manifest);
+  incoming=[invalidRemote];
+  await fails(()async{await bridge.receivePending(pull);},'invalid_signature_manifest');
+  check((await db.query('neon_cursor_v1')).single['cursor']==14,'invalid manifest never advances cursor');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}
