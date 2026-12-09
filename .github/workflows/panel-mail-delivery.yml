@@ -90,8 +90,17 @@ jobs:
                   smtp.login(sender,password)
                   health('smtp_verified')
                   if check_only:
+                      # Teste controlado: somente o próprio remetente, sem consultar a fila de clientes.
+                      msg = EmailMessage()
+                      msg['From'] = formataddr(('Auditar Soluções — SST',sender))
+                      msg['To'] = sender
+                      msg['Subject'] = 'Auditar SST — Teste integrado de avisos'
+                      msg['Message-ID'] = '<auditar-panel-test-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'@gmail.com>'
+                      msg.set_content('Teste de integração do sistema de avisos do Auditar SST.\n\nA conexão protegida com o Neon foi validada. Nenhum cliente foi notificado.\n\nAcesso ao painel:\nhttps://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech/\n\nAuditar Soluções')
+                      if smtp.send_message(msg,from_addr=sender,to_addrs=[sender]):
+                          raise RuntimeError('self-test not accepted')
                       health('processed')
-                      print('PANEL_MAIL_READY: conexão restrita Neon e autenticação Gmail aprovadas; nenhum aviso enviado.')
+                      print('PANEL_MAIL_SELF_TEST_ACCEPTED: aviso de teste ao próprio remetente aceito pelo Gmail.')
                       raise SystemExit(0)
                   for _ in range(10):
                       job = claim()
