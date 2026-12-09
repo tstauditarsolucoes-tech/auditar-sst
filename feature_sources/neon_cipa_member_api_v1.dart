@@ -282,6 +282,12 @@ class NeonCipaMemberApi {
   if(r['hasScheduledRecommendation']!=true||!_uuid.hasMatch(id))_fail('Recomendação não disponível.');
   return _company+'/observations/'+id;
  }
+ String correctionDraftKey(String id){
+  _recommendationPath(id);
+  final p=_profile!;
+  final tuple=jsonEncode([_origin!.origin,p.userId,p.companyId,p.mandateId,p.memberId,'correction-v1',id]);
+  return 'cipa.correction.v1.'+crypto.sha256.convert(utf8.encode(tuple)).toString();
+ }
  Future<Map<String,dynamic>> readRecommendation(String id)async{
   final r=await _call('GET',_recommendationPath(id)+'/recommendation',token:_token);
   final o=r['observation'];

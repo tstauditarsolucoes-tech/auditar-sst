@@ -6,6 +6,7 @@ on:
       - 'feature_sources/*cipa_member*'
       - 'feature_sources/neon_cipa_minutes_draft*'
       - 'feature_sources/neon_cipa_meeting_editor*'
+      - 'feature_sources/neon_cipa_correction*'
       - 'tools/stage_cipa_member_android_v1.py'
       - '.github/workflows/test-neon-cipa-member-v1.yml'
   workflow_dispatch:

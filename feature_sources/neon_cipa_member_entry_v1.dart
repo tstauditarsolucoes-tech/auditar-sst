@@ -68,7 +68,7 @@ class _NeonCipaMemberEntryState extends State<NeonCipaMemberEntry> with WidgetsB
    if(await file.length()>12*1024*1024)throw StateError('Imagem muito grande.');
    final bytes=await compute(prepareCipaPhoto,await file.readAsBytes());
    if(!mounted||generation!=pickerGeneration||!foreground||!api.hasSession)return null;
-   await refresh();
+   // Selection itself is local; server authorization is rechecked before upload.
    if(!mounted||generation!=pickerGeneration||!foreground||!api.hasSession)return null;
    return bytes;
   }finally{
