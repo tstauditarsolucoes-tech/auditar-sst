@@ -147,5 +147,58 @@ Future<void> main()async{
  check(identityCalls==1,'verified local library read');
  mapped.logout();
  await fails(()async{await mapped.knowledgeModelsForLegacyUser('original-user-a');},'forbidden');
+
+ // Original company registration regression: administrative bootstrap from an
+ // empty profile, exact server confirmation, and no unauthorized POST.
+ var companyWrites=0, companyReads=0;
+ var companyExists=false, invalidCompanyReply=false, admin=true;
+ Map<String,dynamic> companyProfile()=>{'ok':true,'account':'qa1','name':'QA',
+  'role':admin?'admin':'tecnico','globalLegacyAccess':admin,
+  'legacyUserId':'original-user-a','requiresCompanyAssignment':!companyExists,
+  'companies':companyExists?[{'id':c,'legacyId':'new-company','name':'QA Company',
+   'role':'auditar_admin'}]:[]};
+ CentralResponse companySession()=>CentralResponse(200,jsonEncode({'ok':true,
+  'protocol':'sst-sync-v1','epoch':epoch,'token':t,'profile':companyProfile()}));
+ final companyAuth=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+  sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login')return companySession();
+   if(uri.path=='/api/v1/device/session'){
+    companyReads++;
+    check(method=='GET'&&bearer==t&&body==null,'company profile refresh');
+    return companySession();
+   }
+   companyWrites++;
+   check(method=='POST'&&uri.path=='/api/v1/device/companies'&&bearer==t,
+     'protected original company route');
+   final payload=jsonDecode(body!);
+   check(payload['legacyId']=='new-company'&&payload['name']=='QA Company'&&
+      payload['cnpj']=='11222333000181','original identity and CNPJ preserved');
+   final created=!companyExists;
+   companyExists=true;
+   return CentralResponse(200,jsonEncode({'ok':true,'created':created,'company':{
+    'id':c,'legacyId':invalidCompanyReply?'different':'new-company',
+    'name':'QA Company','cnpj':'11222333000181','role':'auditar_admin'}}));
+  });
+ await fails(()async{await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');},'forbidden');
+ admin=false;
+ await companyAuth.login('qa@example.com','qa-password');
+ await fails(()async{await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');},'forbidden');
+ companyAuth.logout();
+ admin=true;
+ final emptyAdmin=await companyAuth.login('qa@example.com','qa-password');
+ check(emptyAdmin.globalAdmin&&emptyAdmin.companies.isEmpty,'admin can bootstrap empty base');
+ await fails(()async{await companyAuth.createOriginalCompany('new-company','QA Company','123');},'invalid_request');
+ check(companyWrites==0,'unauthorized and invalid requests never reach company route');
+ final created=await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');
+ check(created.id==c&&created.legacyId=='new-company'&&companyReads==1&&companyWrites==1,
+   'server-confirmed company with refreshed access');
+ final retried=await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');
+ check(retried.id==created.id&&companyReads==2&&companyWrites==2,'idempotent confirmation accepted');
+ invalidCompanyReply=true;
+ await fails(()async{await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');},'invalid_response');
+ check(companyReads==2,'mismatched response cannot grant local membership');
+ companyAuth.logout();
+ await fails(()async{await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');},'forbidden');
+ check(companyWrites==3,'closed session cannot create companies');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }
