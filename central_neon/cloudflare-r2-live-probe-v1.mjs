@@ -1,11 +1,23 @@
-// Fixed, synthetic infrastructure diagnostic; no arbitrary input, no data access.
+// Fixed synthetic infrastructure diagnostic. No arbitrary inputs, identity or data access.
 import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 import {createR2BridgeStorage} from './cloudflare-r2-media-v1.mjs';
-const body=Buffer.from('%PDF-1.4 Auditar SST synthetic worker QA v1');
-const hash=createHash('sha256').update(body).digest('hex');
-const key='companies/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/external-reports/cccccccc-cccc-4ccc-8ccc-cccccccccccc/'+hash+'.pdf';
 const bucket='auditar-sst-homologacao';
+const company='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',base='companies/'+company+'/inspections/qa-synthetic-r2/';
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=','base64');
+function minimalPdf(){
+ const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Contents 4 0 R >>','<< /Length 0 >>\nstream\nendstream'];
+ let data='%PDF-1.4\n';const offsets=[0];
+ for(const [i,object] of objects.entries()){offsets.push(Buffer.byteLength(data));data+=(i+1)+' 0 obj\n'+object+'\nendobj\n';}
+ const xref=Buffer.byteLength(data);
+ data+='xref\n0 5\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+ return Buffer.from(data);
+}
+const fixtures=[
+ {kind:'pdf',id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',body:minimalPdf(),contentType:'application/pdf'},
+ {kind:'photo',id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',body:png,contentType:'image/png'},
+ {kind:'signature',id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',body:png,contentType:'image/png'}
+];
 const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'};
 const reply=(status,data)=>Response.json(data,{status,headers});
 export default {async fetch(request,env){
@@ -15,12 +27,15 @@ export default {async fetch(request,env){
  if(!Number.isSafeInteger(expires)||expires<=Date.now()||env.SST_QA_ENABLED!=='true')return reply(410,{ok:false});
  try{
   const storage=createR2BridgeStorage(env.SST_MEDIA);
-  const req={bucket,key,body,contentType:'application/pdf',ifNoneMatch:'*'};
-  try{await storage.put(req);}catch(e){if(e?.$metadata?.httpStatusCode!==412)throw e;}
-  let blocked=false;
-  try{await storage.put(req);}catch(e){blocked=e?.$metadata?.httpStatusCode===412;}
-  const read=await storage.get({bucket,key,maxBytes:body.length});
-  if(!blocked||!read.equals(body))throw Error('failed integrity');
+  for(const {kind,id,body,contentType} of fixtures){
+   const hash=createHash('sha256').update(body).digest('hex'),key=base+kind+'/'+id+'/'+hash;
+   const req={bucket,key,body,contentType,ifNoneMatch:'*'};
+   try{await storage.put(req);}catch(e){if(e?.$metadata?.httpStatusCode!==412)throw e;}
+   let blocked=false;
+   try{await storage.put(req);}catch(e){blocked=e?.$metadata?.httpStatusCode===412;}
+   const read=await storage.get({bucket,key,maxBytes:body.length,expectedContentType:contentType});
+   if(!blocked||!read.equals(body))throw Error('failed integrity');
+  }
   return reply(200,{ok:true,syntheticOnly:true,r2Binding:true,immutable:true,integrity:true});
  }catch{return reply(503,{ok:false,syntheticOnly:true});}
 }};
