@@ -50,6 +50,25 @@ jobs:
           assert "neonTx.insert('inspections', neonRow," in result
           assert "await db.insert('inspections', data);" in result
           assert bind_original_inspection_insert(source.replace('inspection.toMap()', 'unknown(inspection)')) is None
+          from patch_neon_original_entry_qa_v1 import bind_original_inspection_finalization
+          final_source="""class AppDatabase {
+            Future<void> updateInspectionFinalData({required String id}) async {
+              final db = await database;
+              await db.update('inspections', {'status':'Finalizada'},
+                where: 'id = ?', whereArgs: [id]);
+            }
+            Future<void> other() async {
+              await db.update('inspections', data);
+            }
+          }
+          """
+          final_result=bind_original_inspection_finalization(final_source)
+          assert final_result is not None
+          assert final_result.count('NeonOriginalInspectionInsert.updateFinalData(')==1
+          assert "where: 'id = ?', whereArgs: [id]" in final_result
+          assert "await db.update('inspections', data);" in final_result
+          assert bind_original_inspection_finalization(final_source.replace('id = ?', 'company_id = ?')) is None
+          print('ORIGINAL_INSPECTION_FINALIZATION_CONTRACT_OK')
           print('ORIGINAL_INSPECTION_INSERT_CONTRACT_OK')
           PY
   android:

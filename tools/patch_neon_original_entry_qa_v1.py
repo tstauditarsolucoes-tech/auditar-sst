@@ -73,6 +73,29 @@ def bind_original_inspection_insert(source):
     new=body[:m.start()]+replacement+body[m.end():]
     return "import 'neon_pilot/neon_original_inspection_insert_v1.dart';\n"+source[:method.end()]+new+tail[end.start():]
 
+def bind_original_inspection_finalization(source):
+    # Only replace the reviewed literal table update in the named method.
+    # Its map, WHERE and conflict options are passed through unchanged.
+    method=re.search(r'(?m)^  (?:static\s+)?Future<(?:void|int)>\s+updateInspectionFinalData\(',source)
+    if method is None:return None
+    # Named parameters may include braces; the first async body is explicit.
+    tail=source[method.end():]
+    body_start=re.search(r'\)\s*async\s*\{',tail)
+    if body_start is None:return None
+    offset=method.end()+body_start.end()
+    tail=source[offset:]
+    end=re.search(r'(?m)^  \}',tail)
+    if end is None:return None
+    body=tail[:end.start()]
+    hits=list(re.finditer(r"\b(?P<db>\w+)\.update\(\s*'inspections'\s*,",body))
+    if len(hits)!=1:return None
+    m=hits[0]
+    if not re.search(r'\bfinal\s+'+re.escape(m['db'])+r'\s*=\s*await\s+(?:this\.)?database\s*;',body[:m.start()]):return None
+    if not re.search(r"where:\s*['\"]id\s*=\s*\?['\"]",body[m.end():]):return None
+    if not re.search(r'whereArgs:\s*\[\s*\w+\s*\]',body[m.end():]):return None
+    replacement="NeonOriginalInspectionInsert.updateFinalData("+m['db']+", 'inspections',"
+    return source[:offset]+body[:m.start()]+replacement+body[m.end():]+tail[end.start():]
+
 def apply(root,sources):
     lib=root/'lib'; svc=lib/'services'; pilot=lib/'neon_pilot'
     if not (pilot/'neon_device_auth_v1.dart').exists(): raise ValueError('Prepare native sources first')
@@ -197,6 +220,12 @@ def apply(root,sources):
     if dbsource is not None:
         for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart','neon_sync_inbox_v1.dart','neon_original_inspection_signatures_v1.dart','neon_media_queue_v1.dart','neon_original_signature_file_v1.dart','neon_original_signature_read_native_v1.dart','neon_original_signature_read_web_v1.dart','neon_original_signature_sender_native_v1.dart','neon_original_signature_sender_web_v1.dart','neon_media_http_v1.dart'):
             shutil.copyfile(sources/name,pilot/name)
+        finalization=bind_original_inspection_finalization(dbsource)
+        if finalization is not None:
+            dbsource=finalization
+            print('ORIGINAL_INSPECTION_FINALIZATION_BOUND_QA_ONLY')
+        else:
+            print('ORIGINAL_INSPECTION_FINALIZATION_REVIEW_REQUIRED')
         dbfile.write_text(dbsource,encoding='utf-8',newline='\n')
         coordinator=files['sync_coordinator.dart']
         guard="    if(neonOriginalQa)return; // Never drain existing queues."

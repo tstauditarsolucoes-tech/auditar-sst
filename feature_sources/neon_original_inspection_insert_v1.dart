@@ -80,6 +80,50 @@ class NeonOriginalInspectionInsert {
   }finally{_syncing=false;}
  }
 
+ // Preserve the original finalization update and its exact SQLite options.
+ // Never write an unreviewed row, scan historical data or clear signatures.
+ static Future<int> updateFinalData(Database db,String table,Map<String,Object?> values,{
+  String? where,List<Object?>? whereArgs,ConflictAlgorithm? conflictAlgorithm,
+ })async{
+  Future<int> originalWrite(DatabaseExecutor executor)=>executor.update(table,values,
+   where:where,whereArgs:whereArgs,conflictAlgorithm:conflictAlgorithm);
+  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db);
+  if(table!='inspections'||where?.replaceAll(' ','')!='id=?'||whereArgs==null||
+     whereArgs.length!=1||whereArgs.single is! String||values.containsKey('id')||
+     values.containsKey('company_id'))throw StateError('Finalização fora do escopo de homologação.');
+  final id=whereArgs.single as String;
+  final rows=await db.query(table,where:'id=?',whereArgs:[id],limit:1);
+  final auth=NeonOriginalSession.auth;
+  if(rows.length!=1||auth==null||rows.single['company_id'] is! String)throw StateError('Vistoria não autorizada.');
+  final bridge=await _attach(db,auth,rows.single['company_id'] as String);
+  try{
+   await bridge.initialize();
+   final merged=<String,Object?>{...rows.single,...values};
+   late int count;
+   Future<void> write(Transaction tx)async{
+    // Refuse to use bytes selected from a stale inspection snapshot.
+    final current=await tx.query(table,where:'id=?',whereArgs:[id],limit:1);
+    if(current.length!=1||rows.single.entries.any((e)=>current.single[e.key]!=e.value)){
+     throw StateError('Vistoria alterada durante a finalização.');
+    }
+    count=await originalWrite(tx);
+    if(count!=1)throw StateError('Finalização não confirmada.');
+   }
+   final bytes=neonOriginalSignatureQa?await readOriginalInspectionSignatures(merged):null;
+   if(bytes!=null&&bytes.isNotEmpty){
+    final signatures=NeonOriginalInspectionSignatures(companyId:bridge.mapping.centralCompanyId,recordId:id,selected:bytes);
+    await bridge.saveSignedInspection(id:id,signatures:signatures,write:write);
+   }else{
+    // A populated signature must not be silently omitted during finalization.
+    if(const ['technician','responsible'].any((role){
+      final value=merged[role+'_signature_path'];return value is String&&value.trim().isNotEmpty;
+    }))throw StateError('Assinaturas ainda não habilitadas para esta homologação.');
+    await bridge.save(table:'inspections',id:id,write:write);
+   }
+   return count;
+  }finally{bridge.close();}
+ }
+
  static Future<int> insert(Database db,Map<String,Object?> row,
     Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite,
     {NeonOriginalInspectionSignatures? signatures})async{
