@@ -33,7 +33,7 @@ BEGIN
  ELSIF TG_TABLE_NAME='portal_media_links_v1' THEN
   IF NEW.kind IN ('pdf','report_pdf') AND EXISTS(SELECT 1 FROM auditar_sst.inspections i WHERE i.company_id=NEW.company_id AND i.id=NEW.inspection_id AND i.status='published') THEN PERFORM auditar_sst.panel_update_email_enqueue_v1(NEW.company_id,'document','relatorios'); END IF;
  ELSIF TG_TABLE_NAME='treatment_events' THEN
-  IF NEW.actor_role IN ('admin','tecnico') AND NEW.event->>'type' IN ('resposta_tecnica','solicitar_verificacao','revisao_tecnica','eficacia_confirmada') AND (NEW.topic_id='GERAL' OR EXISTS(SELECT 1 FROM auditar_sst.findings f JOIN auditar_sst.inspections i ON i.company_id=f.company_id AND i.id=f.inspection_id AND i.status='published' WHERE f.company_id=NEW.company_id AND f.id::text=NEW.topic_id AND f.status<>'archived')) THEN PERFORM auditar_sst.panel_update_email_enqueue_v1(NEW.company_id,'message','tratativas',NEW.topic_id); END IF;
+  IF NEW.actor_role IN ('admin','tecnico') AND NEW.event->>'type' IN ('mensagem','resposta_tecnica','solicitar_verificacao','revisao_tecnica','eficacia_confirmada') AND (NEW.topic_id='GERAL' OR EXISTS(SELECT 1 FROM auditar_sst.findings f JOIN auditar_sst.inspections i ON i.company_id=f.company_id AND i.id=f.inspection_id AND i.status='published' WHERE f.company_id=NEW.company_id AND f.id::text=NEW.topic_id AND f.status<>'archived')) THEN PERFORM auditar_sst.panel_update_email_enqueue_v1(NEW.company_id,'message','tratativas',NEW.topic_id); END IF;
  END IF;
  RETURN NEW;
 END $fn$;
