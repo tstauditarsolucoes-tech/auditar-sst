@@ -2,6 +2,7 @@
 import {isIP} from 'node:net';
 import {createNativeRuntimeCore} from './native-runtime-core.mjs';
 import {matchesR2ExternalPath} from './cloudflare-r2-external-read-v1.mjs';
+import {validR2DatabaseConfig,verifyR2Database} from './cloudflare-r2-db-preflight-v1.mjs';
 import {matchesR2QaMediaPath} from './cloudflare-r2-private-route-v1.mjs';
 const routes=new Map([
  ['/api/v1/auth/device-login','POST'],
@@ -19,6 +20,7 @@ export function createCloudflareAdapter({Pool,jose,makeRuntime=createNativeRunti
   if(!routes.has(url.pathname)&&!media&&!external)return reply(404,{ok:false,error:'pilot_route_not_available'});
   if(!enabled)return reply(503,{ok:false,error:'homologation_disabled'});
   if(media?!['GET','PUT'].includes(request.method):external?request.method!=='GET':routes.get(url.pathname)!==request.method)return reply(405,{ok:false,error:'method_not_allowed'});
+  if((media||external)&&!validR2DatabaseConfig(env))return reply(503,{ok:false,error:'media_preflight_failed'});
   let pool;
   try{
    if(url.protocol!=='https:'||url.origin!==env.SST_AUTH_ORIGIN||(media?(url.searchParams.getAll('epoch').length!==1||[...url.searchParams.keys()].some(k=>k!=='epoch')):Boolean(url.search))||request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return reply(403,{ok:false,error:'invalid_origin'});
@@ -34,6 +36,7 @@ export function createCloudflareAdapter({Pool,jose,makeRuntime=createNativeRunti
    try{
     const result=(await c.query("SELECT session_user='auditar_sst_native_login' AS expected_login,current_database()='neondb' AS expected_db,NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=session_user AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb)) AS restricted")).rows[0];
     if(!result?.expected_login||!result?.expected_db||!result?.restricted)return reply(503,{ok:false,error:'database_preflight_failed'});
+    if((media||external)&&!await verifyR2Database(c,env))return reply(503,{ok:false,error:'media_preflight_failed'});
    }finally{c.release();}
    const runtime=makeRuntime({env:{...env,SST_MANAGEMENT_CHECK:'false',SST_MANAGEMENT_DRAFT:'false',SST_PDF_TEXT_EXTRACTION:'false'},pool,jose,extractPdf:null,trustedClientIp:r=>r===request?ip:null});
    return await runtime(request)??reply(404,{ok:false,error:'not_found'});
