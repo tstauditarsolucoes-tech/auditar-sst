@@ -1,0 +1,40 @@
+name: Auditar SST - testar Gmail
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  test-sender:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: auditar-email
+    steps:
+      - name: Validar SMTP e enviar somente para o próprio remetente
+        env:
+          AUDITAR_GMAIL: ${{ secrets.SST_PANEL_MAIL_FROM }}
+          AUDITAR_APP_PASSWORD: ${{ secrets.SST_GMAIL_APP_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, re, ssl, smtplib
+          from email.message import EmailMessage
+          from email.utils import formataddr, make_msgid
+          sender = os.environ.get('AUDITAR_GMAIL','').strip()
+          password = ''.join(os.environ.get('AUDITAR_APP_PASSWORD','').split())
+          if not re.fullmatch(r'[A-Za-z0-9._+-]+@gmail\.com',sender,re.I) or not re.fullmatch(r'[A-Za-z0-9]{16}',password):
+              raise SystemExit('Configuração ausente ou inválida. Confira os segredos do ambiente auditar-email.')
+          msg = EmailMessage()
+          msg['From'] = formataddr(('Auditar Soluções — SST',sender))
+          msg['To'] = sender
+          msg['Subject'] = 'Auditar SST — Teste de notificações'
+          msg['Message-ID'] = make_msgid(domain='gmail.com')
+          msg.set_content('Teste controlado da integração de e-mail do Auditar SST. Nenhum cliente foi notificado e nenhum dado técnico foi enviado.')
+          try:
+              with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=20) as smtp:
+                  smtp.login(sender,password)
+                  refused = smtp.send_message(msg,from_addr=sender,to_addrs=[sender])
+                  if refused:
+                      raise RuntimeError('recipient refused')
+          except Exception:
+              raise SystemExit('Teste SMTP não confirmado. Nenhuma repetição automática será realizada.')
+          print('GMAIL_TEST_ACCEPTED: mensagem de teste aceita pelo SMTP para o próprio remetente.')
+          PY
