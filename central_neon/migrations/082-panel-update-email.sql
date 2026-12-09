@@ -62,6 +62,9 @@ DROP TRIGGER IF EXISTS panel_update_email_v1 ON auditar_sst.treatment_events;
 
 CREATE TRIGGER panel_update_email_v1 AFTER INSERT ON auditar_sst.treatment_events FOR EACH ROW EXECUTE FUNCTION auditar_sst.panel_update_email_trigger_v1();
 
+CREATE TABLE IF NOT EXISTS auditar_sst.panel_update_email_setting_events_v1(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,company_id uuid NOT NULL REFERENCES auditar_sst.companies(id),actor_id uuid NOT NULL REFERENCES auditar_sst.identities(id),enabled boolean NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE auditar_sst.panel_update_email_setting_events_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON auditar_sst.panel_update_email_setting_events_v1 FROM PUBLIC,auditar_sst_api;
 CREATE OR REPLACE FUNCTION auditar_sst.panel_update_email_admin_v1(c uuid DEFAULT NULL,p jsonb DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog','auditar_sst' AS $fn$
 DECLARE a uuid:=auditar_sst.actor_id(); r text:=auditar_sst.panel_session_v1()->>'role'; enabled_now boolean; result jsonb;
 BEGIN
@@ -72,7 +75,7 @@ BEGIN
  enabled_now:=(p->>'enabled')::boolean;
  INSERT INTO auditar_sst.panel_update_email_settings_v1(company_id,enabled,updated_by) VALUES(c,enabled_now,a) ON CONFLICT(company_id) DO UPDATE SET enabled=excluded.enabled,updated_by=a,updated_at=now();
  IF NOT enabled_now THEN UPDATE auditar_sst.panel_update_email_queue_v1 SET status='cancelled',updated_at=now() WHERE company_id=c AND status IN ('waiting_provider','failed'); END IF;
- INSERT INTO auditar_sst.audit_events(company_id,actor_id,event_type,entity_type,entity_id,metadata) VALUES(c,a,'panel_update_email_setting','company',c,jsonb_build_object('enabled',enabled_now));
+ INSERT INTO auditar_sst.panel_update_email_setting_events_v1(company_id,actor_id,enabled) VALUES(c,a,enabled_now);
  END IF;
  WITH allowed AS (SELECT co.id,co.name,coalesce(s.enabled,false) enabled FROM auditar_sst.companies co LEFT JOIN auditar_sst.panel_update_email_settings_v1 s ON s.company_id=co.id WHERE co.active AND (c IS NULL OR co.id=c) AND auditar_sst.staff_access(a,co.id) AND NOT EXISTS(SELECT 1 FROM auditar_sst.original_panel_archive_v1 z WHERE z.company_id=co.id AND z.archived)),
  scoped AS (SELECT q.id,q.company_id AS "companyId",co.name AS "companyName",q.kinds,q.event_count AS "eventCount",q.status,q.created_at AS "createdAt",q.available_at AS "availableAt",q.sent_at AS "sentAt" FROM allowed co JOIN auditar_sst.panel_update_email_queue_v1 q ON q.company_id=co.id),
