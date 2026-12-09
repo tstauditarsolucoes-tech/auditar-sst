@@ -57,3 +57,26 @@ Restrições mantidas:
 - A ativação/revogação de empresas arquivadas e a criação de novos ADM exigem política própria para evitar reativação de testes históricos.
 - A composição de hospedagem atual restringe explicitamente a branch e o host anteriores. Para o teste HTTP real deve-se preparar a configuração exclusiva e a concessão mínima revisada; não apontar o host compartilhado para o banco isolado. Sem credenciais de teste válidas e confirmação de verificação real do provedor, o login operacional não está homologado.
 - Coordenar com a frente Web e sincronização as alterações nos arquivos compartilhados neon_browser_transport_v1.dart, neon_device_auth_v1.dart e patch_neon_original_entry_qa_v1.py. A montagem integral não foi executada nesta rodada.
+
+## Terceira rodada — ciclo de empresas e estado de autenticação (09/12/2026)
+
+- 3273d58 / 18d4e43: migração 094 e teste de ciclo de empresas novas, sem backfill de cadastros históricos.
+- 985ae18 / e4c6b0a: API administrativa de diretório e status; seleção de v3 somente quando a escrita de cadastro está habilitada.
+- d98869b: montagem da base Android v3.29.66 e conferência dos métodos reais insertCompany/updateCompany. CI 48434455373 aprovado; não equivale à montagem integral da versão final nem instalação.
+- 785bf68 / e116c0f / 3e2d039: cliente Dart e Web para ciclo de empresas; regressões do cliente.
+- b4e9877: inventário das permissões originais na base Android; CI 48434684808 confirmou papel admin/técnico, allCompanies e seleção companyIds. Não foram encontradas chaves de permissões granulares nos arquivos auditados dessa base. A configuração de allCompanies para técnico ainda não foi habilitada na Central.
+- 17d43cb / 59b797e / b0173f1: migração 095, verificação de identidade do provedor em cada consulta de device_session e testes de negação de ADM/técnico não verificado, banido, sem conta ou credencial. Somente a sessão nativa foi alterada; não foram modificadas sessões do Painel do Cliente ou CIPA.
+- a26037c: corrigida falha de sintaxe no transporte Web detectada pelo CI 48434684808; revalidação da correção no CI 48434992722.
+
+Evidências do banco isolado br-nameless-hat-beir83ow:
+- Migrações 094 e 095 aplicadas. As cinco suites SQL de cadastro, e-mail, privilégios, ciclo empresarial e identidade do provedor foram executadas novamente e aprovadas após a 095.
+- Zero registros nas tabelas novas de inscrição de empresas e técnicos após os testes. Nenhum fixture remanescente.
+- A configuração do Neon Auth tem e-mail/senha habilitados, cadastro público desabilitado, exigência de verificação por OTP no login e revogação de sessões no reset de senha. A conta ADM existente possui estado verificado e uma credencial registrada; zero técnicos ativos. Não foram testadas senhas reais nem enviados convites.
+- As funções novas continuam sem concessão permanente à API. O estado de verificação da conta não prova login bem-sucedido.
+
+Decisões:
+- Só empresas criadas pela v3 podem ser arquivadas/restauradas pelo novo fluxo; empresas preexistentes não são marcadas automaticamente.
+- O arquivamento exige revisão prévia de vínculos ativos não administrativos e membros CIPA; a restauração não reativa vínculos técnicos desativados.
+- O cliente de status foi preparado, mas os botões ainda não foram liberados na interface original. O cache SQLite da versão original deve ser conciliado sem apagar relatórios locais; a política atual rejeita empresas fora do escopo.
+- O inventário original comprova a existência de ADM, técnico e opção todas as empresas na base auditada, não comprova permissões granulares em versões posteriores. Não se inventaram novas permissões. Novos ADM e acesso técnico global continuam fechados até definição segura.
+- Ainda falta host de cadastro isolado com autenticação real, provisionamento de conta por convite/verificação e teste final instalado em Android, Windows e Chrome. Nenhum deploy ou alteração da branch compartilhada, Apps Script, IA ou Painel do Cliente.
