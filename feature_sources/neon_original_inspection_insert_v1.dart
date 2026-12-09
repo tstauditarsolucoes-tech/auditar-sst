@@ -21,6 +21,14 @@ const _qaDb=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_DB_NAME');
 const _platform=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_PLATFORM');
 class NeonOriginalInspectionInsert {
  static bool _syncing=false;
+ // Login-only QA candidates must never appear to save a synchronized
+ // inspection while the foreground Neon writer is disabled. The legacy
+ // build retains its original SQLite behavior.
+ static void _requireQaSave(){
+  if(neonOriginalQa&&!neonOriginalSaveQa){
+   throw StateError('Esta versão de homologação permite acesso, mas não grava vistorias no Neon. Use um candidato de sincronização autorizado.');
+  }
+ }
  static Future<NeonOriginalSaveBridge> _attach(Database db,NeonDeviceAuth auth,String company)async{
   final name=db.path.replaceAll('\\','/').split('/').last;
   if(_qaDb.isEmpty||_qaDb!=name||!_qaDb.startsWith('sst-neon-qa-')||
@@ -87,7 +95,8 @@ class NeonOriginalInspectionInsert {
  })async{
   Future<int> originalWrite(DatabaseExecutor executor)=>executor.update(table,values,
    where:where,whereArgs:whereArgs,conflictAlgorithm:conflictAlgorithm);
-  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db);
+  _requireQaSave();
+  if(!neonOriginalQa)return originalWrite(db);
   if(table!='inspections'||where?.replaceAll(' ','')!='id=?'||whereArgs==null||
      whereArgs.length!=1||whereArgs.single is! String||values.containsKey('id')||
      values.containsKey('company_id'))throw StateError('Finalização fora do escopo de homologação.');
@@ -128,7 +137,8 @@ class NeonOriginalInspectionInsert {
  // A child can only be queued under a reviewed inspection of the same company.
  static Future<int> insertChild(Database db,String table,Map<String,Object?> row,
   Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite)async{
-  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db,row);
+  _requireQaSave();
+  if(!neonOriginalQa)return originalWrite(db,row);
   final id=row['id'],parentId=row['inspection_id'],auth=NeonOriginalSession.auth;
   if(!const ['answers','non_conformities','action_plans'].contains(table)||
      id is! String||id.trim().isEmpty||parentId is! String||auth==null){
@@ -164,7 +174,8 @@ class NeonOriginalInspectionInsert {
  static Future<int> insert(Database db,Map<String,Object?> row,
     Future<int> Function(DatabaseExecutor executor,Map<String,Object?> values) originalWrite,
     {NeonOriginalInspectionSignatures? signatures})async{
-  if(!neonOriginalQa||!neonOriginalSaveQa)return originalWrite(db,row);
+  _requireQaSave();
+  if(!neonOriginalQa)return originalWrite(db,row);
   final auth=NeonOriginalSession.auth,id=row['id'],company=row['company_id'];
   if(auth==null||id is! String||company is! String)throw StateError('Vistoria sem empresa autorizada.');
   final bridge=await _attach(db,auth,company);
