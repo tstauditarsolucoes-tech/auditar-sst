@@ -175,3 +175,63 @@ jobs:
         working-directory: .qa_sync_ui
       - run: flutter test
         working-directory: .qa_sync_ui
+
+  chrome-queue-restart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Preparar SQLite Web isolado
+        run: |
+          mkdir -p .qa_sync_chrome/web
+          cp feature_sources/neon_{browser_qa_store,browser_queue_restart_probe,sync_transport,sync_inbox,sync_outbox}_v1.dart .qa_sync_chrome/web/
+          cat > .qa_sync_chrome/pubspec.yaml <<'EOF'
+          name: sst_sync_chrome_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            crypto: 3.0.6
+            sqflite_common_ffi_web: 1.0.0
+            sqflite_common: ^2.5.4
+          EOF
+          printf '<!doctype html><meta charset="utf-8"><body>QA<script defer src="probe.js"></script></body>' > .qa_sync_chrome/web/index.html
+      - name: Compilar e preparar recursos Web
+        working-directory: .qa_sync_chrome
+        run: |
+          dart pub get
+          dart run sqflite_common_ffi_web:setup
+          test -s web/sqlite3.wasm
+          test -s web/sqflite_sw.js
+          dart compile js web/neon_browser_queue_restart_probe_v1.dart -o web/probe.js
+      - name: Fechar e reabrir abas Chrome com fila persistente
+        working-directory: .qa_sync_chrome
+        run: |
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory web >/tmp/sst-sync-chrome.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright-core';
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+          try{
+            const context=await browser.newContext();
+            for(let phase=1;phase<=4;phase++){
+              const page=await context.newPage();
+              page.on('pageerror',e=>console.log('QA browser error:',e.message.slice(0,400)));
+              await page.goto('http://127.0.0.1:8765/?phase='+phase);
+              await page.waitForFunction(()=>document.body.textContent.startsWith('SST_SYNC_RESTART_'),{},{timeout:60000});
+              const result=await page.locator('body').innerText();
+              console.log(result);
+              if(result!=='SST_SYNC_RESTART_OK_'+phase)throw Error('Browser restart verification failed');
+              await page.close();
+            }
+            await context.close();
+          }finally{await browser.close();}
+          JS
