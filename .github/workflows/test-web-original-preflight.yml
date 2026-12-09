@@ -1,0 +1,29 @@
+name: SST - Web preflight isolated
+on:
+  push:
+    branches: ['feature/sst-web-original']
+    paths:
+      - '.github/workflows/test-web-original-preflight.yml'
+      - 'tools/patch_neon_original_entry_qa_v1.py'
+      - 'tools/package_original_web_v1.py'
+      - 'tools/patch_neon_original_web_boot_v1.py'
+      - 'tools/test_original_web_runtime_v1.mjs'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate Python and JavaScript syntax
+        run: |
+          python3 -m py_compile tools/patch_neon_original_entry_qa_v1.py tools/patch_neon_original_web_boot_v1.py tools/package_original_web_v1.py
+          node --check tools/test_original_web_runtime_v1.mjs
+      - name: Test original user directory and separate editor
+        run: |
+          PYTHONPATH=tools python3 -c 'from patch_neon_original_entry_qa_v1 import self_test_users_screen; self_test_users_screen()'
+      - name: Validate publication packaging with synthetic files
+        run: python3 tools/package_original_web_v1.py --self-test
