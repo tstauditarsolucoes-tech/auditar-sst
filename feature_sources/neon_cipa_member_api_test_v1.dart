@@ -81,12 +81,13 @@ void main(){
    await api.login('qa@example.com','qa');
    final inspection=api.workDraftContext(id,inspection:true);
    expect(inspection.revision,1);
-   final result=[inspection.key,api.workDraftContext(id,inspection:false).key,api.minutesDraftKey(id),api.workDraftContext(other,inspection:true).key];
-   expect(result.toSet().length,4);
+   final result=[inspection.key,api.workDraftContext(id,inspection:false).key,api.minutesDraftKey(id),api.workDraftContext(other,inspection:true).key,api.attendanceDraftKey(id)];
+   expect(result.toSet().length,5);
    expect(()=>api.workDraftContext(u,inspection:true),throwsStateError);
    api.logout();
    expect(()=>api.workDraftContext(id,inspection:true),throwsStateError);
    expect(()=>api.minutesDraftKey(id),throwsStateError);
+   expect(()=>api.attendanceDraftKey(id),throwsStateError);
    api.dispose();return result;
   }
   final original=await keys();

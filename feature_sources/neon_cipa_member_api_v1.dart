@@ -178,6 +178,12 @@ class NeonCipaMemberApi {
   final tuple=jsonEncode([_origin!.origin,p.userId,p.companyId,p.mandateId,p.memberId,'minutes-v1',id]);
   return 'cipa.minutes.v1.'+crypto.sha256.convert(utf8.encode(tuple)).toString();
  }
+ String attendanceDraftKey(String id){
+  _meetingPath(id);
+  final p=_profile!;
+  final tuple=jsonEncode([_origin!.origin,p.userId,p.companyId,p.mandateId,p.memberId,'attendance-v1',id]);
+  return 'cipa.attendance.v1.'+crypto.sha256.convert(utf8.encode(tuple)).toString();
+ }
  Future<Map<String,dynamic>> meetingAttendance(String id)async{
   final r=await _call('GET',_meetingPath(id)+'/attendance',token:_token);
   if(r['meetingId']!=id||r['mandateId']!=_profile?.mandateId||r['canValidate']!=true||
