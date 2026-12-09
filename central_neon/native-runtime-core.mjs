@@ -17,10 +17,11 @@ import {createOperationsRouter} from './operations-router.mjs';
 import {createTreatmentRouter} from './treatment-router.mjs';
 import {createPanelRouter} from './panel-router.mjs';
 import {createNativeRouter} from './native-router.mjs';
+import {createOriginalReportEmailRouter} from './original-report-email-router-v1.mjs';
 import {createOriginalAiRouter} from './original-ai-router-v2.mjs';
 import {createSstDatabase,createLoginLimiter} from './native-infrastructure.mjs';
 import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
-export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,extractPdf=null,originalAi=null}){
+export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,extractPdf=null,originalAi=null,originalReportEmail=null}){
  if(env.SST_NATIVE_ENABLED!=='true'||env.SST_ENVIRONMENT!=='homologacao')throw new Error('native homologation disabled');
  const {transaction}=createSstDatabase(pool);
  const auth=createNeonAuthAdapter({baseUrl:env.SST_AUTH_BASE_URL,jwksUrl:env.SST_AUTH_JWKS_URL,
@@ -32,6 +33,8 @@ export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,e
  // Host must supply the original AI service and server-owned policies; otherwise closed.
  const originalAiRoute=createOriginalAiRouter({enabled:env.SST_ORIGINAL_AI_QA==='true',verify:auth.verify,transaction,
   origin:originalAi?.origin,allowRequest:originalAi?.allowRequest,approvePayload:originalAi?.approvePayload,runOriginal:originalAi?.runOriginal});
+ const originalEmailRoute=createOriginalReportEmailRouter({enabled:env.SST_ORIGINAL_REPORT_EMAIL_QA==='true',verify:auth.verify,transaction,
+  origin:originalReportEmail?.origin,approvePayload:originalReportEmail?.approvePayload,allowRequest:originalReportEmail?.allowRequest,send:originalReportEmail?.send});
  const correctionEvidence=createCorrectionEvidenceRouter({verify:auth.verify,transaction});
  const findingAction=createFindingActionRouter({verify:auth.verify,transaction});
  const companyFollowup=createCompanyFollowupRouter({verify:auth.verify,transaction});
@@ -48,5 +51,5 @@ export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,e
  const operationalDrafts=createOperationalDraftRouter({verify:auth.verify,transaction});
  const cipaStaff=createCipaStaffRouter({verify:auth.verify,transaction});
  const cipaMember=createCipaMemberRouter({...auth,transaction,limitLogin});
- return async request=>await originalAiRoute(request)??await managementCheck(request)??await correctionEvidence(request)??await findingAction(request)??await companyFollowup(request)??await externalPhotos(request)??await externalReports(request)??await clientLogin(request)??await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
+ return async request=>await originalEmailRoute(request)??await originalAiRoute(request)??await managementCheck(request)??await correctionEvidence(request)??await findingAction(request)??await companyFollowup(request)??await externalPhotos(request)??await externalReports(request)??await clientLogin(request)??await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await native(request);
 }
