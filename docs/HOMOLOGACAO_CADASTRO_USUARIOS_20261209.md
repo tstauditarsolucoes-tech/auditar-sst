@@ -1,0 +1,36 @@
+# Homologação exclusiva — cadastro de empresas e usuários (09/12/2026)
+
+## Identificação
+- Base: 683b6b5f2ffadef4ce02baf1c5d8304bbbe7d300.
+- Branch Git: feature/sst-cadastro-usuarios; sem merge, deploy ou alterações na branch de integração.
+- Neon: projeto tst, branch exclusiva sst-cadastro-usuarios-qa-20261209 (br-nameless-hat-beir83ow), derivada da homologação, não da produção.
+- A migração 092 foi aplicada somente nessa branch Neon. Nenhum cadastro antigo foi importado para produção. Os dados sintéticos inseridos pelo teste foram revertidos.
+
+## Commits e evidências
+- 8eca55b16b43562b204916bbafda308c6360e471 — central_neon/migrations/092-original-cadastro-usuarios.sql.
+- c4d2256c3891110780d78d6b87b32a73086d361d — central_neon/tests/original-cadastro-usuarios-qa.sql.
+- 39375834aea68b1986a2e4b31a3d3141f52e8fc1 — central_neon/native-router.mjs, rotas isoladas de edição de empresa, preparação e edição/ativação de técnico.
+- ba69c5fc86a4d3c66e339049122c0ccebd928145 — central_neon/native-router.test.mjs, regressões e negativas.
+- 10354405c10c06db3b7785daeebc30228d45b60d — .github/workflows/test-sst-cadastro-usuarios.yml.
+- CI [run 48391518249](https://github.com/tstauditarsolucoes-tech/auditar-sst/actions/runs/48391518249): conclusão success, node --check e node --test aprovados.
+
+## SQL executado e aprovado
+Criação de duas empresas sintéticas, edição dos campos nome/CNPJ/cidade/UF, bloqueio de CNPJ repetido, bloqueio de provedor inexistente, preparação inativa de novo técnico com conta de provedor simulada, repetição idempotente, sessão negada antes da ativação, ativação com duas empresas, bloqueio de alterações pelo técnico, retirada de vínculo, desativação, sessão negada após desativação e ausência dos registros sintéticos ao fim.
+O fixture do provedor contém uma credencial não funcional, não representa login real nem verificação de e-mail pelo provedor.
+
+As três funções novas não têm EXECUTE para PUBLIC nem para auditar_sst_api, confirmado diretamente em pg_proc/ACL na branch isolada. O roteador exige allowRegistrationWrite=true (default false), administrador global e validação de formato, sem permitir role/admin, allCompanies ou permissões arbitrárias pelo corpo da requisição. Nenhuma senha é criada na base SST.
+
+## Decisões de isolamento
+- Só técnicos novos inscritos pela nova função podem ser editados/ativados por ela; não reativar usuários históricos, não alterar administrador existente, não criar novos administradores, clientes ou vínculos CIPA automaticamente.
+- A edição de empresa exige empresa ativa e vínculo administrativo do ator; não reativa empresas arquivadas.
+- Acesso por papel técnico e empresas explícitas; permissões finas originais não foram migradas nem substituídas.
+- Escrita da API permanece fechada; sem GRANT, deploy ou alteração de configuração compartilhada.
+- Não houve mudança em IA, Painel do Cliente, Apps Script, mídia, sincronização ou CIPA.
+
+## Pendências para integração (não homologado operacionalmente)
+1. Conectar a interface original de cadastro/edição de empresas e Usuários e acessos aos novos endpoints, reconciliar edição de cadastro local com a Central sem sobrescrever rascunhos.
+2. Implementar vínculo por e-mail/convite e verificação real pelo Neon Auth (a rota candidata usa subject UUID já verificado). Aprovar contas ADM e técnica reais, validar login, sessão e logout.
+3. Revisar permissões granulares legadas e política de criação/alteração de ADM; definir ativação/desativação de empresas se necessária. Não alterar cliente/CIPA sem coordenação.
+4. Após revisão de segurança, autorizar EXECUTE apenas à API, habilitar flag no ambiente exclusivo e executar testes de integração HTTP reais, incluindo acesso entre empresas e revogação.
+5. Homologar Android, Windows e Web em clientes reais. CI de roteador e SQL não equivalem a homologação completa.
+6. Coordenar numeração da migração 092 e eventual conflito em native-router.mjs com as demais branches antes do merge. Não fazer merge diretamente na branch de integração.
