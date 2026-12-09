@@ -399,6 +399,199 @@ class NeonOriginalSaveBridge {
   });
   _check();return result;
  }
+ /// Read only conflicts in the authorized account/company/epoch. The exact
+ /// two snapshots are review tokens: a later change invalidates the decision.
+ Future<List<Map<String,Object?>>> listConflicts()async{
+  _check();if(!_ready)_fail('not_initialized');
+  final rows=await outbox.db.query('neon_pending_v1',
+   where:'scope=? AND conflict_json IS NOT NULL',whereArgs:[outbox.scope],
+   orderBy:'table_name,record_id');
+  _check();return rows.map((r)=>Map<String,Object?>.unmodifiable(r)).toList(growable:false);
+ }
+ /// Explicit text-record resolution only. Never auto-select a winner.
+ /// Preserve both snapshots in the private audit log, atomically with the
+ /// decision. The existing original DB stays the local source of truth.
+ /// Tombstones, media/signatures and company administration need review.
+ Future<void> resolveTextConflict({required String table,required String id,
+  required String expectedLocal,required String expectedRemote,
+  required bool keepLocal})async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(_sending)_fail('sync_busy');
+  if(!const {'worksites','sectors','workers','inspections','answers',
+   'non_conformities','action_plans'}.contains(table))_fail('conflict_requires_review');
+  await outbox.db.transaction((tx)async{
+   _check();
+   // A request already frozen on any bridge for this scope must settle first.
+   if((await tx.query('neon_batch_v1',where:'scope=?',whereArgs:[outbox.scope],limit:1)).isNotEmpty)
+    _fail('pending_batch');
+   const where='scope=? AND table_name=? AND record_id=?';
+   final args=[outbox.scope,table,id];
+   final rows=await tx.query('neon_pending_v1',where:where,whereArgs:args,limit:1);
+   if(rows.length!=1||rows.single['conflict_json']==null)_fail('stale_conflict');
+   final pending=rows.single;
+   if(pending['change_json']!=expectedLocal||pending['conflict_json']!=expectedRemote)
+    _fail('stale_conflict');
+   final local=jsonDecode(expectedLocal) as Map<String,dynamic>;
+   final remote=jsonDecode(expectedRemote) as Map<String,dynamic>;
+   final version=remote['serverVersion'];
+   if(local['table']!=table||local['id']!=id||local['companyId']!=mapping.centralCompanyId||
+      local['localVersion']!=pending['local_version']||local['baseServerVersion']!=pending['base_version']||
+      local['deleted']!=false||remote['table']!=table||remote['id']!=id||
+      (remote.containsKey('companyId')&&remote['companyId']!=mapping.centralCompanyId)||
+      remote['deleted']!=false||version is! int||version<=0||version>=9007199254740991||
+      version==(pending['base_version'] as int)||local['payload'] is! Map<String,dynamic>||
+      remote['payload'] is! Map<String,dynamic>)_fail('conflict_requires_review');
+   final known=await tx.query('neon_known_v1',where:where,whereArgs:args,limit:1);
+   if(known.isNotEmpty&&(known.single['server_version'] as int)>version)_fail('stale_conflict');
+   final original=await _adapter.readForSync(tx,table,id);
+   if(original==null)_fail('missing_saved_record');
+   if(original.entries.any((e)=>RegExp(r'(?:_path|_file|_base64) This does
+ /// not scan historical records or pull over the original database.
+ /// A failed or interrupted request retains the frozen operation for retry.
+ Future<Map<String,int>> pushPending(NeonSyncTransport transport,{int maxBatches=4})async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(transport.expectedAccount!=mapping.account||transport.expectedCompany!=mapping.centralCompanyId||
+     transport.expectedEpoch!=outbox.epoch)_fail('scope_mismatch');
+  if(maxBatches<1||maxBatches>10)_fail('invalid_round_limit');
+  if(_sending)_fail('sync_busy');
+  _sending=true;
+  var batches=0,accepted=0,conflicts=0;
+  try{
+   for(var n=0;n<maxBatches;n++){
+    _check();
+    final batch=await outbox.prepare();
+    if(batch==null)break;
+    _check();
+    final reply=await transport.push(batch);
+    // Do not acknowledge after a logout or membership change. The server
+    // may have accepted the request; replay its exact operation on reopen.
+    _check();
+    await outbox.complete(batch,reply);
+    batches++;accepted+=reply['accepted'] as int;
+    conflicts+=(reply['conflicts'] as List).length;
+   }
+   _check();
+   return {'sentBatches':batches,'accepted':accepted,'conflicts':conflicts};
+  }finally{_sending=false;}
+ }
+ /// One foreground cycle: replay durable writes first, then optionally
+ /// receive one bounded page even when there were no local edits.
+ /// A failed push must never advance the receive cursor.
+ Future<bool> synchronizeOnce(NeonSyncTransport transport,{required bool receive,NeonMediaSender? signatureSender})async{
+  _check();if(!_ready)_fail('not_initialized');
+  var didWork=false;
+  if((await outbox.pending()).isNotEmpty){
+   final pushed=await pushPending(transport,maxBatches:2);
+   didWork=pushed['accepted']!>0;
+  }
+  // One staged signature per cycle, after a confirmed structured push.
+  if(signatureSender!=null){
+   final sent=await sendStagedSignatureOnce(transport,sender:signatureSender);
+   didWork=didWork||sent;
+  }
+  if(receive){
+   final received=await receivePending(transport,limit:100);
+   didWork=didWork||received['applied']!>0;
+  }
+  return didWork;
+ }
+ /// Receive reviewed records into the same original SQLite schema. Never
+ /// overwrite a pre-migration local row without an acknowledged base version.
+ /// An unsupported table or tombstone aborts the whole page and its cursor.
+ Future<Map<String,int>> receivePending(NeonSyncTransport transport,{int limit=100})async{
+  _check();if(!_ready)_fail('not_initialized');
+  if(transport.expectedAccount!=mapping.account||transport.expectedCompany!=mapping.centralCompanyId||
+     transport.expectedEpoch!=outbox.epoch)_fail('scope_mismatch');
+  if(limit<1||limit>500)_fail('invalid_round_limit');
+  if(_sending)_fail('sync_busy');
+  _sending=true;
+  try{
+   final inbox=NeonInbox(outbox);
+   await inbox.initialize();
+   await outbox.db.transaction((tx)async{
+    _check();
+    await tx.execute('CREATE TABLE IF NOT EXISTS neon_original_receive_scope_v1(scope TEXT PRIMARY KEY)');
+    final marker=await tx.query('neon_original_receive_scope_v1',where:'scope=?',whereArgs:[outbox.scope]);
+    if(marker.isEmpty){
+     // An earlier mirror-only preview may have advanced the cursor without
+     // applying records to the original tables. Require explicit review.
+     for(final table in ['neon_cursor_v1','neon_remote_v1']){
+      if((await tx.query(table,where:'scope=?',whereArgs:[outbox.scope],limit:1)).isNotEmpty)_fail('operational_bootstrap_required');
+     }
+     await tx.insert('neon_original_receive_scope_v1',{'scope':outbox.scope});
+    }
+   });
+   _check();
+   final since=await inbox.cursor();
+   final page=await transport.pull(mapping.centralCompanyId,since,limit:limit);
+   _check();
+   return await inbox.applyPage(since,page,limit:limit,applyOperational:(tx,remote)async{
+    _check();
+    final original=mapping.toOriginal(remote);
+    final table=original['table'] as String,id=original['id'] as String;
+    final existing=await _adapter.readForSync(tx,table,id);
+    if(existing!=null){
+     final known=await tx.query('neon_known_v1',where:'scope=? AND table_name=? AND record_id=?',
+      whereArgs:[outbox.scope,table,remote['id']],limit:1);
+     if(known.isEmpty)_fail('historical_record_requires_review');
+    }
+    if(table=='inspections'){
+     final payload=Map<String,dynamic>.from(original['payload'] as Map);
+     if(payload.containsKey('signature_assets_v1')){
+      await _storeSignatureManifest(tx,id,payload.remove('signature_assets_v1'));
+     }
+     original['payload']=payload;
+    }
+    await _adapter.write(tx,original);
+    _check();
+   });
+  }finally{_sending=false;}
+ }
+ void close(){_closed=true;}
+}
+,caseSensitive:false)
+     .hasMatch(e.key)&&e.value!=null&&e.value!=''))_fail('conflict_requires_review');
+   final localPayload=local['payload'] as Map<String,dynamic>;
+   final remotePayload=remote['payload'] as Map<String,dynamic>;
+   if(localPayload.containsKey('signature_assets_v1')||remotePayload.containsKey('signature_assets_v1'))
+    _fail('conflict_requires_review');
+   if(table=='inspections'&&await _signatureManifest(tx,id)!=null)_fail('conflict_requires_review');
+   final actual=mapping.toCentral({'table':table,'id':id,'companyId':mapping.localCompanyId,
+    'deleted':false,'payload':Map<String,dynamic>.from(original)})['payload'] as Map;
+   if(actual.length!=localPayload.length||actual.entries.any((e)=>!localPayload.containsKey(e.key)||
+    localPayload[e.key]!=e.value))_fail('stale_conflict');
+   final remoteOriginal=mapping.toOriginal({...remote,'companyId':mapping.centralCompanyId});
+   // Never interpret a partial response as an explicit replacement.
+   if(!keepLocal&&!remotePayload.keys.toSet().containsAll(localPayload.keys))
+    _fail('conflict_requires_review');
+   await tx.execute('''CREATE TABLE IF NOT EXISTS neon_conflict_decisions_v1(
+    decision_id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,
+    table_name TEXT NOT NULL,record_id TEXT NOT NULL,choice TEXT NOT NULL,
+    local_json TEXT NOT NULL,remote_json TEXT NOT NULL,server_version INTEGER NOT NULL,
+    decided_at TEXT NOT NULL)''');
+   if(keepLocal){
+    final lv=pending['local_version'] as int;
+    final next=lv>=version?lv+1:version+1;
+    final change={...local,'baseServerVersion':version,'localVersion':next};
+    // Validate the rebased edit with the same wire contract. The real
+    // operation ID is allocated later when prepare freezes the new batch.
+    CentralBatch(companyId:outbox.companyId,epoch:outbox.epoch,deviceId:outbox.deviceId,
+     platform:outbox.platform,operationId:outbox.newOperationId(),changes:[change]);
+    await tx.update('neon_pending_v1',{'base_version':version,'local_version':next,
+     'change_json':jsonEncode(change),'conflict_json':null},where:where,whereArgs:args);
+   }else{
+    await _adapter.write(tx,remoteOriginal);
+    await tx.delete('neon_pending_v1',where:where,whereArgs:args);
+   }
+   await tx.insert('neon_known_v1',{'scope':outbox.scope,'table_name':table,
+    'record_id':id,'server_version':version},conflictAlgorithm:ConflictAlgorithm.replace);
+   await tx.insert('neon_conflict_decisions_v1',{'scope':outbox.scope,'table_name':table,
+    'record_id':id,'choice':keepLocal?'local':'remote','local_json':expectedLocal,
+    'remote_json':expectedRemote,'server_version':version,
+    'decided_at':DateTime.now().toUtc().toIso8601String()});
+   _check();
+  });
+ }
  /// Send only explicitly queued edits from the original writer. This does
  /// not scan historical records or pull over the original database.
  /// A failed or interrupted request retains the frozen operation for retry.

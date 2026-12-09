@@ -1,0 +1,20 @@
+# Sincronização original — entrega parcial de homologação
+
+Branch exclusiva: feature/sst-sincronizacao
+Base: 683b6b5f2ffadef4ce02baf1c5d8304bbbe7d300
+
+## Evidências e limites
+- Commit 737a9d1e4b478dd56bf580351c474bd6bb7cb967: isolamento por empresa, contrato Web restrito ao epoch QA e retomada idempotente em três filas SQLite simuladas. Execução Actions 48391172155: API, contrato Dart Linux/Windows e SQLite Linux aprovados; SQLite Windows estava em execução na última verificação antes desta alteração.
+- Esta alteração adiciona resolução explícita de conflitos de texto: manter versão local e reenviar sobre base revisada, ou aplicar versão remota em transação; duas versões e decisão ficam registradas no banco privado. Não há resolução automática. Exclui exclusões, Ronda, mídia/assinaturas e cadastro de empresas; a interface de revisão ainda não está ligada.
+- Os testes novos entram na mesma workflow isolada. Não confundir simulação de três plataformas com APK/EXE/Chrome reais.
+- Não modificar Apps Script, IA, Painel do Cliente, registros antigos nem dados de produção.
+
+## Contrato de montagem para os responsáveis Android/Windows/Web
+Manter SST_NEON_ORIGINAL_QA=true, SST_NEON_ORIGINAL_SAVE_QA=true, SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1, SST_NEON_ORIGINAL_SAVE_PLATFORM=android/windows/web conforme alvo, SST_NEON_ORIGINAL_RECEIVE_QA=true, epoch de homologação fixo e origem HTTPS autorizada. A Web precisa de mesma origem autenticada, SQLite persistente e gate de empresa QA habilitado no servidor após autorização. Não habilitar flags de produção nem importar registros históricos. Os responsáveis pelas respectivas branches devem montar os candidatos; a presente branch não altera a receita de montagem compartilhada.
+
+## Homologação operacional ainda necessária
+1. Conta técnica QA autorizada, empresa sintética, três instalações com armazenamento próprio. Registrar um dado de texto no Android offline, fechar, reabrir, reconectar; verificar único registro e confirmação.
+2. Receber no Windows e Chrome, editar em dois clientes desconectados, reconectar e verificar que conflito permanece e não sobrescreve automaticamente.
+3. Fechar e reabrir Chrome, confirmar persistência da fila e do cursor. Simular perda de resposta após gravação do servidor e conferir operação idempotente.
+4. Ligar a interface original de revisão aos métodos listConflicts e resolveTextConflict; exibir ambas as versões e confirmar decisão explícita. Validar itens que não são de texto separadamente.
+5. Repetir em empresas QA distintas e validar troca de conta, reconexão, sessão offline e recuperação após reinício. Limpar apenas fixtures autorizadas.

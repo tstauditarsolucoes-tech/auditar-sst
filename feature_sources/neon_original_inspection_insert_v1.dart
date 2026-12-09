@@ -85,6 +85,30 @@ class NeonOriginalInspectionInsert {
   }finally{_syncing=false;}
  }
 
+ /// Authorized entry points for the original application's future conflict
+ /// review screen. No legacy queue, automatic winner or cross-company lookup.
+ static Future<List<Map<String,Object?>>> listConflicts(Database db,String company)async{
+  _requireQaSave();
+  final auth=NeonOriginalSession.auth;
+  if(!neonOriginalQa||auth==null)throw StateError('Sessão de homologação necessária.');
+  final bridge=await _attach(db,auth,company);
+  try{await bridge.initialize();return await bridge.listConflicts();}
+  finally{bridge.close();}
+ }
+ static Future<void> resolveTextConflict(Database db,String company,{
+  required String table,required String id,required String expectedLocal,
+  required String expectedRemote,required bool keepLocal})async{
+  _requireQaSave();
+  final auth=NeonOriginalSession.auth;
+  if(!neonOriginalQa||auth==null)throw StateError('Sessão de homologação necessária.');
+  final bridge=await _attach(db,auth,company);
+  try{
+   await bridge.initialize();
+   await bridge.resolveTextConflict(table:table,id:id,expectedLocal:expectedLocal,
+    expectedRemote:expectedRemote,keepLocal:keepLocal);
+  }finally{bridge.close();}
+ }
+
  // Preserve the original finalization update and its exact SQLite options.
  // Never write an unreviewed row, scan historical data or clear signatures.
  static Future<int> updateFinalData(Database db,String table,Map<String,Object?> values,{
