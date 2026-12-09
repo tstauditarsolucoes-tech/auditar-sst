@@ -659,3 +659,11 @@
  #dashboard .nc46-email .nc31-editor{margin-top:12px}
  #dashboard .nc46-validity .nc38-contract-form{margin:12px 0}
 }
+
+/* V47 — company panel update notices */
+@media screen{
+ #dashboard .nc47-settings{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:12px 0;padding:14px;border:1px solid #dce4ec;border-radius:10px;background:#f6faf8}
+ #dashboard .nc47-settings label{flex:1;min-width:180px}
+ #dashboard .nc46-email .nc29-grid{margin:12px 0}
+ @media(max-width:600px){#dashboard .nc47-settings button{width:100%;min-height:44px}}
+}
