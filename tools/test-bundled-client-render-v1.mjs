@@ -356,4 +356,6 @@ const picker47=mailBody.children[1].children[0].children[0];picker47.value='comp
 const settings47=mailBody.children[2];assert.equal(settings47.children[0].children[0].checked,false);
 settings47.children[0].children[0].checked=true;
 let saved47=false;const load47=ctx.call;ctx.call=(method,args,done)=>{if(method==='clientPortalPanelEmailSave'){assert.equal(args[1],'company');assert.equal(args[2].enabled,true);saved47=true;done({ok:true});}else load47(method,args,done);};settings47.children[1].onclick();assert.equal(saved47,true);
+ctx.call=(method,args,done)=>done({ok:true,deliveryConfigured:true,deliveryLastCheckedAt:'2026-12-09T15:01:07Z',counts:{},companies:[],items:[]});
+mail47.children[0].children[1].onclick();assert.match(mail47.children[1].textContent,/Gmail conectado e verificado/);assert.match(mail47.children[1].textContent,/Última verificação/);
 console.log('BUNDLED_CLIENT_RENDER_OK');
