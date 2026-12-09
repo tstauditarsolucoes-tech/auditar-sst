@@ -26,7 +26,15 @@ List<Map<String,dynamic>> decodeInspectionSignatureManifest(String companyId,Str
   if(m is! Map||m.length!=5)_fail('invalid_signature_manifest');
   final role=m['role'],id=m['assetId'],mime=m['mime'],hash=m['sha256'],size=m['size'];
   if(role is! String||!const ['technician','responsible'].contains(role)||!roles.add(role)||
-     hash is! String||!RegExp(r'^[a-f0-9]{64}
+     hash is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(hash)||
+     id!=_assetId(companyId,recordId,role,hash)||!const ['image/png','image/jpeg'].contains(mime)||
+     size is! int||size<(mime=='image/png'?8:4)||size>maxMediaBytes)_fail('invalid_signature_manifest');
+  result.add({'role':role,'assetId':id,'mime':mime,'sha256':hash,'size':size});
+ }
+ result.sort((a,b)=>(a['role']=='technician'?0:1).compareTo(b['role']=='technician'?0:1));
+ return result;
+}
+class OriginalInspectionSignature {
  final String role,assetId,mime,checksum;
  final Uint8List _bytes;
  OriginalInspectionSignature._(this.role,this.assetId,this.mime,this.checksum,this._bytes);
