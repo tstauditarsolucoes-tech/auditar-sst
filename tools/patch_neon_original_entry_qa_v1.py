@@ -310,6 +310,7 @@ def apply(root,sources):
     testdir=root/'test'
     testdir.mkdir(exist_ok=True)
     shutil.copyfile(sources/'neon_original_qa_db_test_v1.dart',testdir/'neon_original_qa_db_test.dart')
+    shutil.copyfile(sources/'neon_original_qa_schema_test_v1.dart',testdir/'neon_original_qa_schema_test.dart')
     print('ORIGINAL_ENTRY_QA_PATCH_READY; full original screens; no release')
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('app',type=Path);a=p.parse_args()

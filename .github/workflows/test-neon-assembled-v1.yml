@@ -1432,18 +1432,19 @@ jobs:
           cd "$APP_DIR"
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test test/neon_original_qa_db_test.dart
+          flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
 
       - name: Compilar candidato Android com endereço Neon fixo (sem distribuição)
         working-directory: ${{ env.APP_DIR }}
         run: |
           set -euo pipefail
-          flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
+          flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
           test -s build/app/outputs/flutter-apk/app-debug.apk
           echo 'ANDROID_NEON_BUILD_OK — candidato de teste, nao instalar sobre producao'
       - name: Guardar APK de acesso QA para laboratorio isolado
         uses: actions/upload-artifact@v4
         with:
-          name: android-neon-QA-LOGIN-ONLY-NAO-INSTALAR-SOBRE-PRODUCAO
+          name: android-neon-QA-VISTORIA-TEXTO-NAO-INSTALAR-SOBRE-PRODUCAO
           path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 3
@@ -3268,20 +3269,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Analise da integracao original falhou' }
           flutter test test/neon_original_qa_db_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Isolamento do banco QA falhou' }
+          flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Esquema original QA falhou' }
           Pop-Location
 
       - name: Compilar candidato Windows com endereço Neon fixo (sem distribuição)
         working-directory: ${{ env.APP_DIR }}
         shell: pwsh
         run: |
-          flutter build windows --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
+          flutter build windows --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
           if ($LASTEXITCODE -ne 0) { throw 'Compilacao Neon Windows falhou' }
           if (-not (Get-ChildItem build/windows -Filter auditar_sst.exe -Recurse -File | Select-Object -First 1)) { throw 'Executavel Windows ausente' }
           Write-Host 'WINDOWS_NEON_BUILD_OK — candidato de teste, nao substituir producao'
       - name: Guardar pacote Windows QA completo para laboratorio isolado
         uses: actions/upload-artifact@v4
         with:
-          name: windows-neon-QA-LOGIN-ONLY-NAO-SUBSTITUIR-PRODUCAO
+          name: windows-neon-QA-VISTORIA-TEXTO-NAO-SUBSTITUIR-PRODUCAO
           path: ${{ env.APP_DIR }}/build/windows/x64/runner/Debug/
           if-no-files-found: error
           retention-days: 3
