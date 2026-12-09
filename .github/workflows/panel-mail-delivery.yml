@@ -25,7 +25,7 @@ jobs:
           AUDITAR_EVENT: ${{ github.event_name }}
         run: |
           python3 - <<'PY'
-          import os, re, ssl, smtplib, json, urllib.request, urllib.parse
+          import os, re, ssl, smtplib, json, urllib.request, urllib.parse, urllib.error
           from email.message import EmailMessage
           from email.utils import formataddr
           sender = os.environ.get('AUDITAR_GMAIL','').strip()
@@ -38,7 +38,11 @@ jobs:
                   return None
           opener = urllib.request.build_opener(NoRedirect())
           endpoint = 'https://br-noisy-mode-bess53yc-panelmail.compute.c-9.us-east-2.aws.neon.tech/v1/worker'
+          cached_token = None
           def token():
+              global cached_token
+              if cached_token is not None:
+                  return cached_token
               url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']
               sep = '&' if '?' in url else '?'
               request = urllib.request.Request(url+sep+urllib.parse.urlencode({'audience':'auditar-sst-panel-mail-v1'}),headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'],'Accept':'application/json'})
@@ -46,12 +50,20 @@ jobs:
                   value = json.load(response).get('value')
               if not isinstance(value,str) or not value:
                   raise RuntimeError('OIDC authorization unavailable')
-              return value
+              cached_token = value
+              return cached_token
           def worker(op,**kwargs):
               body = json.dumps({'op':op,**kwargs}).encode()
               request = urllib.request.Request(endpoint,data=body,headers={'Authorization':'Bearer '+token(),'Content-Type':'application/json'},method='POST')
-              with opener.open(request,timeout=30) as response:
-                  result = json.load(response)
+              try:
+                  with opener.open(request,timeout=30) as response:
+                      result = json.load(response)
+              except urllib.error.HTTPError as e:
+                  print('WORKER_HTTP_FAILURE: '+op+' '+str(kwargs.get('stage',''))+' HTTP '+str(e.code))
+                  raise RuntimeError('worker request failed') from None
+              except Exception as e:
+                  print('WORKER_CONNECTION_FAILURE: '+op+' '+str(kwargs.get('stage',''))+' '+type(e).__name__)
+                  raise RuntimeError('worker connection failed') from None
               if not isinstance(result,dict):
                   raise RuntimeError('invalid worker response')
               return result
@@ -106,7 +118,8 @@ jobs:
                           raise RuntimeError('unconfirmed delivery, no automatic replay')
                   health('processed')
                   print('PANEL_MAIL_PROCESSED: '+json.dumps(count))
-          except Exception:
+          except Exception as e:
+              print('PANEL_MAIL_FAILURE_TYPE: '+type(e).__name__)
               if db_ready:
                   try:
                       health('failed')
