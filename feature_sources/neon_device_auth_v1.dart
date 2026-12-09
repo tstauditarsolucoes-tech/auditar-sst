@@ -11,10 +11,13 @@ typedef DeviceAuthSender = Future<CentralResponse> Function(
 final _companyUuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',caseSensitive:false);
 Never _denied(String code)=>throw CentralSyncException(code);
 
+const _companyUfs=<String>{'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'};
+bool _validCity(Object? v)=>v==null||(v is String&&v.trim()==v&&v.isNotEmpty&&v.length<=120&&!RegExp(r'[\x00-\x1f\x7f]').hasMatch(v));
+bool _validUf(Object? v)=>v==null||_companyUfs.contains(v);
 class DeviceCompany {
   final String id,name,role;
-  final String? legacyId,cnpj;
-  const DeviceCompany(this.id,this.name,this.role,this.legacyId,{this.cnpj});
+  final String? legacyId,cnpj,city,uf;
+  const DeviceCompany(this.id,this.name,this.role,this.legacyId,{this.cnpj,this.city,this.uf});
 }
 class DeviceProfile {
   final String account,name,role;
@@ -68,8 +71,9 @@ class NeonDeviceAuth {
         r['name'] is! String||!const ['technician','auditar_admin'].contains(r['role'])||
         (r['legacyId']!=null&&r['legacyId'] is! String)||
         (r['cnpj']!=null&&(r['cnpj'] is! String||!RegExp(r'^[0-9]{14}$').hasMatch(r['cnpj'] as String)))||
+        !_validCity(r['city'])||!_validUf(r['uf'])||
         !ids.add(r['id'] as String)) _denied('invalid_profile');
-      companies.add(DeviceCompany(r['id'] as String,r['name'] as String,r['role'] as String,r['legacyId'] as String?,cnpj:r['cnpj'] as String?));
+      companies.add(DeviceCompany(r['id'] as String,r['name'] as String,r['role'] as String,r['legacyId'] as String?,cnpj:r['cnpj'] as String?,city:r['city'] as String?,uf:r['uf'] as String?));
     }
     if(p['requiresCompanyAssignment']!=companies.isEmpty) _denied('invalid_profile');
     final legacy=p['legacyUserId'];
@@ -117,21 +121,21 @@ class NeonDeviceAuth {
     }finally{_refreshBusy=false;}
   }
   // Empty-base bootstrap uses the original verified administrative session.
-  Future<DeviceCompany> createOriginalCompany(String legacyId,String name,String? cnpj)async{
+  Future<DeviceCompany> createOriginalCompany(String legacyId,String name,String? cnpj,{String? city,String? uf})async{
     final t=_token,p=_profile,g=_generation;
     if(t==null||p==null||!p.globalAdmin||p.role!='admin')_denied('forbidden');
     if(!RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(legacyId)||
       name.trim()!=name||name.isEmpty||name.length>200||
-      (cnpj!=null&&!RegExp(r'^[0-9]{14}$').hasMatch(cnpj)))_denied('invalid_request');
+      (cnpj!=null&&!RegExp(r'^[0-9]{14}$').hasMatch(cnpj))||!_validCity(city)||!_validUf(uf))_denied('invalid_request');
     _claims(t);
-    final r=await _request('POST','/api/v1/device/companies',t,jsonEncode({'legacyId':legacyId,'name':name,'cnpj':cnpj}),external:true);
+    final r=await _request('POST','/api/v1/device/companies',t,jsonEncode({'legacyId':legacyId,'name':name,'cnpj':cnpj,if(city!=null||uf!=null)...{'city':city,'uf':uf}}),external:true);
     if(g!=_generation||_profile?.account!=p.account)_denied('session_closed');
     final c=r['company'];
     if(r['created'] is! bool||c is! Map||c['id'] is! String||!_companyUuid.hasMatch(c['id'] as String)||
-      c['legacyId']!=legacyId||c['name']!=name||c['cnpj']!=cnpj||c['role']!='auditar_admin')_denied('invalid_response');
+      c['legacyId']!=legacyId||c['name']!=name||c['cnpj']!=cnpj||c['city']!=city||c['uf']!=uf||c['role']!='auditar_admin')_denied('invalid_response');
     final fresh=await refreshProfile();
     if(g!=_generation||fresh.account!=p.account||!fresh.globalAdmin)_denied('session_closed');
-    final matches=fresh.companies.where((x)=>x.id==c['id']&&x.legacyId==legacyId&&x.role=='auditar_admin'&&x.cnpj==cnpj).toList();
+    final matches=fresh.companies.where((x)=>x.id==c['id']&&x.legacyId==legacyId&&x.role=='auditar_admin'&&x.cnpj==cnpj&&x.city==city&&x.uf==uf).toList();
     if(matches.length!=1)_denied('invalid_profile');
     return matches.single;
   }

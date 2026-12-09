@@ -103,12 +103,20 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
     if(u.search)return error(400,'invalid_request');
     if(profile.data.profile.role!=='admin'||profile.data.profile.globalLegacyAccess!==true)return error(403,'forbidden');
     const input=await readJson(request,4096),b=input?.body;
-    if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==3||
-       !Object.keys(b).every(k=>['legacyId','name','cnpj'].includes(k))||
+    if(!b||typeof b!=='object'||Array.isArray(b)||![3,5].includes(Object.keys(b).length)||
+       !['legacyId','name','cnpj'].every(k=>Object.hasOwn(b,k))||
+       !Object.keys(b).every(k=>['legacyId','name','cnpj','city','uf'].includes(k))||
+       (Object.keys(b).length===5&&(!Object.hasOwn(b,'city')||!Object.hasOwn(b,'uf')))||
+
        typeof b.legacyId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(b.legacyId)||
        typeof b.name!=='string'||b.name!==b.name.trim()||b.name.length<1||b.name.length>200||
        (b.cnpj!==null&&(typeof b.cnpj!=='string'||!/^\d{14}$/.test(b.cnpj))))return error(400,'invalid_company');
-    const result=await call(subject,'SELECT auditar_sst.original_company_create_v1($1,$2,$3) AS result',[b.legacyId,b.name,b.cnpj]);
+    const extended=Object.hasOwn(b,'city');
+    if(extended&&((b.city!==null&&(typeof b.city!=='string'||b.city!==b.city.trim()||b.city.length<1||b.city.length>120||/[\x00-\x1f\x7f]/.test(b.city)))||
+      (b.uf!==null&&!["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"].includes(b.uf))))return error(400,'invalid_company_location');
+    const result=extended?
+     await call(subject,'SELECT auditar_sst.original_company_create_v2($1,$2,$3,$4,$5) AS result',[b.legacyId,b.name,b.cnpj,b.city,b.uf]):
+     await call(subject,'SELECT auditar_sst.original_company_create_v1($1,$2,$3) AS result',[b.legacyId,b.name,b.cnpj]);
     return result?.ok===true?json(200,result):error(503,'central_unavailable');
    }
    const gate=await syncEpochGate({method:request.method,url:u,syncEpoch,subject,transaction});

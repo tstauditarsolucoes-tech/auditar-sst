@@ -186,7 +186,14 @@ def apply(root,sources):
     if(rawCnpj!=null&&(rawCnpj as String).trim().isNotEmpty&&digits.length!=14) {
       throw StateError('Confira o CNPJ da empresa.');
     }
-    final company=await auth.createOriginalCompany(id,name.trim(),digits.isEmpty?null:digits);
+    String? location(String key){
+      final value=row[key];
+      if(value==null)return null;
+      if(value is! String)throw StateError('Cadastro de localização inválido.');
+      return value.trim().isEmpty?null:value.trim();
+    }
+    final company=await auth.createOriginalCompany(id,name.trim(),digits.isEmpty?null:digits,
+      city:location('city'),uf:location('uf')?.toUpperCase());
     final fresh=auth.profile;
     if(!identical(NeonOriginalSession.auth,auth)||!identical(_currentUser,user)||
         fresh==null||!fresh.globalAdmin||!fresh.matchesLegacyUser(user.id)||

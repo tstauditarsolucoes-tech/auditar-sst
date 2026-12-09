@@ -25,7 +25,7 @@ void main(){
       const central='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
       const legacy='qa-original-company';
       final profile=DeviceProfile('qa-original-account','QA','tecnico',
-        const [DeviceCompany(central,'QA Empresa', 'technician',legacy,cnpj:'11222333000181')],legacyUserId:'qa-original-user');
+        const [DeviceCompany(central,'QA Empresa', 'technician',legacy,cnpj:'11222333000181',city:'Parnaíba',uf:'PI')],legacyUserId:'qa-original-user');
       const epoch='sst-homologacao-20261208-v1';
       final candidate=folder.path+Platform.pathSeparator+originalQaDatabaseName(profile,epoch);
       await AppDatabase.instance.closeForFileOperation();
@@ -36,6 +36,8 @@ void main(){
       final rows=await isolated.query('companies',where:'id=?',whereArgs:[legacy]);
       expect(rows.single['name'],'QA Empresa');
       expect(rows.single['cnpj'],'11222333000181');
+      expect(rows.single['city'],'Parnaíba');
+      expect(rows.single['uf'],'PI');
       // Never overwrite locally edited fields when re-opening the authorized selector.
       await isolated.update('companies',{'name':'QA Empresa local'},where:'id=?',whereArgs:[legacy]);
       await seedOriginalQaCompanies(isolated,profile,epoch,authorized:()=>true);

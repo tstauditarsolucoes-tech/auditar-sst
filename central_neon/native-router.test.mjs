@@ -13,6 +13,7 @@ function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=fals
   transaction:async(subject,fn)=>fn(async(sql,args)=>{
    calls.push({subject,sql,args});let result;
    if(sql.includes('device_session'))result={ok:true,account:subject,name:'QA',role:globalAdmin?'admin':'tecnico',globalLegacyAccess:globalAdmin,companies:globalAdmin||revoked?[]:[{id:c,role:'technician'}]};
+   else if(sql.includes('original_company_create_v2'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4],role:'auditar_admin'}};
    else if(sql.includes('original_company_create_v1'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],role:'auditar_admin'}};
    else if(sql.includes('admin_users'))result=[{id:c,name:'QA',active:false,role:'tecnico',legacy_active:true,all_companies:false,secret:'never returned'}];
    else if(sql.includes('account_status'))result={registered:true,active:true,role:'tecnico'};
@@ -128,4 +129,18 @@ test('administrative user directory is read-only, paged and never returns creden
  const r=await f.handle(f.req(path+'?limit=10&offset=0'));assert.equal(r.status,200);
  assert.deepEqual(await r.json(),{ok:true,items:[{id:c,name:'QA',active:false,role:'tecnico',legacyActive:true,allCompanies:false}],limit:10,offset:0,readOnly:true});
  assert.deepEqual(f.calls.at(-1).args,[10,0]);assert.equal(r.headers.get('cache-control'),'private, no-store');
+});
+
+test('company location registration retains exact validated city and UF, legacy contract unchanged',async()=>{
+ const p='/api/v1/device/companies',body={legacyId:'qa-new-location',name:'QA Empresa',cnpj:null,city:'Parnaíba',uf:'PI'};
+ const f=fixture({allowCompanyCreate:true,globalAdmin:true});
+ assert.equal((await f.handle(f.req(p,'POST',{...body,uf:'ZZ'}))).status,400);
+ assert.equal((await f.handle(f.req(p,'POST',{...body,city:'  QA'}))).status,400);
+ assert.equal((await f.handle(f.req(p,'POST',{legacyId:body.legacyId,name:body.name,cnpj:null,city:'QA'}))).status,400);
+ const r=await f.handle(f.req(p,'POST',body));assert.equal(r.status,200);
+ assert.equal((await r.json()).company.city,'Parnaíba');
+ assert.match(f.calls.at(-1).sql,/original_company_create_v2/);
+ assert.deepEqual(f.calls.at(-1).args,[body.legacyId,body.name,null,body.city,body.uf]);
+ const old=await f.handle(f.req(p,'POST',{legacyId:'qa-old',name:'QA Old',cnpj:null}));assert.equal(old.status,200);
+ assert.match(f.calls.at(-1).sql,/original_company_create_v1/);
 });

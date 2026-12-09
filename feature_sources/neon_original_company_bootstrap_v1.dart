@@ -32,7 +32,8 @@ Future<void> seedOriginalQaCompanies(Database db,DeviceProfile profile,
     final info=await tx.rawQuery('PRAGMA table_info(companies)');
     if(!info.any((r)=>r['name']=='id'&&r['pk']==1)||
         !info.any((r)=>r['name']=='name')||
-        !info.any((r)=>r['name']=='cnpj')){
+        !info.any((r)=>r['name']=='cnpj')||
+        !info.any((r)=>r['name']=='city')||!info.any((r)=>r['name']=='uf')){
       throw StateError('Cadastro original de empresas incompatível.');
     }
     final existing=await tx.query('companies',columns:['id','name']);
@@ -45,7 +46,8 @@ Future<void> seedOriginalQaCompanies(Database db,DeviceProfile profile,
       if(present.contains(entry.key))continue;
       // Keep schema defaults. No remote write or synthetic server version.
       await tx.insert('companies',{'id':entry.key,'name':entry.value.name,
-        if(entry.value.cnpj!=null)'cnpj':entry.value.cnpj});
+        if(entry.value.cnpj!=null)'cnpj':entry.value.cnpj,
+        if(entry.value.city!=null)'city':entry.value.city,if(entry.value.uf!=null)'uf':entry.value.uf});
     }
     verify();
   });
