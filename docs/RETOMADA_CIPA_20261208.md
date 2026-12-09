@@ -1,8 +1,15 @@
-# Ponto de retomada — CIPA / Minha CIPA
+# Retomada — CIPA / Minha CIPA
 
-Pausado por solicitação do usuário em 08/12/2026. Prioridade atual: Painel do Cliente do Auditar SST.
+**Decisão atualizada em 09/12/2026:** integrar Minha CIPA à migração do Auditar SST original, com o mesmo Neon, mantendo acesso individual de membro e escopo por empresa/mandato. A pausa de 08/12 fica superada. IA de todos os módulos será a última etapa; preservar o código, sem ativar Gemini ou IA de reunião agora.
 
-- Último commit funcional CIPA: d4afecec14f992d4ec59c08e3aba91ed473a41b7.
-- Migrações CIPA 026–043 na branch de homologação Neon br-noisy-mode-bess53yc. Migrações 035–043: perfil, painel individual, atas, ciência, aceite eletrônico, exportação, fotos e lembretes. CI do último commit: runs 48050067629 e 48050067573 concluídas com sucesso.
-- Próximo ponto de retomada: rascunhos offline por conta/empresa/mandato/membro com armazenamento protegido; fila idempotente de envio, conflitos, fotos, logout e revogação. Depois push real, interface administrativa, provisionamento dos vínculos e homologação física. Não confundir lembrete interno com push, aceite autenticado com certificado digital ou relato fotográfico com comprovação técnica. Verificar limitações documentadas na migração principal (retenção, metadados, Meet, dimensionamento, telas e PDF).
-- Não modificar CIPA durante o foco no Painel do Cliente. Preservar acesso legado, histórico, sincronização operacional, app técnico e app de membro separado. Nenhum deploy de produção ou importação automática. Credenciais de homologação Vercel pendentes.
+## Prioridades da entrega
+1. Cadastro, autenticação, permissões e sincronização do SST em Android, Windows e Web; mídia privada e relatórios.
+2. Integrar Minha CIPA ao mesmo backend e ao cadastro de empresas do SST, mantendo telas existentes, perfil individual e separação de papéis. Reutilizar migrações 026–043, roteadores CIPA e cliente membro existentes; não criar um segundo banco ou sistema. Validar login, mandato, reuniões, presença, validação por membro designado, atas, vistorias, recomendações e evidências.
+3. Retomar rascunhos offline com fila idempotente, fotos e controle de revogação; testar isolamento entre empresas e perfis, gestão pelo técnico/ADM, acesso do membro e disponibilização autorizada ao cliente. Não confundir lembrete com push nem ciência/aceite com certificado digital. Verificar Meet e assinatura separadamente.
+4. Homologar em dispositivos e ambiente real. Só depois retomar as IAs originais.
+
+## Limites e bloqueios atuais
+- Código CIPA já existe na ramificação; o adaptador Neon hospedado ainda não expõe todas as rotas necessárias. Não abrir rotas automaticamente, sem teste de JWT, limitação de login, vínculo, escopo e bloqueio de acesso cruzado.
+- R2 privado criado, mas o teste HTTP do Worker retornou 403; a rota pública de diagnóstico foi desabilitada. Os manifestos existentes não distinguem provedores; não gravar verificação R2 como Neon nem alternar armazenamento operacional antes de resolver essa distinção.
+- Preservar o Painel do Cliente atual, Gestão de EPIs e produção. Não importar dados antigos de teste. Manter a base operacional limpa.
+- Último ponto anterior CIPA: commit d4afecec14f992d4ec59c08e3aba91ed473a41b7; CI 48050067629 e 48050067573 aprovadas conforme registro anterior. Nenhuma homologação real nova é implicada por este documento.
