@@ -41,10 +41,10 @@ export function createOriginalReportEmailRouter({enabled=false,origin,verify,tra
    if(!b||typeof b.companyId!=='string'||!(b.companyId===company.id||(typeof company.legacyId==='string'&&b.companyId===company.legacyId)))return fail(400,'INVALID_REQUEST','Dados inválidos.');
    const payload={...b,companyId:company.id};
    if(await approvePayload({subject,company:company.id,payload})!==true)return fail(403,'EMAIL_PRIVACY_REVIEW_REQUIRED','Envio não autorizado.');
+   if(await allowRequest({subject,company:company.id})!==true)return fail(429,'EMAIL_RATE_LIMIT','Limite de envios atingido.');
    const ledger=createOriginalReportEmailLedger({subject,transaction});
    const service=createOriginalReportEmail({enabled:true,...ledger,authorize:async()=>({ok:true,companyId:company.id,companyName:company.name}),
     send:async message=>{
-     if(await allowRequest({subject,company:company.id})!==true)throw Error('email budget unavailable');
      // Provider idempotency must be scoped like the database reservation.
      const key=createHash('sha256').update(JSON.stringify([subject,company.id,message.idempotencyKey])).digest('hex');
      return send({...message,idempotencyKey:key});
