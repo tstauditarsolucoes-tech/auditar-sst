@@ -411,12 +411,12 @@ class NeonDeviceAuth {
     }
   }
   // Administrative registration reuses only the verified individual session.
-  Future<Map<String,dynamic>> _registration(String method,String suffix,Map<String,dynamic>? body)async{
+  Future<Map<String,dynamic>> _registration(String method,String suffix,Map<String,dynamic>? body,{Map<String,String>? query})async{
     final t=_token,p=_profile,g=_generation;
     if(t==null||p==null||!p.globalAdmin||p.role!='admin')_denied('forbidden');
     _claims(t);
     try{
-      final r=await _request(method,'/api/v1/device/'+suffix,t,body==null?null:jsonEncode(body),external:true);
+      final r=await _request(method,'/api/v1/device/'+suffix,t,body==null?null:jsonEncode(body),external:true,query:query);
       if(g!=_generation||_profile?.account!=p.account||_profile?.globalAdmin!=true)_denied('session_closed');
       return r;
     }on CentralSyncException catch(e){
@@ -470,6 +470,31 @@ class NeonDeviceAuth {
     final matches=fresh.companies.where((x)=>x.id==id&&x.legacyId==legacy&&x.name==name&&x.cnpj==cnpj&&x.city==city&&x.uf==uf&&x.role=='auditar_admin').toList();
     if(!fresh.globalAdmin||matches.length!=1)_denied('invalid_profile');
     return matches.single;
+  }
+  // Administrative directory includes archived *new* companies only.
+  Future<List<Map<String,dynamic>>> originalCompanyDirectory({int limit=50,int offset=0})async{
+    if(limit<1||limit>100||offset<0||offset>100000)_denied('invalid_request');
+    final r=await _registration('GET','admin/company-directory',null,query:{'limit':limit.toString(),'offset':offset.toString()});
+    final rows=r['items'];
+    if(r['limit']!=limit||r['offset']!=offset||rows is! List||rows.length>limit)_denied('invalid_response');
+    final seen=<String>{};
+    for(final row in rows){
+      if(row is! Map||row['id'] is! String||!_companyUuid.hasMatch(row['id'] as String)||!seen.add(row['id'] as String)||
+        row['name'] is! String||row['active'] is! bool||row['lifecycleEligible'] is! bool||
+        (row['active']==false&&row['lifecycleEligible']!=true)||
+        (row['legacyId']!=null&&row['legacyId'] is! String)||
+        (row['cnpj']!=null&&(row['cnpj'] is! String||!RegExp(r'^[0-9]{14}$').hasMatch(row['cnpj'] as String)))||
+        !_validCity(row['city'])||!_validUf(row['uf']))_denied('invalid_response');
+    }
+    return rows.map((x)=>Map<String,dynamic>.from(x as Map)).toList(growable:false);
+  }
+  // Not wired to the UI until local archived data isolation is homologated.
+  Future<void> setOriginalCompanyActive(String id,bool active)async{
+    if(!_companyUuid.hasMatch(id))_denied('invalid_request');
+    final r=await _registration('PUT','admin/company-directory/'+id+'/status',{'active':active});
+    if(r['id']!=id||r['active']!=active)_denied('invalid_response');
+    final fresh=await refreshProfile();
+    if(!fresh.globalAdmin||fresh.companies.any((c)=>c.id==id)!=active)_denied('invalid_profile');
   }
   // Read-only directory from the original individual admin session.
   Future<List<Map<String,dynamic>>> originalAdminUsers({int limit=50,int offset=0})async{
