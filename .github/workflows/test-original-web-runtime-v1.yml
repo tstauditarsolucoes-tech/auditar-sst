@@ -1,0 +1,41 @@
+name: SST - Chrome real da compilacao Web original
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths:
+      - 'tools/test_original_web_runtime_v1.mjs'
+      - '.github/workflows/test-original-web-runtime-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Recuperar compilacao original Windows convertida para Web
+        uses: actions/download-artifact@v4
+        with:
+          name: web-neon-QA-COMPILE-ONLY-NAO-PUBLICAR
+          path: .qa_web_full
+          run-id: 48374793985
+          github-token: ${{ github.token }}
+      - name: Verificar pacote real
+        run: |
+          test -s .qa_web_full/index.html
+          test -s .qa_web_full/main.dart.js
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+      - name: Abrir no Chrome em ambiente de rede isolado
+        run: node tools/test_original_web_runtime_v1.mjs .qa_web_full
+      - name: Guardar diagnostico e captura da tela original
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: original-web-chrome-diagnostic
+          path: .qa_web_diagnostic/
+          if-no-files-found: warn
+          retention-days: 3
