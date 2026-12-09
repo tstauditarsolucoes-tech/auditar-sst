@@ -13,6 +13,8 @@ const panelEnabled=process.env.SST_ORIGINAL_PANEL_QA==='true'&&process.env.NEON_
 const originalUi=panelEnabled?loadEmbeddedOriginalUi({source:originalUiSource,compatibilityReady:true,environment:'homologacao',navigationFix:true,priorityCenter:true,professional:true}):null;
 const originalPanel=createOriginalPanelCompatibility({env:process.env,Pool:pg.Pool,jose});
 import {createDeviceTransition} from './device-transition-v1.mjs';
+import {createHostedCipaMember} from './cipa-member-hosted-v1.mjs';
+const member=createHostedCipaMember({env:process.env,Pool:pg.Pool,jose});
 const deviceTransition=createDeviceTransition({env:process.env,Pool:pg.Pool,jose});
 const adminLogin=createAdminLoginPilot({env:process.env,Pool:pg.Pool,jose});
 import {createOriginalAiSyntheticPolicy} from './original-ai-synthetic-policy-v1.mjs';
@@ -31,6 +33,7 @@ export default {async fetch(request){
   const result=await probe(request);
   return Response.json(result.data,{status:result.status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
  }
+ const cipaMember=await member(request);if(cipaMember)return cipaMember;
  const device=await deviceTransition(request);if(device)return device;
  return handler(request);
 }};

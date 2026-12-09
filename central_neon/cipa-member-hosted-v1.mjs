@@ -1,0 +1,53 @@
+// Hosted Minha CIPA member pilot: same Neon identity and membership, closed by default.
+import {createHmac} from 'node:crypto';
+import {createCipaMemberRouter} from './cipa-member-router.mjs';
+import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
+import {createSstDatabase} from './native-infrastructure.mjs';
+import {postgresOptions} from './native-hosting.mjs';
+import {checkNativeDatabase} from './native-preflight.mjs';
+const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
+const fail=(status,error)=>Response.json({ok:false,error},{status,headers});
+const validSubject=s=>typeof s==='string'&&!!s.trim()&&s.length<=512&&!s.includes('\0');
+export function createHostedCipaMember({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase}){
+ return async request=>{
+  const u=new URL(request.url),login=u.pathname==='/api/v1/cipa/member/login',dashboard=u.pathname==='/api/v1/cipa/member/dashboard';
+  if(!login&&!dashboard)return null;
+  if(u.origin!==origin||u.search||request.headers.has('origin')&&request.headers.get('origin')!==origin)return fail(403,'forbidden');
+  const ids=[env.SST_CIPA_QA_COMPANY,env.SST_CIPA_QA_MANDATE,env.SST_CIPA_QA_MEMBER];
+  const email=env.SST_CIPA_QA_EMAIL;
+  if(env.SST_CIPA_MEMBER_HOST_QA!=='true'||env.SST_NATIVE_ENABLED!=='true'||env.SST_ENVIRONMENT!=='homologacao'||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||!ids.every(x=>typeof x==='string'&&uuid.test(x))||typeof email!=='string'||email!==email.trim().toLowerCase()||!(/^\S+@\S+\.\S+$/.test(email))||typeof env.SST_LOGIN_LIMIT_SECRET!=='string'||Buffer.byteLength(env.SST_LOGIN_LIMIT_SECRET)<32)return fail(503,'homologation_disabled');
+  if(request.method!==(login?'POST':'GET'))return fail(405,'method_not_allowed');
+  const token=request.headers.get('authorization')??'';
+  if(dashboard&&(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)||token.length>8199))return fail(401,'authentication_required');
+  let pool;
+  try{
+   const auth=makeAuth({baseUrl:env.SST_AUTH_BASE_URL,jwksUrl:env.SST_AUTH_JWKS_URL,issuer:env.SST_AUTH_ISSUER,audience:env.SST_AUTH_AUDIENCE,algorithms:env.SST_AUTH_ALGORITHMS?.split(',').map(x=>x.trim()),origin:env.SST_AUTH_ORIGIN,jose});
+   let verified;
+   if(dashboard){try{verified=await auth.verify(token.slice(7));if(!validSubject(verified))throw Error();}catch{return fail(401,'authentication_required');}}
+   const options=postgresOptions(env.SST_DATABASE_URL);
+   if((await preflight({env,Pool})).ok!==true)return fail(503,'database_preflight_failed');
+   pool=new Pool({...options,max:1});
+   const {transaction}=makeDatabase(pool);
+   // No caller-supplied IP or company; durable shared and account limits.
+   const h=v=>createHmac('sha256',env.SST_LOGIN_LIMIT_SECRET).update(v).digest('hex');
+   const limitLogin=async({email:candidate})=>{
+    const allowed=await transaction('',async q=>(await q('SELECT auditar_sst.native_login_allow_v1($1,$2) AS allowed',[h('cipa-member-qa-shared'),h('account\0'+candidate)])).rows[0]?.allowed);
+    return allowed===true&&candidate===email;
+   };
+   // Check the authoritative membership inside its existing transaction,
+   // before returning any dashboard data or member token.
+   const scoped=async(subject,fn)=>transaction(subject,async q=>{
+    const r=await fn(q);
+    if(!r?.ok||r.memberOnly!==true||r.profile?.profileReady!==true||r.profile.companyId!==ids[0]||r.profile.mandateId!==ids[1]||r.profile.memberId!==ids[2])throw Object.assign(Error('forbidden'),{code:'42501'});
+    return r;
+   });
+   const router=createCipaMemberRouter({verify:dashboard?async t=>{if(t!==token.slice(7))throw Error();return verified;}:auth.verify,login:async(candidate,password)=>candidate===email?auth.login(candidate,password):null,transaction:scoped,limitLogin});
+   const result=await router(request);
+   if(!result)return fail(404,'not_found');
+   const safeHeaders=new Headers(result.headers);safeHeaders.set('X-Robots-Tag','noindex, nofollow');
+   return new Response(result.body,{status:result.status,headers:safeHeaders});
+  }catch{return fail(503,'central_unavailable');}finally{if(pool)try{await pool.end();}catch{}}
+ };
+}
