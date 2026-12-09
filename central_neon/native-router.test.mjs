@@ -16,6 +16,8 @@ function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=fals
    else if(sql.includes('original_company_create_v2'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4],role:'auditar_admin'}};
    else if(sql.includes('original_company_create_v1'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],role:'auditar_admin'}};
    else if(sql.includes('original_company_edit_v1'))result={ok:true,company:{id:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4]}};
+   else if(sql.includes('original_technician_prepare_email_v1'))result={ok:true,id:other,role:'tecnico',active:false,created:true,companyIds:args[2]};
+   else if(sql.includes('original_technician_detail_v1'))result={ok:true,id:args[0],editable:true,name:'QA Técnico',role:'tecnico',active:false,companyIds:[c]};
    else if(sql.includes('original_technician_prepare_v1'))result={ok:true,id:other,active:false,created:true,role:'tecnico',companyIds:args[3]};
    else if(sql.includes('original_technician_edit_v1'))result={ok:true,id:args[0],name:args[1],companyIds:args[2],active:args[3],role:'tecnico'};
    else if(sql.includes('admin_users'))result=[{id:c,name:'QA',active:false,role:'tecnico',legacy_active:true,all_companies:false,secret:'never returned'}];
@@ -181,4 +183,22 @@ test('original registration writes fail closed and reject unauthorized or overbr
  assert.deepEqual(admin.calls.at(-1).args,[other,editBody.name,[c],true]);
  assert.equal((await admin.handle(admin.req(edit,'PUT',{...editBody,active:false}))).status,200);
  assert.equal(admin.calls.at(-1).args[3],false);
+});
+
+test('verified email enrollment and detail require individual global admin',async()=>{
+ const p='/api/v1/device/admin/technicians/by-email',d='/api/v1/device/admin/technicians/'+other;
+ const b={email:'qa@example.invalid',name:'QA Técnico',companyIds:[c]};
+ for(const [f,status] of [[fixture({globalAdmin:true}),503],[fixture({allowRegistrationWrite:true}),403]]){
+  assert.equal((await f.handle(f.req(p,'POST',b))).status,status);
+  assert.equal((await f.handle(f.req(d))).status,status);
+ }
+ const f=fixture({globalAdmin:true,allowRegistrationWrite:true});
+ assert.equal((await f.handle(f.req(p,'POST',{...b,email:'QA@EXAMPLE.INVALID'}))).status,400);
+ assert.equal((await f.handle(f.req(p,'POST',{...b,password:'no'}))).status,400);
+ assert.equal((await f.handle(f.req(p,'POST',{...b,companyIds:[c,c]}))).status,400);
+ assert.equal((await f.handle(f.req(p,'POST',b))).status,200);
+ assert.deepEqual(f.calls.at(-1).args,[b.email,b.name,[c]]);
+ const detail=await f.handle(f.req(d));
+ assert.equal(detail.status,200);assert.deepEqual((await detail.json()).companyIds,[c]);
+ assert.equal((await f.handle(f.req(d+'?extra=1'))).status,400);
 });
