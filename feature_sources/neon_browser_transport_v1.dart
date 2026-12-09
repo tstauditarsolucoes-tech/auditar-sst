@@ -33,9 +33,12 @@ class NeonBrowserTransport {
     return NeonBrowserTransport(documentUri:page,client:()=>BrowserClient()..withCredentials=false);
   }
   void _guard(String method,Uri uri,String? token,String? body){
+    final registrationPut=method=='PUT'&&token!=null&&body!=null&&
+      !uri.hasQuery&&utf8.encode(body).length<=16384&&
+      RegExp(r'^/api/v1/device/(?:companies|admin/technicians)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(uri.path);
     if(uri.scheme!='https'||uri.origin!=origin.origin||uri.userInfo.isNotEmpty||
        uri.hasFragment||!uri.path.startsWith('/api/v1/')||
-       !const ['GET','POST'].contains(method)||
+       (!const ['GET','POST'].contains(method)&&!registrationPut)||
        (method=='GET'&&body!=null))_fail('invalid_request');
     if(token==null&&(method!='POST'||uri.path!='/api/v1/auth/device-login'))_fail('authentication_required');
     if(token!=null&&(token.length>8192||!RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(token)))_fail('authentication_required');
