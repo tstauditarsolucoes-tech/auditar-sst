@@ -42,7 +42,7 @@ class NeonOriginalSession {
     _auth=next;
     try{
       final p=await next.login(identifier,password);
-      if(!identical(_auth,next)||p.legacyUserId==null||p.companies.isEmpty||
+      if(!identical(_auth,next)||p.legacyUserId==null||(p.companies.isEmpty&&!p.globalAdmin)||
           p.companies.any((c)=>c.legacyId==null||c.legacyId!.isEmpty)||
           p.companies.map((c)=>c.legacyId).toSet().length!=p.companies.length) {
         throw StateError('Vínculos originais ainda não homologados.');

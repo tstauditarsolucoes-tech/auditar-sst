@@ -26,7 +26,7 @@ Future<void> seedOriginalQaCompanies(Database db,DeviceProfile profile,
     }
     companies[id]=company;
   }
-  if(companies.isEmpty)throw StateError('Nenhuma empresa autorizada.');
+  if(companies.isEmpty&&!profile.globalAdmin)throw StateError('Nenhuma empresa autorizada.');
   await db.transaction((tx)async{
     verify();
     final info=await tx.rawQuery('PRAGMA table_info(companies)');

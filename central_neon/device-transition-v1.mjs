@@ -11,9 +11,9 @@ const scope=/^\/api\/v1\/companies\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]
 const reply=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase,makeRouter=createNativeRouter,makePanel=createPanelRouter,writeEnabled=false,staffLoginEnabled=false}){
  return async request=>{
-  const u=new URL(request.url),login=u.pathname==='/api/v1/auth/device-login',profile=u.pathname==='/api/v1/device/session',cap=u.pathname==='/api/v1/sync/capabilities',sync=scope.exec(u.pathname);
+  const u=new URL(request.url),login=u.pathname==='/api/v1/auth/device-login',profile=u.pathname==='/api/v1/device/session',cap=u.pathname==='/api/v1/sync/capabilities',createCompany=u.pathname==='/api/v1/device/companies',sync=scope.exec(u.pathname);
   const admin=/^\/api\/v1\/panels\/admin\/(overview|business|supervision)$/.exec(u.pathname);
-  if(!login&&!profile&&!cap&&!sync&&!admin)return null;
+  if(!login&&!profile&&!cap&&!sync&&!admin&&!createCompany)return null;
   if(env.SST_DEVICE_TRANSITION_QA!=='true')return null;
   if(u.origin!==origin||env.NEON_BRANCH_ID!=='br-noisy-mode-bess53yc'||env.SST_ENVIRONMENT!=='homologacao')return reply(403,'forbidden');
   if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return reply(403,'forbidden');
@@ -23,9 +23,10 @@ export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatab
   const qaCompany=env.SST_SYNC_QA_COMPANY??'';
   if(env.SST_SYNC_HOST_QA==='true'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(qaCompany)&&
      sync&&['pull','push'].includes(sync[1])&&u.pathname==='/api/v1/companies/'+qaCompany+'/sync/'+sync[1])return null;
+  if(createCompany&&env.SST_ORIGINAL_COMPANY_CREATE_QA!=='true')return reply(503,'company_create_disabled');
   if(sync&&sync[1]!=='pull'&&writeEnabled!==true)return reply(503,'write_transition_disabled');
   if(sync&&sync[1]==='pull'&&env.SST_DEVICE_PULL_QA!=='true'&&writeEnabled!==true)return reply(503,'pull_transition_disabled');
-  if(request.method!==((login||(sync&&sync[1]!=='pull'))?'POST':'GET'))return reply(405,'method_not_allowed');
+  if(request.method!==((login||createCompany||(sync&&sync[1]!=='pull'))?'POST':'GET'))return reply(405,'method_not_allowed');
   if(admin&&env.SST_DEVICE_ADMIN_READ_QA!=='true')return reply(503,'admin_read_transition_disabled');
   if(admin?.[1]==='supervision'){
    if([...u.searchParams.keys()].some(k=>!['days','limit'].includes(k))||['days','limit'].some(k=>u.searchParams.getAll(k).length>1))return reply(400,'invalid_query');
@@ -52,7 +53,7 @@ export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatab
    const eligible=async email=>email===env.SST_ADMIN_QA_EMAIL||(staffLoginEnabled===true&&(await transaction('',async q=>(await q('SELECT auditar_sst.native_device_login_eligible_v1($1) AS allowed',[email])).rows[0]?.allowed))===true);
    if(admin)return await makePanel({verify,transaction})(request)??reply(404,'not_found');
    // Token issuance remains with the provider, and native profile requires an active identity.
-   const native=makeRouter({verify,login:async(email,password)=>await eligible(email)?auth.login(email,password):null,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH});
+   const native=makeRouter({verify,login:async(email,password)=>await eligible(email)?auth.login(email,password):null,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH,allowCompanyCreate:env.SST_ORIGINAL_COMPANY_CREATE_QA==='true'});
    return await native(request)??reply(404,'not_found');
   }catch{return reply(503,'central_unavailable');}finally{if(pool)try{await pool.end();}catch{}}
  };

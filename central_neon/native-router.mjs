@@ -60,7 +60,7 @@ function validPublication(b){
   str(f.title,500,1)&&str(f.description,12000,1)&&str(f.recommendation??'',12000)&&
   ['low','medium','high','critical'].includes(f.priority)&&((f.dueAt??'')===''||timestamp(f.dueAt)));
 }
-export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false}){
+export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false,allowCompanyCreate=false}){
  if(typeof verify!=='function'||typeof login!=='function'||typeof transaction!=='function'||
   typeof limitLogin!=='function'||!epoch.test(syncEpoch??''))throw new TypeError('native API configuration required');
  const media=createPostgresMediaRoute({verify,transaction,syncEpoch});
@@ -68,10 +68,11 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
  return async function handle(request){
   const u=new URL(request.url),p=u.pathname,m=route.exec(p);
   if(/^\/api\/v1\/companies\/[^/]+\/media\//.test(p))return media(request);
-  const loginPath=p==='/api/v1/auth/device-login',profilePath=p==='/api/v1/device/session',capPath=p==='/api/v1/sync/capabilities';
+  const loginPath=p==='/api/v1/auth/device-login',profilePath=p==='/api/v1/device/session',capPath=p==='/api/v1/sync/capabilities',createCompanyPath=p==='/api/v1/device/companies';
   // Preserve unrelated portal and legacy handlers.
-  if(!m&&!loginPath&&!profilePath&&!capPath)return null;
-  if(request.method!==((loginPath||['push','publish-inspection'].includes(m?.[2]))?'POST':'GET'))return error(405,'method_not_allowed');
+  if(!m&&!loginPath&&!profilePath&&!capPath&&!createCompanyPath)return null;
+  if(createCompanyPath&&!allowCompanyCreate)return error(503,'company_create_disabled');
+  if(request.method!==((loginPath||createCompanyPath||['push','publish-inspection'].includes(m?.[2]))?'POST':'GET'))return error(405,'method_not_allowed');
   try{
    if(loginPath){
     const input=await readJson(request,8192);
@@ -88,6 +89,18 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
    if(typeof subject!=='string'||!subject.trim()||subject.length>512)return error(401,'authentication_required');
    const profile=await deviceProfile({subject,transaction,syncEpoch});
    if(profile.status!==200||profilePath)return json(profile.status,profile.data);
+   if(createCompanyPath){
+    if(u.search)return error(400,'invalid_request');
+    if(profile.data.profile.role!=='admin'||profile.data.profile.globalLegacyAccess!==true)return error(403,'forbidden');
+    const input=await readJson(request,4096),b=input?.body;
+    if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==3||
+       !Object.keys(b).every(k=>['legacyId','name','cnpj'].includes(k))||
+       typeof b.legacyId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(b.legacyId)||
+       typeof b.name!=='string'||b.name!==b.name.trim()||b.name.length<1||b.name.length>200||
+       (b.cnpj!==null&&(typeof b.cnpj!=='string'||!/^\d{14}$/.test(b.cnpj))))return error(400,'invalid_company');
+    const result=await call(subject,'SELECT auditar_sst.original_company_create_v1($1,$2,$3) AS result',[b.legacyId,b.name,b.cnpj]);
+    return result?.ok===true?json(200,result):error(503,'central_unavailable');
+   }
    const gate=await syncEpochGate({method:request.method,url:u,syncEpoch,subject,transaction});
    if(gate)return json(gate.status,gate.data);
    if(!m||!uuid.test(m[1]))return error(400,'invalid_company');

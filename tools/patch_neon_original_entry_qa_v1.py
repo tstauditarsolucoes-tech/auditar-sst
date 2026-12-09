@@ -154,11 +154,11 @@ def apply(root,sources):
     a=inject(a,r'static Future<AuditarUser> login\(\{[^{}]*required String username,[^{}]*required String password,[^{}]*\}\)\s*async\s*\{',r'''
     if(neonOriginalQa) {
       final p=await NeonOriginalSession.login(username.trim(),password);
-      // Technical scope only in this test candidate. Never grant all local companies
-      // based solely on a remote admin label.
+      // Only the verified global administrative privilege opens the empty-base
+      // company registration screen. Local company access remains explicitly scoped.
       final user=AuditarUser.fromMap({
         'id':p.legacyUserId,'name':p.name,'email':username.trim(),
-        'role':'tecnico','active':true,'allCompanies':false,
+        'role':p.globalAdmin?'admin':'tecnico','active':true,'allCompanies':false,
         'companyIds':[for(final c in p.companies)c.legacyId!],
       });
       try {
