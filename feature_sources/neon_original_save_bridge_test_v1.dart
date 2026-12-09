@@ -174,25 +174,49 @@ Future<void> main()async{
   Map<String,dynamic> remote(String id,int version)=>{'table':'inspections','id':id,'companyId':c,
    'deleted':false,'serverVersion':version,'payload':{...inspection(id),'company_id':c}..remove('technician_signature_path')};
   var incoming=[remote('received',12),remote('historical',13)];
+  var expectedCursor=0,pullRequests=0;
+  var pullOffline=false;
   final pull=NeonSyncTransport(origin:Uri.parse('https://central.example'),expectedEpoch:out.epoch,
    expectedAccount:out.account,expectedCompany:c,token:()async=>jwt,
    sender:(method,uri,token,body)async{
     if(uri.path=='/api/v1/sync/capabilities')return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':out.epoch}));
     check(method=='GET'&&uri.path=='/api/v1/companies/$c/sync/pull','scoped pull');
-    check(uri.queryParameters['sinceVersion']=='0','failed page never advances cursor');
-    final last=incoming.last['serverVersion'];
+    pullRequests++;
+    check(uri.queryParameters['sinceVersion']=='$expectedCursor','durable cursor used');
+    if(pullOffline)return const CentralResponse(503,'');
+    final last=incoming.isEmpty?expectedCursor:incoming.last['serverVersion'];
     return CentralResponse(200,jsonEncode({'ok':true,'changes':incoming,'nextSinceVersion':last,'version':last,'hasMore':false}));
    });
-  await fails(()async{await bridge.receivePending(pull);},'historical_record_requires_review');
+  check(!await bridge.synchronizeOnce(pull,receive:false),'send-only cycle idle');
+  check(pullRequests==0,'receiving disabled by default');
+  await fails(()async{await bridge.synchronizeOnce(pull,receive:true);},'historical_record_requires_review');
   check((await db.query('inspections',where:'id=?',whereArgs:['received'])).isEmpty,'entire incoming page rolled back');
   check((await db.query('neon_cursor_v1')).isEmpty,'cursor not advanced');
   incoming=[remote('received',12)];
-  final received=await bridge.receivePending(pull);
-  check(received['applied']==1&&received['cursor']==12,'incoming original row applied');
+  check(await bridge.synchronizeOnce(pull,receive:true),'receive-only cycle applies incoming row');
+  check((await db.query('neon_cursor_v1')).single['cursor']==12,'incoming cursor committed');
   final receivedRow=(await db.query('inspections',where:'id=?',whereArgs:['received'])).single;
   check(receivedRow['company_id']==old&&receivedRow['area']=='QA','local company identity retained');
   check((await db.query('inspections',where:'id=?',whereArgs:['historical'])).single['technician_signature_path']=='local-only','historical local file retained');
   check((await out.pending()).isEmpty,'receiving does not enqueue a duplicate');
+  expectedCursor=12;
+  incoming=[remote('received-next',13)];
+  pullOffline=true;
+  await fails(()async{await bridge.synchronizeOnce(pull,receive:true);},'central_not_ready');
+  check((await db.query('neon_cursor_v1')).single['cursor']==12,'offline pull retains cursor');
+  pullOffline=false;
+  check(await bridge.synchronizeOnce(pull,receive:true),'automatic retry applies next page');
+  expectedCursor=13;incoming=[];
+  check(!await bridge.synchronizeOnce(pull,receive:true),'empty pull reports no changes');
+  check((await db.query('inspections',where:'id=?',whereArgs:['received-next'])).length==1,'no duplicate after retry');
+  // An interrupted push must not make a subsequent pull in the same cycle.
+  await bridge.save(table:'inspections',id:'cycle-offline',write:(tx)async{await tx.insert('inspections',inspection('cycle-offline'));});
+  offline=true;
+  final requestsBefore=pullRequests;
+  await fails(()async{await bridge.synchronizeOnce(transport(c),receive:true);},'central_not_ready');
+  check(pullRequests==requestsBefore,'failed push prevents pull');
+  check((await out.pending()).length==1,'failed cycle retains queued row');
+  check((await db.query('neon_cursor_v1')).single['cursor']==13,'failed push leaves cursor unchanged');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}

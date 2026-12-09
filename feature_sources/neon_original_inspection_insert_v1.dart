@@ -62,18 +62,9 @@ class NeonOriginalInspectionInsert {
     final bridge=await _attach(db,auth,company.legacyId!);
     try{
      await bridge.initialize();
-     final transport=auth.transportFor(company.id);
-     if((await bridge.outbox.pending()).isNotEmpty){
-      final result=await bridge.pushPending(transport,maxBatches:2);
-      didWork=didWork||result['accepted']!>0;
-     }
-     if(neonOriginalReceiveQa){
-      // One bounded page per foreground cycle. The bridge checks the
-      // session, blocks uncertain batches and commits rows with the cursor.
-      // Unsupported records and historical overlaps roll back the page.
-      final received=await bridge.receivePending(transport,limit:100);
-      didWork=didWork||received['applied']!>0;
-     }
+     final worked=await bridge.synchronizeOnce(auth.transportFor(company.id),
+      receive:neonOriginalReceiveQa);
+     didWork=didWork||worked;
     }finally{bridge.close();}
    }
    return didWork;

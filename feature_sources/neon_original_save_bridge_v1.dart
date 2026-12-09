@@ -257,6 +257,22 @@ class NeonOriginalSaveBridge {
    return {'sentBatches':batches,'accepted':accepted,'conflicts':conflicts};
   }finally{_sending=false;}
  }
+ /// One foreground cycle: replay durable writes first, then optionally
+ /// receive one bounded page even when there were no local edits.
+ /// A failed push must never advance the receive cursor.
+ Future<bool> synchronizeOnce(NeonSyncTransport transport,{required bool receive})async{
+  _check();if(!_ready)_fail('not_initialized');
+  var didWork=false;
+  if((await outbox.pending()).isNotEmpty){
+   final pushed=await pushPending(transport,maxBatches:2);
+   didWork=pushed['accepted']!>0;
+  }
+  if(receive){
+   final received=await receivePending(transport,limit:100);
+   didWork=didWork||received['applied']!>0;
+  }
+  return didWork;
+ }
  /// Receive reviewed records into the same original SQLite schema. Never
  /// overwrite a pre-migration local row without an acknowledged base version.
  /// An unsupported table or tombstone aborts the whole page and its cursor.
