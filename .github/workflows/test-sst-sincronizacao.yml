@@ -1,0 +1,137 @@
+name: SST - homologacao isolada da sincronizacao
+on:
+  push:
+    branches: ['feature/sst-sincronizacao']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sqlite-outbox:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Preparar extracao ZIP do Flutter no Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash tools/ensure-windows-unzip-v1.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Montar pacote isolado sem credenciais
+        shell: bash
+        run: |
+          mkdir -p .qa_neon/bin
+          cp feature_sources/neon_sync_{transport,outbox,outbox_test,inbox,inbox_test}_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_operational_sync{,_test}_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_core_sqlite_adapter{,_test}_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_original_company_map{,_test}_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_original_ronda_codec_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_original_save_bridge{,_test}_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_original_inspection_signatures_v1.dart feature_sources/neon_media_queue_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_original_signature_file{,_test}_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_{device_auth,pilot_binding,pilot_binding_test}_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_publication{,_test}_v1.dart .qa_neon/bin/
+          cat > .qa_neon/pubspec.yaml <<'EOF'
+          name: sst_neon_outbox_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            crypto: 3.0.6
+            sqflite_common: 2.5.5
+            sqflite_common_ffi: 2.3.6
+          EOF
+      - name: Instalar SQLite no Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Resolver dependências
+        working-directory: .qa_neon
+        run: dart pub get
+      - name: Analisar Dart
+        working-directory: .qa_neon
+        run: dart analyze --fatal-infos
+      - name: Testar fila SQLite em arquivo
+        working-directory: .qa_neon
+        run: dart run bin/neon_sync_outbox_test_v1.dart
+      - name: Testar recebimento SQLite e rollback
+        working-directory: .qa_neon
+        run: dart run bin/neon_sync_inbox_test_v1.dart
+      - name: Testar ponte operacional e rollback
+        working-directory: .qa_neon
+        run: dart run bin/neon_operational_sync_test_v1.dart
+      - name: Testar mapeamento das tabelas-base SST
+        working-directory: .qa_neon
+        run: dart run bin/neon_core_sqlite_adapter_test_v1.dart
+
+      - name: Testar vínculo de sessão e banco piloto
+        working-directory: .qa_neon
+        run: dart run bin/neon_pilot_binding_test_v1.dart
+
+      - name: Testar publicação explícita e repetição idempotente
+        working-directory: .qa_neon
+        run: dart run bin/neon_publication_test_v1.dart
+
+      - name: Testar identidade original de empresa e preservação de assinatura local
+        working-directory: .qa_neon
+        run: dart run bin/neon_original_company_map_test_v1.dart
+
+      - name: Testar gravação original e fila Neon na mesma transação
+        working-directory: .qa_neon
+        run: dart run bin/neon_original_save_bridge_test_v1.dart
+
+      - name: Testar leitura restrita de assinatura original
+        working-directory: .qa_neon
+        run: dart run bin/neon_original_signature_file_test_v1.dart
+  api-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test central_neon/sync_epoch.test.mjs
+  dart-contract:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Montar pacote isolado do contrato
+        shell: bash
+        run: |
+          mkdir -p .qa_contract/bin
+          cp feature_sources/neon_{sync_transport,sync_transport_test,device_auth,device_auth_test}_v1.dart .qa_contract/bin/
+          cat > .qa_contract/pubspec.yaml <<'EOF'
+          name: sst_neon_contract_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            crypto: 3.0.6
+          EOF
+      - run: dart pub get
+        working-directory: .qa_contract
+      - run: dart analyze --fatal-infos
+        working-directory: .qa_contract
+      - run: dart run bin/neon_sync_transport_test_v1.dart
+        working-directory: .qa_contract
+      - run: dart run bin/neon_device_auth_test_v1.dart
+        working-directory: .qa_contract

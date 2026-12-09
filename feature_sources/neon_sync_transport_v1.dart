@@ -21,6 +21,30 @@ class CentralSyncException implements Exception {
   String toString() => 'Central SST: $code';
 }
 
+/// Continue independent company queues even when one has a rejected or
+/// interrupted request. A session change stops the round before another
+/// company starts. Report the first failure after giving other scopes a turn.
+Future<bool> runScopedSyncRound<T>(Iterable<T> scopes,{
+  required bool Function() isCurrent,
+  required Future<bool> Function(T scope) synchronize,
+}) async {
+  var worked=false;
+  Object? failure;
+  StackTrace? trace;
+  for(final scope in scopes){
+    if(!isCurrent()) break;
+    try{
+      final result=await synchronize(scope);
+      worked=worked||result;
+    }catch(error,stack){
+      failure??=error;
+      trace??=stack;
+    }
+  }
+  if(failure!=null) Error.throwWithStackTrace(failure,trace!);
+  return worked;
+}
+
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
 final _epoch = RegExp(r'^[A-Za-z0-9_-]{16,100}$');
 const _maxVersion = 9007199254740991;
@@ -53,7 +77,7 @@ class CentralBatch {
   }) {
     if (!_uuid.hasMatch(companyId) || !_epoch.hasMatch(epoch) ||
         !_uuid.hasMatch(operationId) || !_id(deviceId) ||
-        (!const ['android','windows'].contains(platform) && !(platform=='web' && epoch.startsWith('sst-qa-'))) ||
+        (!const ['android','windows'].contains(platform) && !(platform=='web' && (epoch.startsWith('sst-qa-') || epoch=='sst-homologacao-20261208-v1'))) ||
         changes.isEmpty || changes.length > 250) _bad('invalid_batch');
     final versions = <String,int>{};
     for (final row in changes) {

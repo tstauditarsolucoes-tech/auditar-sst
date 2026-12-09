@@ -67,5 +67,26 @@ void main() async {
     expectedEpoch:epoch,expectedAccount:'qa1',token:()async=>qaToken('qa2'),
     sender:(_,__,___,____)async{throw StateError('wrong account must not send');});
   await fails(switched.verifyEpoch,'session_account_mismatch');
+  final visited=<int>[];
+  await fails(()async{await runScopedSyncRound([1,2,3],
+    isCurrent:()=>true,synchronize:(scope)async{
+      visited.add(scope);
+      if(scope==1)throw const CentralSyncException('central_not_ready');
+      return true;
+    });},'central_not_ready');
+  check(visited.join(',')=='1,2,3','failed company must not starve others');
+  visited.clear();
+  var current=true;
+  await runScopedSyncRound([1,2],isCurrent:()=>current,synchronize:(scope)async{
+    visited.add(scope);current=false;return true;
+  });
+  check(visited.join(',')=='1','session change stops further scopes');
+  for(final platform in ['android','windows','web']){
+    final b=CentralBatch(companyId:company,epoch:'sst-homologacao-20261208-v1',
+      operationId:op,deviceId:'qa',platform:platform,changes:[change('new')]);
+    check(jsonDecode(b.body)['platform']==platform,'three platform QA contract');
+  }
+  await fails(()async{CentralBatch(companyId:company,epoch:'production-epoch-20261208',
+    operationId:op,deviceId:'qa',platform:'web',changes:[change('new')]);},'invalid_batch');
   print('NEON_TRANSPORT_TEST_OK');
 }
