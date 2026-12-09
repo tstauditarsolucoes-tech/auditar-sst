@@ -15,6 +15,52 @@ def inject(s,pat,code):
     i=hits[0].end()
     return s[:i]+'\n'+code+'\n'+s[i:]
 
+def bind_original_users_screen(source):
+    """Limit the QA bridge to the original screen State, never its editor."""
+    header=r'^class _UsersScreenState\s+extends\s+State<UsersScreen>\s*\{'
+    hits=list(re.finditer(header,source,re.M))
+    if len(hits)!=1:
+        raise ValueError('ORIGINAL_USERS_SCREEN_REVIEW_REQUIRED')
+    start=hits[0].start()
+    # The original file has a separate _UserEditorDialog and its State.
+    # Stop before the next top-level declaration; keep the suffix verbatim.
+    following=re.search(r'^class\s+\w+',source[hits[0].end():],re.M)
+    if following is None:
+        raise ValueError('ORIGINAL_USERS_EDITOR_BOUNDARY_REVIEW_REQUIRED')
+    end=hits[0].end()+following.start()
+    prefix,body,suffix=source[:start],source[start:end],source[end:]
+    body=inject(body,r'void initState\(\)\s*\{\s*super\.initState\(\);',"    if(neonOriginalQa)return;")
+    body=inject(body,r'Widget build\(BuildContext context\)\s*\{',"    if(neonOriginalQa)return const NeonOriginalUserDirectory();")
+    return prefix+body+suffix
+
+def test_original_users_screen_binding():
+    sample="""class _UsersScreenState extends State<UsersScreen> {
+  void initState() { super.initState(); _load(); }
+  Widget build(BuildContext context) { return original(); }
+}
+class _UserEditorDialog extends StatefulWidget {}
+class _UserEditorDialogState extends State<_UserEditorDialog> {
+  void initState() { super.initState(); initEditor(); }
+  Widget build(BuildContext context) { return editor(); }
+}
+"""
+    result=bind_original_users_screen(sample)
+    assert result.count('if(neonOriginalQa)return;')==1
+    assert result.count('if(neonOriginalQa)return const NeonOriginalUserDirectory();')==1
+    boundary='class _UserEditorDialog extends'
+    assert result[result.index(boundary):]==sample[sample.index(boundary):]
+    assert result.index('if(neonOriginalQa)return;') < result.index('_load();')
+    for invalid in (sample.replace('_UsersScreenState','_UnknownState'),
+                    sample.replace('void initState() { super.initState(); _load(); }','void initState() {}'),
+                    sample.replace('Widget build(BuildContext context) { return original(); }','Widget other() { return original(); }'),
+                    sample.split(boundary)[0]):
+        try:
+            bind_original_users_screen(invalid)
+        except ValueError:
+            continue
+        raise AssertionError('Unknown screen shape must fail closed')
+    print('ORIGINAL_USERS_SCREEN_SCOPE_REGRESSION_OK')
+
 # Only literal maps starting with a reviewed mode and the existing Company
 # object's name qualify. Existing explicit IDs are preserved. Unrecognized
 # maps are inventoried, never assigned to a guessed company.
@@ -369,12 +415,9 @@ def apply(root,sources):
     # user management, nor imply that pending registration is available.
     users=lib/'screens/users_screen.dart'
     us=users.read_text(encoding='utf-8')
-    if 'class _UsersScreenState' not in us: raise ValueError('ORIGINAL_USERS_SCREEN_REVIEW_REQUIRED')
-    pos=us.index('class _UsersScreenState')
-    prefix,body=us[:pos],us[pos:]
-    body=inject(body,r'void initState\(\)\s*\{\s*super\.initState\(\);',"    if(neonOriginalQa)return;")
-    body=inject(body,r'Widget build\(BuildContext context\)\s*\{',"    if(neonOriginalQa)return const NeonOriginalUserDirectory();")
-    us="import '../neon_pilot/neon_original_session_v1.dart';\nimport 'neon_original_user_directory.dart';\n"+prefix+body
+    test_original_users_screen_binding()
+    us=bind_original_users_screen(us)
+    us="import '../neon_pilot/neon_original_session_v1.dart';\nimport 'neon_original_user_directory.dart';\n"+us
     users.write_text(us,encoding='utf-8',newline='\n')
     shutil.copyfile(sources/'neon_original_user_directory_v1.dart',lib/'screens/neon_original_user_directory.dart')
     print('ORIGINAL_USERS_SCREEN_BOUND_READ_ONLY_QA')
