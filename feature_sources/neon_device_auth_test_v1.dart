@@ -155,7 +155,7 @@ Future<void> main()async{
  Map<String,dynamic> companyProfile()=>{'ok':true,'account':'qa1','name':'QA',
   'role':admin?'admin':'tecnico','globalLegacyAccess':admin,
   'legacyUserId':'original-user-a','requiresCompanyAssignment':!companyExists,
-  'companies':companyExists?[{'id':c,'legacyId':'new-company','name':'QA Company',
+  'companies':companyExists?[{'id':c,'legacyId':'new-company','name':'QA Company','cnpj':'11222333000181',
    'role':'auditar_admin'}]:[]};
  CentralResponse companySession()=>CentralResponse(200,jsonEncode({'ok':true,
   'protocol':'sst-sync-v1','epoch':epoch,'token':t,'profile':companyProfile()}));
@@ -190,7 +190,7 @@ Future<void> main()async{
  await fails(()async{await companyAuth.createOriginalCompany('new-company','QA Company','123');},'invalid_request');
  check(companyWrites==0,'unauthorized and invalid requests never reach company route');
  final created=await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');
- check(created.id==c&&created.legacyId=='new-company'&&companyReads==1&&companyWrites==1,
+ check(created.id==c&&created.legacyId=='new-company'&&created.cnpj=='11222333000181'&&companyReads==1&&companyWrites==1,
    'server-confirmed company with refreshed access');
  final retried=await companyAuth.createOriginalCompany('new-company','QA Company','11222333000181');
  check(retried.id==created.id&&companyReads==2&&companyWrites==2,'idempotent confirmation accepted');

@@ -25,7 +25,7 @@ void main(){
       const central='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
       const legacy='qa-original-company';
       final profile=DeviceProfile('qa-original-account','QA','tecnico',
-        const [DeviceCompany(central,'QA Empresa', 'technician',legacy)],legacyUserId:'qa-original-user');
+        const [DeviceCompany(central,'QA Empresa', 'technician',legacy,cnpj:'11222333000181')],legacyUserId:'qa-original-user');
       const epoch='sst-homologacao-20261208-v1';
       final candidate=folder.path+Platform.pathSeparator+originalQaDatabaseName(profile,epoch);
       await AppDatabase.instance.closeForFileOperation();
@@ -35,6 +35,11 @@ void main(){
       await seedOriginalQaCompanies(isolated,profile,epoch,authorized:()=>true);
       final rows=await isolated.query('companies',where:'id=?',whereArgs:[legacy]);
       expect(rows.single['name'],'QA Empresa');
+      expect(rows.single['cnpj'],'11222333000181');
+      // Never overwrite locally edited fields when re-opening the authorized selector.
+      await isolated.update('companies',{'name':'QA Empresa local'},where:'id=?',whereArgs:[legacy]);
+      await seedOriginalQaCompanies(isolated,profile,epoch,authorized:()=>true);
+      expect((await isolated.query('companies',where:'id=?',whereArgs:[legacy])).single['name'],'QA Empresa local');
       final adapter=NeonCoreSqliteAdapter(central,originalCompanyId:legacy);
       await isolated.transaction(adapter.validateSchema);
       expect(await File(folder.path+Platform.pathSeparator+'auditar_sst.db').exists(),isFalse);
