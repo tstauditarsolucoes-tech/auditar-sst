@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """QA-only photo input in original Padrão Auditar 3; layout unchanged."""
+import re
+
 def adapt_report(renderer):
     def once(s,old,new):
         if s.count(old)!=1: raise ValueError('Original report marker absent: '+old)
@@ -10,8 +12,12 @@ def adapt_report(renderer):
         "    String conclusion = '',\n    RondaReportEvidence? neonEvidence,\n    Future<pw.MemoryImage?> Function(String)? neonAssetLoader,")
     renderer=once(renderer,"    final sorted = [...records]..sort((a, b) => a.date.compareTo(b.date));",
         "    final sorted = [...records]..sort((a, b) => a.date.compareTo(b.date));\n    final evidenceReader = neonEvidence ?? (neonOriginalQa ? originalReportEvidence(company.id, NeonOriginalSession.auth, () => NeonOriginalSession.auth) : null);")
-    renderer=once(renderer,"    final auditarLogo = await _asset('assets/branding/auditar_logo.jpg') ??\n        await _asset('assets/branding/auditar_icon.png');",
-        "    final loadAsset = neonAssetLoader ?? _asset;\n    final auditarLogo = await loadAsset('assets/branding/auditar_logo.jpg') ??\n        await loadAsset('assets/branding/auditar_icon.png');")
+    # dart format can move the first await to the next line. Match only
+    # the original two branding assets, in the same fallback order.
+    logo_pattern=r"(?m)^    final auditarLogo\s*=\s*await\s+_asset\(\s*'assets/branding/auditar_logo\.jpg'\s*,?\s*\)\s*\?\?\s*await\s+_asset\(\s*'assets/branding/auditar_icon\.png'\s*,?\s*\)\s*;"
+    logo_replacement="    final loadAsset = neonAssetLoader ?? _asset;\n    final auditarLogo = await loadAsset('assets/branding/auditar_logo.jpg') ??\n        await loadAsset('assets/branding/auditar_icon.png');"
+    renderer,n=re.subn(logo_pattern,lambda _:logo_replacement,renderer)
+    if n!=1: raise ValueError('Original report branding fallback changed')
     start="      final photos = <pw.MemoryImage>[];\n"
     end="\n      for (final value in ["
     if renderer.count(start)!=1 or renderer.count(end)!=1:
