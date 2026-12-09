@@ -76,6 +76,23 @@ def bind_original_qa_database(source):
       "    if(neonOriginalQa)throw StateError('Migração de banco legado desabilitada na homologação.');")
     return "import 'neon_pilot/neon_original_session_v1.dart';\n"+source
 
+def bind_original_company_insert(source):
+    # The audited original method is insertCompany. Do not change its SQLite
+    # writer, existing fields, return type or screen. Unknown signatures fail.
+    pat=r'(?m)^  (?:static\s+)?Future<(?:void|int)>\s+insertCompany\(\s*Company\s+(\w+)\s*\)\s*async\s*\{'
+    hits=list(re.finditer(pat,source))
+    if len(hits)!=1: raise ValueError('ORIGINAL_COMPANY_INSERT_REVIEW_REQUIRED')
+    m=hits[0]
+    tail=source[m.end():]
+    end=re.search(r'(?m)^  \}',tail)
+    if end is None or not re.search(r"\b\w+\.insert\(\s*['\"]companies['\"]",tail[:end.start()]):
+        raise ValueError('ORIGINAL_COMPANY_SQL_WRITER_REVIEW_REQUIRED')
+    source=source[:m.end()]+"\n    if(neonOriginalQa) await AuthService.registerOriginalNeonCompany("+m[1]+".toMap());\n"+source[m.end():]
+    if "import 'services/auth_service.dart';" not in source:
+        source="import 'services/auth_service.dart';\n"+source
+    print('ORIGINAL_COMPANY_FORM_INSERT_BOUND_QA_ONLY')
+    return source
+
 def bind_original_inspection_insert(source):
     # Recognize only a single, explicit original insert in insertInspection.
     # No other insert, update, deletion or old queue is intercepted.
@@ -151,6 +168,43 @@ def apply(root,sources):
     if any(IMPORT in s for s in files.values()): raise ValueError('Duplicate original QA patch')
     a=files['auth_service.dart']
     a=IMPORT+"\nimport '../neon_pilot/neon_original_library_binding_v1.dart';\nimport '../neon_pilot/neon_original_company_bootstrap_v1.dart';\n"+a
+    # Commit central identity first; only then permit the untouched original
+    # local insert. A failed local insert is recoverable via next login.
+    helper=r'''
+  static Future<void> registerOriginalNeonCompany(Map<String,Object?> row) async {
+    final auth=NeonOriginalSession.auth, user=_currentUser;
+    final old=auth?.profile;
+    final id=row['id'],name=row['name'],rawCnpj=row['cnpj'];
+    if(!neonOriginalQa||auth==null||old==null||user==null||
+       !old.globalAdmin||!old.matchesLegacyUser(user.id)||
+       id is! String||name is! String||
+       (rawCnpj!=null&&rawCnpj is! String)||
+       !const [1,true].contains(row['active'])) {
+      throw StateError('Cadastro de empresa não autorizado.');
+    }
+    final digits=(rawCnpj as String? ?? '').replaceAll(RegExp(r'[^0-9]'),'');
+    if(rawCnpj!=null&&(rawCnpj as String).trim().isNotEmpty&&digits.length!=14) {
+      throw StateError('Confira o CNPJ da empresa.');
+    }
+    final company=await auth.createOriginalCompany(id,name.trim(),digits.isEmpty?null:digits);
+    final fresh=auth.profile;
+    if(!identical(NeonOriginalSession.auth,auth)||!identical(_currentUser,user)||
+        fresh==null||!fresh.globalAdmin||!fresh.matchesLegacyUser(user.id)||
+        company.legacyId!=id||fresh.companies.any((c)=>c.legacyId==null)||
+        !fresh.companies.map((c)=>c.legacyId).toSet().containsAll(user.companyIds)) {
+      throw StateError('Sessão ou vínculo alterado. Entre novamente.');
+    }
+    _currentUser=AuditarUser.fromMap({
+      'id':user.id,'name':fresh.name,'email':user.email,
+      'role':'admin','active':true,'allCompanies':false,
+      'companyIds':[for(final c in fresh.companies)c.legacyId!],
+    });
+    await _writeIdentitySettings();
+  }
+'''
+    login_marker=re.search(r'(?m)^  static Future<AuditarUser> login\(',a)
+    if login_marker is None: raise ValueError('ORIGINAL_COMPANY_AUTH_BINDING_REVIEW_REQUIRED')
+    a=a[:login_marker.start()]+helper+'\n'+a[login_marker.start():]
     a=inject(a,r'static Future<AuditarUser> login\(\{[^{}]*required String username,[^{}]*required String password,[^{}]*\}\)\s*async\s*\{',r'''
     if(neonOriginalQa) {
       final p=await NeonOriginalSession.login(username.trim(),password);
@@ -266,7 +320,7 @@ def apply(root,sources):
     # Full original-app QA must not report success with unbound inspection
     # writers. Stop assembly rather than silently omit records from Neon.
     dbfile=lib/'database.dart'
-    dbsource=bind_original_inspection_insert(bind_original_qa_database(dbfile.read_text(encoding='utf-8')))
+    dbsource=bind_original_inspection_insert(bind_original_company_insert(bind_original_qa_database(dbfile.read_text(encoding='utf-8'))))
     print('ORIGINAL_QA_DATABASE_PATH_ISOLATED')
     if dbsource is not None:
         for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart','neon_sync_inbox_v1.dart','neon_original_inspection_signatures_v1.dart','neon_media_queue_v1.dart','neon_original_signature_file_v1.dart','neon_original_signature_read_native_v1.dart','neon_original_signature_read_web_v1.dart','neon_original_signature_sender_native_v1.dart','neon_original_signature_sender_web_v1.dart','neon_media_http_v1.dart'):
