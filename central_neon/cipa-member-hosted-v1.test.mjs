@@ -123,3 +123,52 @@ test('only manager shares minutes and reads summary, individual acceptance requi
  assert.equal((await b.h(docReq('/receipt'))).status,403);
  assert.deepEqual(b.operations.map(x=>x.mode),['share','summary']);
 });
+
+const scheduleId='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',actionId='ffffffff-ffff-4fff-8fff-ffffffffffff',observationId='11111111-1111-4111-8111-111111111111';
+const activityBase=origin+'/api/v1/companies/'+ids[0]+'/cipa';
+const schedulePath='/mandates/'+ids[1]+'/inspection-schedules/'+scheduleId+'/submit';
+const actionPath='/mandates/'+ids[1]+'/work-actions/'+actionId+'/progress';
+const recommendationPath='/observations/'+observationId+'/recommendation';
+const activityReq=(suffix,method='GET',body=null)=>new Request(activityBase+suffix,{method,headers:{authorization:'Bearer qa.qa.qa','content-type':'application/json'},...(body===null?{}:{body:JSON.stringify(body)})});
+function activitySetup({flag=true,write=false,revoked=false,wrongMember=false,wrongMandate=false,scheduled=true}={}){
+ let opened=0,closed=0,operations=[];
+ const settings={...env,SST_CIPA_ACTIVITY_HOST_QA:String(flag),SST_CIPA_ACTIVITY_WRITE_QA:String(write),SST_CIPA_QA_SCHEDULE:scheduleId,SST_CIPA_QA_ACTION:actionId,SST_CIPA_QA_OBSERVATION:observationId};
+ const item=id=>({id,companyId:ids[0],mandateId:wrongMandate?ids[0]:ids[1],assignedMemberId:wrongMember?ids[0]:ids[2],hasScheduledRecommendation:scheduled});
+ const h=createHostedCipaMember({env:settings,Pool:class{constructor(){opened++;}async end(){closed++;}},preflight:async()=>({ok:true}),makeAuth:()=>({verify:async()=> 'qa-sub'}),makeDatabase:()=>({transaction:async(s,fn)=>fn(async(sql,args)=>{
+  assert.equal(s,'qa-sub');
+  if(sql.includes('cipa_member_portal_reminders_v1'))return {rows:[{result:{ok:true,memberOnly:true,profile:{profileReady:!revoked,companyId:ids[0],mandateId:ids[1],memberId:ids[2]},scheduledInspections:[item(scheduleId)],actions:[item(actionId)],observations:[item(observationId)]}}]};
+  assert.equal(args[0],ids[0]);operations.push({sql,args,mode:args[2]});
+  return {rows:[{result:{ok:true,id:observationId}}]};
+ })})});
+ return {h,operations,counts:()=>({opened,closed})};
+}
+test('activity flags, cross-mandate and unrelated records are blocked before DB',async()=>{
+ const a=activitySetup({flag:false});assert.equal((await a.h(activityReq(recommendationPath))).status,503);assert.equal(a.counts().opened,0);
+ const b=activitySetup();assert.equal((await b.h(activityReq(schedulePath,'PUT',{baseVersion:1,location:'QA',detail:'QA synthetic report'}))).status,503);
+ assert.equal((await b.h(activityReq(schedulePath.replace(ids[1],ids[0]),'PUT',{}))).status,403);
+ assert.equal((await b.h(activityReq(recommendationPath.replace(observationId,actionId)))).status,403);
+ assert.equal(b.counts().opened,0);
+});
+test('assigned member submits scheduled report, action progress and correction notes',async()=>{
+ const a=activitySetup({write:true});
+ assert.equal((await a.h(activityReq(schedulePath,'PUT',{baseVersion:1,location:'QA',detail:'QA synthetic report'}))).status,200);
+ assert.equal((await a.h(activityReq(actionPath,'PUT',{baseVersion:1,status:'in_progress',evidenceNote:'QA'}))).status,200);
+ assert.equal((await a.h(activityReq(recommendationPath))).status,200);
+ assert.equal((await a.h(activityReq(recommendationPath+'/ack','POST',{reviewId:observationId}))).status,200);
+ assert.equal((await a.h(activityReq(recommendationPath+'/submit','POST',{reviewId:observationId,beforeNote:'QA before',afterNote:'QA after'}))).status,200);
+ assert.deepEqual(a.operations.map(x=>x.mode),['submit','progress','read','ack','submit']);
+ assert.deepEqual(a.operations.slice(0,2).map(x=>x.args[3]),[scheduleId,actionId]);
+ assert.deepEqual(a.counts(),{opened:5,closed:5});
+});
+test('revoked member, wrong member or mandate, and non-scheduled guidance denied',async()=>{
+ for(const opts of [{revoked:true},{wrongMember:true},{wrongMandate:true},{scheduled:false}]){
+  const a=activitySetup(opts);assert.equal((await a.h(activityReq(recommendationPath))).status,403);assert.equal(a.operations.length,0);
+ }
+});
+test('technical review, action creation and schedule cancellation never enter member pilot',async()=>{
+ const a=activitySetup({write:true});
+ for(const suffix of [recommendationPath+'/review',actionPath.replace('/progress','/create'),schedulePath.replace('/submit','/cancel')]){
+  assert.equal(await a.h(activityReq(suffix,'POST',{})),null);
+ }
+ assert.equal(a.counts().opened,0);
+});
