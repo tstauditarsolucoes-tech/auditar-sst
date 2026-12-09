@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/neon_cipa_member_api.dart';
+import '../services/neon_cipa_minutes_draft.dart';
 
 /// Inline editor: private data is disposed with the authenticated portal.
 class NeonCipaMeetingEditor extends StatefulWidget{
@@ -14,7 +15,43 @@ class _NeonCipaMeetingEditorState extends State<NeonCipaMeetingEditor>{
  final content=TextEditingController(),note=TextEditingController();
  String? selected;
  String status='present',participation='in_person',message='';
- bool busy=false,dirty=false,confirmed=false,heldConfirmed=false;
+ bool busy=false,dirty=false,confirmed=false,heldConfirmed=false,localConflict=false;
+ final localStore=const NeonCipaMinutesDraftStore();
+ int? draftBase;
+ bool get localSupported=>NeonCipaMinutesDraftStore.supported;
+ bool sameScope(String key){
+  try{return mounted&&widget.api.hasSession&&widget.api.minutesDraftKey(widget.meetingId)==key;}
+  catch(_){return false;}
+ }
+ Future<void> saveLocal()async{
+  final key=widget.api.minutesDraftKey(widget.meetingId);
+  final base=draftBase;
+  if(base==null||localConflict||!dirty||locked)throw StateError('Confira a versão da ata.');
+  await localStore.write(key,NeonCipaMinutesDraft(base,content.text));
+  if(sameScope(key))setState(()=>message='Rascunho protegido neste dispositivo. Ainda não enviado.');
+ }
+ Future<void> discardLocal()async{
+  final key=widget.api.minutesDraftKey(widget.meetingId);
+  if(localSupported)await localStore.remove(key);
+  if(sameScope(key))await load();
+ }
+ Future<void> submitMinutes()async{
+  final key=widget.api.minutesDraftKey(widget.meetingId);
+  final base=draftBase;
+  final text=content.text;
+  if(base==null||localConflict||base!=minutes?['revision'])throw StateError('Versão alterada. Não foi sobrescrita.');
+  if(localSupported)await localStore.write(key,NeonCipaMinutesDraft(base,text));
+  if(!sameScope(key))return;
+  await widget.api.saveMinutes(widget.meetingId,base,text);
+  if(!sameScope(key))return;
+  if(localSupported){
+   try{await localStore.remove(key);}catch(_){
+    if(sameScope(key))setState((){localConflict=true;message='Ata enviada, mas a cópia local não pôde ser removida. Confira a versão antes de continuar.';});
+    return;
+   }
+  }
+  await load();
+ }
  @override
  void dispose(){content.dispose();note.dispose();super.dispose();}
  List<Map<String,dynamic>> rows(Object? raw)=>raw is List?raw.whereType<Map>().map((r)=>Map<String,dynamic>.from(r)).toList():[];
@@ -37,9 +74,25 @@ class _NeonCipaMeetingEditorState extends State<NeonCipaMeetingEditor>{
   final a=await widget.api.meetingAttendance(widget.meetingId);
   final m=await widget.api.meetingMinutes(widget.meetingId);
   if(!mounted||!widget.api.hasSession)return;
+  final key=widget.api.minutesDraftKey(widget.meetingId);
+  final revision=m['revision'] as int;
+  final raw=m['item'];
+  final isLocked=raw is Map&&raw['status']=='validated';
+  NeonCipaMinutesDraft? saved;
+  String warning='';
+  if(!preserveDraft&&localSupported){
+   try{saved=await localStore.read(key);}catch(_){warning='Não foi possível recuperar o rascunho protegido.';}
+  }
+  if(!sameScope(key))return;
   setState((){
    attendance=a;minutes=m;selected=null;note.clear();confirmed=false;heldConfirmed=false;
-   if(!preserveDraft){content.text=item?['content']?.toString()??'';dirty=false;}
+   if(!preserveDraft){
+    draftBase=saved?.revision??revision;
+    localConflict=saved!=null&&(!saved.matches(revision)||isLocked);
+    content.text=saved!=null&&!isLocked?saved.content:item?['content']?.toString()??'';
+    dirty=saved!=null&&!isLocked;
+    message=localConflict?'Existe um rascunho de outra versão. Não será enviado automaticamente. Confira a ata atual antes de descartar.':warning.isNotEmpty?warning:saved!=null?'Rascunho local recuperado. Ainda não enviado.':'';
+   }else if(draftBase!=revision){localConflict=true;message='A versão mudou. O rascunho foi preservado e o envio bloqueado.';}
   });
  }
  void selectMember(String? id){
@@ -60,7 +113,7 @@ class _NeonCipaMeetingEditorState extends State<NeonCipaMeetingEditor>{
   final parts=<String>[if(format!='online')'in_person',if(format!='in_person')'online'];
   final actualPart=parts.contains(participation)?participation:parts.first;
   final canSave=held&&!locked&&!busy&&widget.api.hasSession;
-  final canValidate=canSave&&!dirty&&m?['canValidate']==true&&item?['status']=='draft';
+  final canValidate=canSave&&!dirty&&!localConflict&&m?['canValidate']==true&&item?['status']=='draft';
   return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
    crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Text('Responsável pela reunião',style:TextStyle(fontWeight:FontWeight.bold)),
@@ -101,13 +154,14 @@ class _NeonCipaMeetingEditorState extends State<NeonCipaMeetingEditor>{
        decoration:const InputDecoration(labelText:'Assuntos discutidos e decisões',border:OutlineInputBorder()),
        onChanged:(_)=>setState((){dirty=true;confirmed=false;})),
       if(!locked)...[
-       FilledButton(onPressed:canSave&&dirty?()=>run(()async{await widget.api.saveMinutes(widget.meetingId,m['revision'] as int,content.text);await load();}):null,child:const Text('Salvar rascunho')),
-       if(dirty)TextButton(onPressed:busy?null:()=>run(()=>load()),child:const Text('Descartar edição local e atualizar')),
+       if(localSupported)OutlinedButton.icon(onPressed:canSave&&dirty&&!localConflict?()=>run(saveLocal):null,icon:const Icon(Icons.save_outlined),label:const Text('Salvar neste dispositivo (offline)')),
+       FilledButton(onPressed:canSave&&dirty&&!localConflict?()=>run(submitMinutes):null,child:const Text('Enviar rascunho à Central')),
+       if(dirty||localConflict)TextButton(onPressed:busy?null:()=>run(discardLocal),child:const Text('Descartar edição local e atualizar')),
        Text(m['attendanceComplete']==true?'Lista de presença preenchida.':'Ainda há participantes sem registro.'),
        const Text('A validação exige sua presença registrada, lista completa e ata salva. Não equivale à assinatura dos outros membros.'),
        CheckboxListTile(value:confirmed,onChanged:canValidate?(v)=>setState(()=>confirmed=v==true):null,title:const Text('Conferi a ata e a lista. Confirmo a validação e o bloqueio de alterações.')),
        FilledButton(onPressed:canValidate&&confirmed?()=>run(()async{await widget.api.validateMinutes(widget.meetingId,m['revision'] as int,m['attendanceFingerprint'] as String);await load();}):null,child:const Text('Validar ata')),
-      ]else const Text('Ata e lista de presença protegidas contra alterações.'),
+      ]else ...[const Text('Ata e lista de presença protegidas contra alterações.'),if(localConflict&&localSupported)TextButton(onPressed:busy?null:()=>run(discardLocal),child:const Text('Remover rascunho local antigo'))],
      ],
     ],
    ])));

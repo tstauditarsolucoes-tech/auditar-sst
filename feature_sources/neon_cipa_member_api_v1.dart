@@ -160,6 +160,13 @@ class NeonCipaMemberApi {
   if(r['canValidate']!=true||!_uuid.hasMatch(id))_fail('Somente o membro designado pode validar esta reunião.');
   return _company+'/meetings/'+id;
  }
+ /// Private storage namespace derived only from the verified assignment.
+ String minutesDraftKey(String id){
+  _meetingPath(id);
+  final p=_profile!;
+  final tuple=jsonEncode([_origin!.origin,p.userId,p.companyId,p.mandateId,p.memberId,'minutes-v1',id]);
+  return 'cipa.minutes.v1.'+crypto.sha256.convert(utf8.encode(tuple)).toString();
+ }
  Future<Map<String,dynamic>> meetingAttendance(String id)async{
   final r=await _call('GET',_meetingPath(id)+'/attendance',token:_token);
   if(r['meetingId']!=id||r['mandateId']!=_profile?.mandateId||r['canValidate']!=true||
