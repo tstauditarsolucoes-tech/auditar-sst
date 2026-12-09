@@ -14,12 +14,19 @@
     "SST_HYPERDRIVE_CACHE_DISABLED_CONFIRMED": "false",
     "SST_MANAGEMENT_CHECK": "false",
     "SST_MANAGEMENT_DRAFT": "false",
-    "SST_PDF_TEXT_EXTRACTION": "false"
+    "SST_PDF_TEXT_EXTRACTION": "false",
+    "SST_R2_SHADOW_ENABLED": "false"
   },
   "hyperdrive": [
     {
       "binding": "SST_DB",
       "id": "INSERIR_ID_HYPERDRIVE_HOMOLOGACAO"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "SST_MEDIA",
+      "bucket_name": "auditar-sst-homologacao"
     }
   ]
 }

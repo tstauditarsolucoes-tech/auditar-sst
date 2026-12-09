@@ -23,3 +23,4 @@ jobs:
       - run: node --test central_neon/original-report-email-v1.test.mjs central_neon/original-report-email-ledger-v1.test.mjs
       - run: node --test central_neon/original-report-email-router-v1.test.mjs
       - run: node --test central_neon/original-ai-service-v2.test.mjs central_neon/original-ai-host-v2.test.mjs central_neon/original-ai-router-v2.test.mjs central_neon/original-ai-synthetic-policy-v1.test.mjs central_neon/original-ai-end-to-end-v1.test.mjs
+      - run: node --test central_neon/cloudflare-r2-media-v1.test.mjs
