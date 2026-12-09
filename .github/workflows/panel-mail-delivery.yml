@@ -1,6 +1,9 @@
 name: Auditar SST - avisos automáticos
 on:
   workflow_dispatch:
+  push:
+    branches: ['main']
+    paths: ['.github/workflows/panel-mail-delivery.yml']
   schedule:
     - cron: '7,22,37,52 * * * *'
 permissions:
