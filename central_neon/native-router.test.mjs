@@ -4,9 +4,9 @@ import {createHash} from 'node:crypto';
 import {createNativeRouter} from './native-router.mjs';
 const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',epoch='sst-homologacao-20261207';
 const base='https://central.example';
-function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,globalAdmin=false}={}){
+function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,allowRegistrationWrite=false,globalAdmin=false}={}){
  let calls=[],limited=false,revoked=false;
- const handle=createNativeRouter({syncEpoch:epoch,allowWebSync,allowCompanyCreate,allowUserRead,
+ const handle=createNativeRouter({syncEpoch:epoch,allowWebSync,allowCompanyCreate,allowUserRead,allowRegistrationWrite,
   verify:async t=>{if(t!=='qa.qa.qa')throw Error();return 'qa';},
   login:async()=>({token:'qa.qa.qa',subject:'qa'}),
   limitLogin:async()=>!limited,
@@ -15,6 +15,9 @@ function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=fals
    if(sql.includes('device_session'))result={ok:true,account:subject,name:'QA',role:globalAdmin?'admin':'tecnico',globalLegacyAccess:globalAdmin,companies:globalAdmin||revoked?[]:[{id:c,role:'technician'}]};
    else if(sql.includes('original_company_create_v2'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4],role:'auditar_admin'}};
    else if(sql.includes('original_company_create_v1'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],role:'auditar_admin'}};
+   else if(sql.includes('original_company_edit_v1'))result={ok:true,company:{id:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4]}};
+   else if(sql.includes('original_technician_prepare_v1'))result={ok:true,id:other,active:false,created:true,role:'tecnico',companyIds:args[3]};
+   else if(sql.includes('original_technician_edit_v1'))result={ok:true,id:args[0],name:args[1],companyIds:args[2],active:args[3],role:'tecnico'};
    else if(sql.includes('admin_users'))result=[{id:c,name:'QA',active:false,role:'tecnico',legacy_active:true,all_companies:false,secret:'never returned'}];
    else if(sql.includes('account_status'))result={registered:true,active:true,role:'tecnico'};
    else if(sql.includes('device_sync_pull'))result={ok:true,changes:[],version:0,nextSinceVersion:0,hasMore:false};
@@ -143,4 +146,39 @@ test('company location registration retains exact validated city and UF, legacy 
  assert.deepEqual(f.calls.at(-1).args,[body.legacyId,body.name,null,body.city,body.uf]);
  const old=await f.handle(f.req(p,'POST',{legacyId:'qa-old',name:'QA Old',cnpj:null}));assert.equal(old.status,200);
  assert.match(f.calls.at(-1).sql,/original_company_create_v1/);
+});
+
+test('original registration writes fail closed and reject unauthorized or overbroad requests',async()=>{
+ const company='/api/v1/device/companies/'+c, prepare='/api/v1/device/admin/technicians', edit=prepare+'/'+other;
+ const companyBody={name:'QA Empresa editada',cnpj:null,city:'Parnaíba',uf:'PI'};
+ const userBody={subject:other,legacyId:'qa-tech',name:'QA Técnico',companyIds:[c]};
+ const editBody={name:'QA Técnico editado',companyIds:[c],active:true};
+ const off=fixture({globalAdmin:true});
+ assert.equal((await off.handle(off.req(company,'PUT',companyBody))).status,503);
+ assert.equal((await off.handle(off.req(prepare,'POST',userBody))).status,503);
+ assert.equal((await off.handle(off.req(edit,'PUT',editBody))).status,503);
+ const staff=fixture({allowRegistrationWrite:true});
+ for(const [path,method,body] of [[company,'PUT',companyBody],[prepare,'POST',userBody],[edit,'PUT',editBody]]){
+  assert.equal((await staff.handle(staff.req(path,method,body))).status,403);
+ }
+ assert.ok(!staff.calls.some(x=>x.sql.includes('original_')));
+ const admin=fixture({allowRegistrationWrite:true,globalAdmin:true});
+ assert.equal((await admin.handle(admin.req(prepare,'POST',userBody,'bad.bad.bad'))).status,401);
+ assert.equal((await admin.handle(admin.req(company,'POST',companyBody))).status,405);
+ assert.equal((await admin.handle(admin.req(company+'?x=1','PUT',companyBody))).status,400);
+ assert.equal((await admin.handle(admin.req(company,'PUT',{...companyBody,uf:'ZZ'}))).status,400);
+ assert.equal((await admin.handle(admin.req(prepare,'POST',{...userBody,role:'admin'}))).status,400);
+ assert.equal((await admin.handle(admin.req(prepare,'POST',{...userBody,companyIds:[c,c]}))).status,400);
+ assert.equal((await admin.handle(admin.req(edit,'PUT',{...editBody,allCompanies:true}))).status,400);
+ assert.equal((await admin.handle(admin.req(edit,'PUT',{...editBody,active:'true'}))).status,400);
+ assert.ok(!admin.calls.some(x=>x.sql.includes('original_')));
+ assert.equal((await admin.handle(admin.req(company,'PUT',companyBody))).status,200);
+ assert.deepEqual(admin.calls.at(-1).args,[c,companyBody.name,null,'Parnaíba','PI']);
+ const prepared=await admin.handle(admin.req(prepare,'POST',userBody));
+ assert.equal(prepared.status,200);assert.equal((await prepared.json()).active,false);
+ assert.deepEqual(admin.calls.at(-1).args,[other,'qa-tech','QA Técnico',[c]]);
+ assert.equal((await admin.handle(admin.req(edit,'PUT',editBody))).status,200);
+ assert.deepEqual(admin.calls.at(-1).args,[other,editBody.name,[c],true]);
+ assert.equal((await admin.handle(admin.req(edit,'PUT',{...editBody,active:false}))).status,200);
+ assert.equal(admin.calls.at(-1).args[3],false);
 });
