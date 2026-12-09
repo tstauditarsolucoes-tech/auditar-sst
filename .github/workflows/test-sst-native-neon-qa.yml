@@ -1472,6 +1472,91 @@ jobs:
           retention-days: 14
 
 
+      - name: Preparar Java 21 para lint e Release Android
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Compilar APK Neon QA otimizado com certificado permanente
+        env:
+          AUDITAR_ANDROID_KEYSTORE_B64: ${{ secrets.AUDITAR_ANDROID_KEYSTORE_B64 }}
+          AUDITAR_ANDROID_STORE_PASSWORD: ${{ secrets.AUDITAR_ANDROID_STORE_PASSWORD }}
+          AUDITAR_ANDROID_KEY_ALIAS: ${{ secrets.AUDITAR_ANDROID_KEY_ALIAS }}
+          AUDITAR_ANDROID_KEY_PASSWORD: ${{ secrets.AUDITAR_ANDROID_KEY_PASSWORD }}
+          AUDITAR_ANDROID_SIGNER_SHA256: ${{ secrets.AUDITAR_ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          for key in AUDITAR_ANDROID_KEYSTORE_B64 AUDITAR_ANDROID_STORE_PASSWORD AUDITAR_ANDROID_KEY_ALIAS AUDITAR_ANDROID_KEY_PASSWORD AUDITAR_ANDROID_SIGNER_SHA256; do
+            if [[ -z "${!key}" ]]; then echo "::error::Assinatura permanente indisponivel: $key"; exit 1; fi
+          done
+          SIGNER_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SIGNER_DIR"' EXIT
+          export AUDITAR_ANDROID_KEYSTORE_PATH="$SIGNER_DIR/qa.jks"
+          printf '%s' "$AUDITAR_ANDROID_KEYSTORE_B64" | base64 --decode > "$AUDITAR_ANDROID_KEYSTORE_PATH"
+          unset AUDITAR_ANDROID_KEYSTORE_B64
+          # Keep QA release separate from debug, old homologation and production.
+          python3 - "$APP_DIR" <<'PY'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1])
+          p=root/'android/app/build.gradle.kts'
+          s=p.read_text(encoding='utf-8')
+          anchors={
+            'applicationId = "br.com.auditar.auditar_sst.neonqa"': 'applicationId = "br.com.auditar.auditar_sst.neonqa.release"',
+            '    buildTypes {': '''    signingConfigs {
+                create("auditarQaRelease") {
+                    storeFile = file(System.getenv("AUDITAR_ANDROID_KEYSTORE_PATH") ?: error("QA keystore required"))
+                    storePassword = System.getenv("AUDITAR_ANDROID_STORE_PASSWORD") ?: error("QA store password required")
+                    keyAlias = System.getenv("AUDITAR_ANDROID_KEY_ALIAS") ?: error("QA alias required")
+                    keyPassword = System.getenv("AUDITAR_ANDROID_KEY_PASSWORD") ?: error("QA key password required")
+                }
+            }
+            buildTypes {''',
+            'signingConfig = signingConfigs.getByName("debug")': 'signingConfig = signingConfigs.getByName("auditarQaRelease")',
+          }
+          for old,new in anchors.items():
+              assert s.count(old)==1, 'Unexpected Gradle signing or identity anchor'
+              s=s.replace(old,new,1)
+          assert 'signingConfig = signingConfigs.getByName("debug")' not in s
+          p.write_text(s,encoding='utf-8')
+          p=root/'android/app/src/main/AndroidManifest.xml'
+          s=p.read_text(encoding='utf-8')
+          assert s.count('android:label="Auditar SST Neon QA"')==1
+          p.write_text(s.replace('android:label="Auditar SST Neon QA"','android:label="Auditar SST Neon QA Release"'),encoding='utf-8')
+          PY
+          cd "$APP_DIR"
+          flutter config --jdk-dir="$JAVA_HOME"
+          (cd android && ./gradlew --stop)
+          flutter build apk --release --no-pub --build-name=3.29.203 --build-number="$((100000 + GITHUB_RUN_NUMBER))" --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$APK"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          APKSIGNER="$(dirname "$AAPT")/apksigner"
+          test -x "$AAPT" && test -x "$APKSIGNER"
+          mkdir -p dist/neonqa-android-release
+          "$AAPT" dump badging "$APK" > dist/neonqa-android-release/badging.txt
+          grep -Fq "package: name='br.com.auditar.auditar_sst.neonqa.release'" dist/neonqa-android-release/badging.txt
+          grep -Fq "versionCode='$((100000 + GITHUB_RUN_NUMBER))'" dist/neonqa-android-release/badging.txt
+          grep -q '^launchable-activity:' dist/neonqa-android-release/badging.txt
+          if grep -q '^application-debuggable' dist/neonqa-android-release/badging.txt; then exit 1; fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > dist/neonqa-android-release/signature.txt
+          python3 ../../tools/verify_android_apk_certificate_v329123.py dist/neonqa-android-release/signature.txt
+          cp "$APK" dist/neonqa-android-release/Auditar-SST-Neon-QA-release.apk
+          (cd dist/neonqa-android-release && sha256sum Auditar-SST-Neon-QA-release.apk > SHA256SUMS.txt)
+          printf '%s\n' "$GITHUB_SHA" > dist/neonqa-android-release/COMMIT.txt
+
+      - name: Guardar APK Release assinado somente para laboratorio
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-neonqa-release-assinado
+          path: ${{ env.APP_DIR }}/dist/neonqa-android-release/
+          if-no-files-found: error
+          retention-days: 14
+
+
   windows:
     needs: catalog
     runs-on: windows-latest
@@ -3316,3 +3401,28 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Compilar Windows Release otimizado Neon QA
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: |
+          flutter build windows --release --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
+          if ($LASTEXITCODE -ne 0) { throw 'Compilacao Release Windows falhou' }
+          $bundle = 'build/windows/x64/runner/Release'
+          foreach ($file in @('auditar_sst.exe','flutter_windows.dll','data/icudtl.dat','data/app.so')) {
+            if (-not (Test-Path (Join-Path $bundle $file) -PathType Leaf)) { throw "Pacote Release incompleto: $file" }
+          }
+          if (-not (Test-Path (Join-Path $bundle 'data/flutter_assets') -PathType Container)) { throw 'Assets Flutter ausentes' }
+          $root = (Resolve-Path $bundle).Path
+          Get-ChildItem $root -Recurse -File | Sort-Object FullName | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\','/')
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $relative"
+          } | Set-Content (Join-Path $root 'SHA256SUMS.txt') -Encoding utf8
+          $env:GITHUB_SHA | Set-Content (Join-Path $root 'COMMIT.txt') -Encoding utf8
+
+      - name: Guardar pacote Windows Release completo somente para laboratorio
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-neonqa-release-completo
+          path: ${{ env.APP_DIR }}/build/windows/x64/runner/Release/
+          if-no-files-found: error
+          retention-days: 14
