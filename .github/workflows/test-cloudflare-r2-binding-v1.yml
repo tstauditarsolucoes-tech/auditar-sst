@@ -1,0 +1,35 @@
+name: SST - prova real binding Cloudflare R2
+on:
+  push:
+    branches: ['feature/neon-central-integracao-20261207']
+    paths: ['.github/workflows/test-cloudflare-r2-binding-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  binding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Testar exclusivamente arquivo sintetico e bloqueio de outras rotas
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request, urllib.error
+          base='https://auditar-sst-r2-qa.tstauditarsolucoes.workers.dev'
+          expected={'ok':True,'syntheticOnly':True,'r2Binding':True,'immutable':True,'integrity':True}
+          for attempt in range(4):
+              try:
+                  with urllib.request.urlopen(base+'/api/qa/r2-binding',timeout=15) as r:
+                      assert r.status==200 and json.load(r)==expected
+                  break
+              except (urllib.error.URLError, AssertionError, ValueError) as e:
+                  if attempt==3: raise
+                  time.sleep(5)
+          for path in ['/', '/api/qa/r2-binding?key=other','/api/v1/device/session']:
+              try:
+                  urllib.request.urlopen(base+path,timeout=10)
+                  raise AssertionError('unexpected open route')
+              except urllib.error.HTTPError as e:
+                  assert e.code==404
+          print('CLOUDFLARE_R2_LIVE_BINDING_OK')
+          PY
