@@ -29,3 +29,11 @@ Primeiro validar com uma empresa e conta de teste autorizadas. Somente após con
 Cada reserva é confirmada antes da chamada de rede. Um erro ambíguo não é repetido automaticamente. Reserva abandonada após 15 minutos é marcada falha não confirmada. Conferir histórico do Resend antes de decidir qualquer reenvio. A chave de idempotência usa o UUID persistente do aviso.
 
 A interface V47 continua exibindo "entrega não configurada" até que a ativação real seja homologada e esse estado seja integrado. Não alterar este estado para simular sucesso. O serviço de envio de relatórios PDF do app é independente.
+
+## Alternativa Gmail SMTP
+
+Para usar uma conta pessoal @gmail.com como remetente, em vez de domínio próprio Resend, configure SST_PANEL_MAIL_PROVIDER=gmail, SST_PANEL_MAIL_FROM com o endereço autorizado e SST_GMAIL_APP_PASSWORD como segredo privado do executor. Ative a verificação em duas etapas e gere uma senha de app em https://myaccount.google.com/apppasswords. Não use a senha normal da conta. O Google pode restringir senhas de app para determinados perfis; nesse caso, será necessário OAuth ou um provedor com domínio próprio.
+
+Instale Nodemailer no executor dedicado, selecionando versão estável atual e registrando a versão no ambiente antes de habilitar o serviço. O runner usa SMTP smtp.gmail.com:465, TLS com verificação de certificados e Message-ID persistente. O Message-ID não garante deduplicação pelo Gmail: o controle de não repetição depende da reserva no banco e da ausência de reenvio automático em caso ambíguo.
+
+A conta Gmail pessoal tem limites de envio. Iniciar com volume reduzido e testar autenticação e envio para destinatário controlado. A senha de app não deve ser colada no chat ou no repositório; pode ser armazenada em Actions Secrets do repositório privado, caso o executor escolhido seja GitHub Actions. Não há agendamento ativo neste momento.
