@@ -15,6 +15,47 @@ def inject(s,pat,code):
     i=hits[0].end()
     return s[:i]+'\n'+code+'\n'+s[i:]
 
+
+def bind_original_users_screen(source):
+    # Only the directory's State class is adapted. The original editor has
+    # its own initState/build and must not be mistaken for the directory.
+    classes=list(re.finditer(r'(?m)^class\s+_UsersScreenState\b[^{]*\{',source))
+    if len(classes)!=1:
+        raise ValueError('ORIGINAL_USERS_SCREEN_REVIEW_REQUIRED')
+    start=classes[0].start()
+    following=re.search(r'(?m)^(?:class|mixin|enum|extension)\s+',source[classes[0].end():])
+    end=classes[0].end()+following.start() if following else len(source)
+    body=source[start:end]
+    body=inject(body,r'void initState\(\)\s*\{\s*super\.initState\(\);',"    if(neonOriginalQa)return;")
+    body=inject(body,r'Widget build\(BuildContext context\)\s*\{',"    if(neonOriginalQa)return const NeonOriginalUserDirectory();")
+    return ("import '../neon_pilot/neon_original_session_v1.dart';\n"
+            "import 'neon_original_user_directory.dart';\n"+source[:start]+body+source[end:])
+
+def self_test_users_screen():
+    editor="""class _EditorState extends State<Editor> {
+  void initState() { super.initState(); load(); }
+  Widget build(BuildContext context) { return editor; }
+}
+"""
+    directory="""class _UsersScreenState extends State<UsersScreen> {
+  void initState() { super.initState(); load(); }
+  Widget build(BuildContext context) { return original; }
+}
+"""
+    result=bind_original_users_screen(directory+editor)
+    assert result.endswith(editor)
+    assert result.count('if(neonOriginalQa)return;')==1
+    assert result.count('return const NeonOriginalUserDirectory();')==1
+    assert 'return original;' in result
+    for invalid in (editor,directory+directory,directory.replace('super.initState();','other();')):
+        try:
+            bind_original_users_screen(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Unexpected source accepted')
+    print('ORIGINAL_USERS_SCREEN_SCOPE_SELF_TEST_OK')
+
 # Only literal maps starting with a reviewed mode and the existing Company
 # object's name qualify. Existing explicit IDs are preserved. Unrecognized
 # maps are inventoried, never assigned to a guessed company.
@@ -369,12 +410,7 @@ def apply(root,sources):
     # user management, nor imply that pending registration is available.
     users=lib/'screens/users_screen.dart'
     us=users.read_text(encoding='utf-8')
-    if 'class _UsersScreenState' not in us: raise ValueError('ORIGINAL_USERS_SCREEN_REVIEW_REQUIRED')
-    pos=us.index('class _UsersScreenState')
-    prefix,body=us[:pos],us[pos:]
-    body=inject(body,r'void initState\(\)\s*\{\s*super\.initState\(\);',"    if(neonOriginalQa)return;")
-    body=inject(body,r'Widget build\(BuildContext context\)\s*\{',"    if(neonOriginalQa)return const NeonOriginalUserDirectory();")
-    us="import '../neon_pilot/neon_original_session_v1.dart';\nimport 'neon_original_user_directory.dart';\n"+prefix+body
+    us=bind_original_users_screen(us)
     users.write_text(us,encoding='utf-8',newline='\n')
     shutil.copyfile(sources/'neon_original_user_directory_v1.dart',lib/'screens/neon_original_user_directory.dart')
     print('ORIGINAL_USERS_SCREEN_BOUND_READ_ONLY_QA')
@@ -388,4 +424,5 @@ def apply(root,sources):
     print('ORIGINAL_ENTRY_QA_PATCH_READY; full original screens; no release')
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('app',type=Path);a=p.parse_args()
+    self_test_users_screen()
     apply(a.app,Path(__file__).resolve().parents[1]/'feature_sources')
