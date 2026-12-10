@@ -46,20 +46,25 @@ jobs:
           try: bind_original_report_email('bad')
           except ValueError: pass
           else: raise AssertionError('unrecognized source accepted')
-          screen = '''  Future<void> _sendReportByEmail() async {
-            }
-            OutlinedButton.icon(
-              onPressed: emailBusy ? null : _sendReportByEmail,
-              icon: const Icon(Icons.mark_email_read_outlined),
-              label: const Text('Enviar PDF'),
-            ),'''
-          result=bind_original_report_history(screen)
-          assert result.count("Histórico de e-mails")==1
-          assert "originalReportEmailHistory(companyId)" in result
-          assert "if (neonOriginalQa) OutlinedButton.icon" in result
+          from pathlib import Path
+          from patch_neon_original_entry_qa_v1 import bind_original_report_history_screen
+          original=Path('build_sources/v3.29.115-document-dispatch/document_delivery_service.dart').read_text()
+          multi=Path('tools/patch_multi_report_recipients_v329120.py').read_text()
+          start=multi.index("new='''  static Future<String> send({")+len("new='''")
+          end=multi.index("'''",start)
+          old_start=original.index('  static Future<String> send({')
+          old_end=original.index('  static Future<List<Map<String, dynamic>>> history(',old_start)
+          service=original[:old_start]+multi[start:end]+original[old_end:]
+          result=bind_original_report_history(service)
+          assert 'originalReportEmailHistory(companyId)' in result
+          assert 'session.originalReportEmail(companyId' in result
+          assert 'ReportRecipients.parse(to, cc)' in result
+          assert result.index('if (neonOriginalQa)') < result.index('final requestId = const Uuid().v4();')
+          screen=Path('build_sources/v3.29.115-document-dispatch/document_dispatch_center_screen.dart').read_text()
+          assert 'Histórico de e-mails indisponível' in bind_original_report_history_screen(screen)
           try: bind_original_report_history('bad')
           except ValueError: pass
-          else: raise AssertionError('unrecognized screen accepted')
+          else: raise AssertionError('unrecognized service accepted')
           PY
 
   dependency:

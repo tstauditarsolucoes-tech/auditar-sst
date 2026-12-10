@@ -28,3 +28,7 @@ A migração 092-original-report-email-history.sql é candidata, ainda não apli
 ## Evidência de 10/12/2026
 
 GitHub Actions 48440806831 (06f71c4): client, email e dependency concluídos com sucesso, incluindo npm install da versão exata do nodemailer 10.6.5 e MIME local com anexo, sem transmissão. Habilitado o workflow de montagem integral original também nesta branch exclusiva, sem deploy ou credenciais. A branch de integração não foi modificada. O coordenador pode remover a inclusão temporária desta branch na lista de triggers após homologação. O histórico SQL permanece validado por rollback; nenhuma migração definitiva ou envio real efetuado.
+
+## Correção de montagem integral — 10/12/2026
+
+A execução 48519776279 falhou no patch de histórico em Android e Windows: o botão de vistoria mudou em versões posteriores; Web ficou pulado. Testes isolados 48519776284 aprovados. Corrigido para reutilizar a Central de documentos e a aba de histórico original, sem adicionar botão de vistoria. Em QA, a central usa apenas o histórico autenticado Neon e a rota individual por destinatário, sem UUID local aleatório; mantém a lista original de até 10 destinatários, interrompendo o lote na primeira resposta incerta. O histórico indisponível mostra aviso; não implica ausência de envios. O piloto ainda permite somente o envelope previamente autorizado. Reexecução integral solicitada pelo push. Sem alteração no Painel do Cliente, IA ou main.
