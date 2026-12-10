@@ -31,7 +31,7 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
       if(mounted)setState((){busy=false;rows=const [];error='Consulta indisponível. Confira sua sessão e a configuração da Central.';});
     }
   }
-  Future<void> _manage([Map<String,dynamic>? row])async{
+  Future<void> _manage([Map<String,dynamic>? row,bool invitation=false])async{
     final auth=NeonOriginalSession.auth;
     if(!originalRegistrationWriteQa||busy||auth==null||auth.profile?.globalAdmin!=true)return;
     final name=TextEditingController();
@@ -75,12 +75,12 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
       final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
         final valid=name.text.trim().length>=3&&selected.isNotEmpty&&selected.length<=100&&
           (row!=null||RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email.text.trim()));
-        return AlertDialog(title:Text(row==null?'Novo técnico':'Editar técnico'),
+        return AlertDialog(title:Text(row==null?(invitation?'Solicitar convite':'Novo técnico'):'Editar técnico'),
           content:SizedBox(width:460,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
             TextField(controller:name,maxLength:200,onChanged:(_)=>update((){}),decoration:const InputDecoration(labelText:'Nome completo')),
             if(row==null)...[
               TextField(controller:email,keyboardType:TextInputType.emailAddress,maxLength:254,onChanged:(_)=>update((){}),decoration:const InputDecoration(labelText:'E-mail verificado no Neon Auth')),
-              const Text('A conta deve existir e estar verificada no provedor. O cadastro será criado inativo, sem envio de senha.'),
+              Text(invitation?'Registre a solicitação para uma conta técnica. O e-mail e a senha devem ser configurados e verificados no Neon Auth antes da conclusão. Nenhuma mensagem é enviada automaticamente.':'A conta deve existir e estar verificada no provedor. O cadastro será criado inativo, sem envio de senha.'),
             ],
             const SizedBox(height:12),const Text('Empresas autorizadas',style:TextStyle(fontWeight:FontWeight.bold)),
             if(companies.length<=100)TextButton(onPressed:()=>update((){
@@ -92,13 +92,18 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
             const Text('Perfil: técnico • somente as empresas selecionadas.'),
           ]))),
           actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),
-            FilledButton(onPressed:valid?()=>Navigator.pop(ctx,true):null,child:Text(row==null?'Preparar cadastro':'Confirmar alterações'))]);
+            FilledButton(onPressed:valid?()=>Navigator.pop(ctx,true):null,child:Text(row==null?(invitation?'Registrar solicitação':'Preparar cadastro'):'Confirmar alterações'))]);
       }));
       if(confirmed!=true||!mounted||!identical(auth,NeonOriginalSession.auth)||auth.profile?.globalAdmin!=true)return;
       final ids=selected.toList()..sort();
       if(row==null){
-        await auth.prepareOriginalTechnician(email.text,name.text,ids);
-        _message('Cadastro preparado. Ative o técnico explicitamente após revisar os vínculos.');
+        if(invitation){
+          await auth.createTechnicianInvitation(email.text,name.text,ids);
+          _message('Solicitação registrada. Nenhum e-mail enviado. Verifique a conta no provedor.');
+        }else{
+          await auth.prepareOriginalTechnician(email.text,name.text,ids);
+          _message('Cadastro preparado. Ative o técnico explicitamente após revisar os vínculos.');
+        }
       }else{
         await auth.editOriginalTechnician(row['id'] as String,name.text,ids,active);
         _message('Cadastro atualizado na Central.');
@@ -111,6 +116,58 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
       if(mounted)setState(()=>busy=false);
     }
   }
+  Future<void> _invitations()async{
+    final auth=NeonOriginalSession.auth;
+    if(!originalRegistrationWriteQa||busy||auth==null||auth.profile?.globalAdmin!=true)return;
+    setState(()=>busy=true);
+    var page=0;
+    try{
+      while(mounted&&identical(auth,NeonOriginalSession.auth)&&auth.profile?.globalAdmin==true){
+        final items=await auth.technicianInvitations(limit:pageSize,offset:page);
+        if(!mounted||!identical(auth,NeonOriginalSession.auth))return;
+        final choice=await showDialog<Map<String,String>>(context:context,builder:(ctx)=>AlertDialog(
+          title:const Text('Solicitações de convite'),
+          content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Registros pendentes não representam e-mails enviados. Configure a conta no Neon Auth e confirme a verificação antes de concluir.'),
+            const SizedBox(height:12),
+            if(items.isEmpty)const Text('Nenhuma solicitação nesta página.'),
+            for(final item in items) Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(item['name'] as String,style:const TextStyle(fontWeight:FontWeight.bold)),
+              Text(item['email'] as String),
+              Text(switch(item['status']){'pending'=>'Aguardando verificação','completed'=>'Cadastro concluído','cancelled'=>'Cancelado','expired'=>'Expirado',_=>'Indisponível'}),
+              if(item['status']=='pending'||item['status']=='expired')Wrap(children:[
+                if(item['status']=='pending')TextButton(onPressed:()=>Navigator.pop(ctx,{'action':'complete','id':item['id'] as String}),child:const Text('Concluir cadastro')),
+                TextButton(onPressed:()=>Navigator.pop(ctx,{'action':'cancel','id':item['id'] as String}),child:const Text('Cancelar solicitação')),
+              ])
+            ]))),
+            Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+              TextButton(onPressed:page>0?()=>Navigator.pop(ctx,{'action':'previous'}):null,child:const Text('Anterior')),
+              Text('Página '+(page~/pageSize+1).toString()),
+              TextButton(onPressed:items.length==pageSize&&page<100000?()=>Navigator.pop(ctx,{'action':'next'}):null,child:const Text('Próxima')),
+            ])
+          ]))),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar')),
+            FilledButton(onPressed:()=>Navigator.pop(ctx,{'action':'new'}),child:const Text('Nova solicitação'))]));
+        if(choice==null||!mounted||!identical(auth,NeonOriginalSession.auth)||auth.profile?.globalAdmin!=true)return;
+        final action=choice['action'];
+        if(action=='previous'){page-=pageSize;continue;}
+        if(action=='next'){page+=pageSize;continue;}
+        if(action=='new'){setState(()=>busy=false);await _manage(null,true);return;}
+        if(action!='complete'&&action!='cancel')return;
+        final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+          title:Text(action=='complete'?'Concluir cadastro?':'Cancelar solicitação?'),
+          content:Text(action=='complete'?'A conta deve estar verificada no Neon Auth. O técnico permanecerá inativo até autorização explícita.':'O cancelamento não exclui contas no provedor nem registros existentes.'),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Voltar')),
+            FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar'))]));
+        if(confirmed!=true)continue;
+        if(!mounted||!identical(auth,NeonOriginalSession.auth)||auth.profile?.globalAdmin!=true)return;
+        await auth.finishTechnicianInvitation(choice['id']!,action!);
+        _message(action=='complete'?'Cadastro concluído. Revise e ative o técnico na lista.':'Solicitação cancelada.');
+        if(action=='complete'){await _load(0);if(mounted)setState(()=>busy=true);}
+      }
+    }catch(_){_message('Operação não confirmada. Verifique o provedor e os vínculos antes de tentar novamente.');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
   void _message(String message){
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
   }
@@ -120,6 +177,7 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
     final permitted=NeonOriginalSession.auth?.profile?.globalAdmin==true;
     return Scaffold(appBar:AppBar(title:const Text('Usuários e acessos'),actions:[
       if(originalRegistrationWriteQa)IconButton(onPressed:busy||!permitted?null:()=>_manage(),icon:const Icon(Icons.person_add_alt_1),tooltip:'Novo técnico'),
+      if(originalRegistrationWriteQa)IconButton(onPressed:busy||!permitted?null:()=>_invitations(),icon:const Icon(Icons.mail_outline),tooltip:'Solicitações de convite'),
       IconButton(onPressed:busy||!permitted?null:()=>_load(offset),icon:const Icon(Icons.refresh),tooltip:'Atualizar')
     ]),body:!permitted?const Center(child:Text('Acesso restrito à administração.')):
       busy?const Center(child:CircularProgressIndicator()):
