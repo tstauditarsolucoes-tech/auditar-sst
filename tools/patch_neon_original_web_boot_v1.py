@@ -100,6 +100,32 @@ def self_test_guards():
     assert "sstWebFoundation.kIsWeb ? 'web' : Platform.operatingSystem" in guard_platform(s)
     assert guard_platform("final x=42;")=="final x=42;"
 
+def pin_web_adapter(s):
+    # Lab 48520055645: 1.0.0 failed open; 1.3.2 passed transaction/reopen.
+    pattern=r'(?m)^  sqflite_common_ffi_web:[^\n]*$'
+    hits=list(re.finditer(pattern,s))
+    if len(hits)>1:
+        raise ValueError('Duplicate Web adapter dependency')
+    if hits:
+        return re.sub(pattern,'  sqflite_common_ffi_web: 1.3.2',s)
+    if s.count('\ndependencies:\n')!=1:
+        raise ValueError('Dependencies marker missing')
+    return s.replace('\ndependencies:\n','\ndependencies:\n  sqflite_common_ffi_web: 1.3.2\n',1)
+
+def self_test_pin():
+    initial='name: test\ndependencies:\n  sqflite: any\n'
+    expected='name: test\ndependencies:\n  sqflite_common_ffi_web: 1.3.2\n  sqflite: any\n'
+    assert pin_web_adapter(initial)==expected
+    assert pin_web_adapter(expected.replace('1.3.2','1.0.0'))==expected
+    assert pin_web_adapter(expected)==expected
+    try:
+        pin_web_adapter(expected+'  sqflite_common_ffi_web: 1.0.0\n')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Duplicate adapter accepted')
+    print('ORIGINAL_WEB_ADAPTER_PIN_SELF_TEST_OK')
+
 def apply(root):
     main=root/'lib/main.dart'
     pub=root/'pubspec.yaml'
@@ -109,32 +135,21 @@ def apply(root):
             continue
         original=p.read_text(encoding='utf-8')
         value=change_main(original) if p==main else original
-        # Only the original login and splash use Windows-style layout.
-        # Other predicates remain false on Web to avoid native execution.
         ui=p.name in ('login_screen.dart','splash_screen.dart')
         value=guard_platform(value,windows_layout=ui)
         if value!=original:changed[p]=value
     print('ORIGINAL_WEB_PLATFORM_ADAPTED_FILES',len(changed))
-    s=pub.read_text(encoding='utf-8')
-    # Chrome lab 48520055645: 1.0.0 failed open with sqlite3 3.9.3;
-    # 1.3.2 passed create, transaction, close and reopen. Pin Web only.
-    if re.search(r'(?m)^  sqflite_common_ffi_web:',s):
-        s=re.sub(r'(?m)^  sqflite_common_ffi_web:[^\n]*
-        if s.count('\ndependencies:\n')!=1:raise ValueError('Dependencies marker missing')
-        s=s.replace('\ndependencies:\n','\ndependencies:\n  sqflite_common_ffi_web: 1.3.2\n',1)
-    changed[pub]=s
+    changed[pub]=pin_web_adapter(pub.read_text(encoding='utf-8'))
     for p,s in changed.items():p.write_text(s,encoding='utf-8',newline='\n')
     print('ORIGINAL_WEB_QA_BOOT_ADAPTED; original root/login/splash kept; runtime pending')
 
 if __name__=='__main__':
-    self_test_guards();p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
-,'  sqflite_common_ffi_web: 1.3.2',s)
-    else:
-        if s.count('\ndependencies:\n')!=1:raise ValueError('Dependencies marker missing')
-        s=s.replace('\ndependencies:\n','\ndependencies:\n  sqflite_common_ffi_web: 1.3.2\n',1)
-    changed[pub]=s
-    for p,s in changed.items():p.write_text(s,encoding='utf-8',newline='\n')
-    print('ORIGINAL_WEB_QA_BOOT_ADAPTED; original root/login/splash kept; runtime pending')
-
-if __name__=='__main__':
-    self_test_guards();p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
+    self_test_guards()
+    self_test_pin()
+    p=argparse.ArgumentParser()
+    p.add_argument('app',type=Path,nargs='?')
+    p.add_argument('--self-test',action='store_true')
+    args=p.parse_args()
+    if not args.self_test:
+        if args.app is None:p.error('app is required')
+        apply(args.app)
