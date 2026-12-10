@@ -34,19 +34,25 @@ def change_main(s):
 Future<void> _originalWebSqliteSmoke() async {
   const name = 'sst-web-ci-synthetic-sqlite-v1.db';
   final factory = databaseFactoryFfiWeb;
+  var phase = 'delete-before';
   try {
     await factory.deleteDatabase(name);
+    phase = 'open';
     final db = await factory.openDatabase(name);
     try {
+      phase = 'create';
       await db.execute('CREATE TABLE probe (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+      phase = 'transaction';
       await db.transaction((tx) async {
         await tx.insert('probe', {'id': 1, 'value': 'sst-ci-only'});
       });
     } finally {
       await db.close();
     }
+    phase = 'reopen';
     final reopened = await factory.openDatabase(name);
     try {
+      phase = 'read';
       final rows = await reopened.query('probe');
       if (rows.length != 1 || rows.single['value'] != 'sst-ci-only') {
         throw StateError('SQLite re-open check failed');
@@ -54,33 +60,63 @@ Future<void> _originalWebSqliteSmoke() async {
     } finally {
       await reopened.close();
     }
+    phase = 'delete-after';
     await factory.deleteDatabase(name);
     debugPrint('ORIGINAL_WEB_SQLITE_REOPEN_OK');
-  } catch (error) {
-    debugPrint('ORIGINAL_WEB_SQLITE_REOPEN_FAILED: ${error.runtimeType}');
+  } catch (error, stack) {
+    debugPrint('ORIGINAL_WEB_SQLITE_REOPEN_FAILED: $phase: $error');
+    debugPrint('ORIGINAL_WEB_SQLITE_STACK: $stack');
   }
 }
 """)
 
-def guard_platform(s):
-    # Guard all OS predicates in the two original entry screens. Preserve
-    # Windows layout for Web, and do not call dart:io Platform in Chrome.
-    if re.search(r'\bPlatform\.isWindows\b',s):
-        s=re.sub(r'\bPlatform\.isWindows\b','(kIsWeb || Platform.isWindows)',s)
-    for name in ('Android','IOS','MacOS','Linux','Fuchsia'):
-        s=re.sub(r'\bPlatform\.is'+name+r'\b','(!kIsWeb && Platform.is'+name+')',s)
-    if "kIsWeb" in s and not re.search(r"import\s+['\"]package:flutter/foundation.dart['\"]",s):
-        s="import 'package:flutter/foundation.dart' show kIsWeb;\n"+s
-    return s
+def guard_platform(s, *, windows_layout=False):
+    # Apply only to the generated browser candidate. Native assembly is saved
+    # first. Use Windows layout only in UI, not in filesystem/service code.
+    # Dart IO's OS predicates throw on the browser.
+    pat=r'\bPlatform\.is(Windows|Android|IOS|MacOS|Linux|Fuchsia)\b'
+    def replace(m):
+        value=m.group(0)
+        if m.group(1)=='Windows' and windows_layout:
+            return '(sstOriginalIsWeb || '+value+')'
+        return '(!sstOriginalIsWeb && '+value+')'
+    out=re.sub(pat,replace,s)
+    out=re.sub(r'\bPlatform\.operatingSystemVersion\b',
+        "(sstOriginalIsWeb ? 'browser' : Platform.operatingSystemVersion)",out)
+    out=re.sub(r'\bPlatform\.operatingSystem\b',
+        "(sstOriginalIsWeb ? 'web' : Platform.operatingSystem)",out)
+    if out!=s:
+        # Alias avoids conflicts with existing imports or local declarations.
+        # Insert after a library directive if one exists.
+        directive="import 'package:flutter/foundation.dart' as sstWebFoundation;\n"
+        out=out.replace('sstOriginalIsWeb','sstWebFoundation.kIsWeb')
+        library=re.search(r'(?m)^library\s+[^;]*;\s*',out)
+        if library:out=out[:library.end()]+'\n'+directive+out[library.end():]
+        else:out=directive+out
+    return out
+
+def self_test_guards():
+    s="import 'dart:io';\nfinal a=Platform.isWindows; final b=Platform.isAndroid; final c=Platform.operatingSystem;"
+    assert '(!sstWebFoundation.kIsWeb && Platform.isWindows)' in guard_platform(s)
+    assert '(sstWebFoundation.kIsWeb || Platform.isWindows)' in guard_platform(s,windows_layout=True)
+    assert "sstWebFoundation.kIsWeb ? 'web' : Platform.operatingSystem" in guard_platform(s)
+    assert guard_platform("final x=42;")=="final x=42;"
 
 def apply(root):
     main=root/'lib/main.dart'
-    login=root/'lib/screens/login_screen.dart'
-    splash=root/'lib/screens/splash_screen.dart'
     pub=root/'pubspec.yaml'
-    changed={main:change_main(main.read_text(encoding='utf-8'))}
-    for p in (login,splash):
-        changed[p]=guard_platform(p.read_text(encoding='utf-8'))
+    changed={}
+    for p in sorted((root/'lib').rglob('*.dart')):
+        if 'neon_pilot' in p.relative_to(root/'lib').parts:
+            continue
+        original=p.read_text(encoding='utf-8')
+        value=change_main(original) if p==main else original
+        # Only the three original entry UI files use Windows-style layout.
+        # Other predicates remain false on Web to avoid native execution.
+        ui=p.name in ('login_screen.dart','splash_screen.dart','home_screen.dart')
+        value=guard_platform(value,windows_layout=ui)
+        if value!=original:changed[p]=value
+    print('ORIGINAL_WEB_PLATFORM_ADAPTED_FILES',len(changed))
     s=pub.read_text(encoding='utf-8')
     if not re.search(r'(?m)^  sqflite_common_ffi_web:',s):
         if s.count('\ndependencies:\n')!=1:raise ValueError('Dependencies marker missing')
@@ -90,4 +126,4 @@ def apply(root):
     print('ORIGINAL_WEB_QA_BOOT_ADAPTED; original root/login/splash kept; runtime pending')
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
+    self_test_guards();p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
