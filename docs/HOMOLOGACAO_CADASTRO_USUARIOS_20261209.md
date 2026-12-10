@@ -80,3 +80,15 @@ Decisões:
 - O cliente de status foi preparado, mas os botões ainda não foram liberados na interface original. O cache SQLite da versão original deve ser conciliado sem apagar relatórios locais; a política atual rejeita empresas fora do escopo.
 - O inventário original comprova a existência de ADM, técnico e opção todas as empresas na base auditada, não comprova permissões granulares em versões posteriores. Não se inventaram novas permissões. Novos ADM e acesso técnico global continuam fechados até definição segura.
 - Ainda falta host de cadastro isolado com autenticação real, provisionamento de conta por convite/verificação e teste final instalado em Android, Windows e Chrome. Nenhum deploy ou alteração da branch compartilhada, Apps Script, IA ou Painel do Cliente.
+
+## Quarta rodada — escopo de ADM e conciliação local (09/12/2026)
+
+- 158a96e / 88c3aa9: migração 096 e testes de escopo. O ADM deve possuir vínculo administrativo explícito nas empresas selecionadas e no conjunto de vínculos do técnico a ser editado. Revogar um técnico permanece possível quando uma empresa previamente vinculada está arquivada; ativar com empresa arquivada continua proibido.
+- d274e92 / 1ec3f91 / 0d11605: conciliação de nome, CNPJ, cidade e UF no SQLite, baseada no último valor central confirmado, com transação e identificação de conta/época. Divergências locais são preservadas e campos opcionais ausentes na Central não são limpos automaticamente. Nenhuma exclusão de empresa, inspeção, rascunho ou fila. Teste Dart com SQLite isolado incluído no CI.
+- 6f79ebf: seleção em lote das empresas atuais no formulário original e desativação confirmada de técnico que tenha empresa vinculada indisponível. Não é uma permissão automática para empresas futuras.
+
+Evidências:
+- Migração 096 aplicada na branch Neon exclusiva br-nameless-hat-beir83ow; os seis testes SQL de cadastro, e-mail, privilégios, ciclo, sessão e escopo passaram novamente. Fixtures revertidos.
+- CI 48435724096: roteador e montagem/verificação dos métodos originais aprovados. A análise Flutter e regressão SQLite devem ser verificadas pelo resultado final desse run.
+- A conciliação mantém a proteção existente: se o banco local contém empresa fora do escopo autenticado, o login não libera aquele banco. Não substituir essa proteção por simples ocultação de linha, pois relatórios e consultas locais podem depender do vínculo. A ação de arquivamento de empresa na UI continua fechada até validação de isolamento de todos os leitores originais.
+- Não foram habilitados acesso global dinâmico de técnico, criação de novo ADM, convites reais nem publicação. O formulário oferece seleção explícita de empresas atuais, não equivalência ao allCompanies original. Nenhuma conta real ou configuração do host foi modificada.
