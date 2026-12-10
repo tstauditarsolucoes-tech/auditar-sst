@@ -31,7 +31,7 @@ jobs:
           cp feature_sources/neon_{device_auth,device_auth_test,sync_transport,original_session,original_auth_native,original_auth_web,browser_transport,browser_transport_test}_v1.dart .qa_cipa_staff/lib/neon_pilot/
           mkdir -p .qa_cipa_staff/test
           mv .qa_cipa_staff/lib/neon_pilot/neon_browser_transport_test_v1.dart .qa_cipa_staff/test/browser_transport_test.dart
-          sed -i "s#import 'neon_browser_transport_v1.dart';#import '../lib/neon_pilot/neon_browser_transport_v1.dart';#;s#import 'neon_sync_transport_v1.dart';#import '../lib/neon_pilot/neon_sync_transport_v1.dart';#" .qa_cipa_staff/test/browser_transport_test.dart
+          sed -i "s#import 'neon_browser_transport_v1.dart';#import 'package:cipa_staff_qa/neon_pilot/neon_browser_transport_v1.dart';#;s#import 'neon_sync_transport_v1.dart';#import 'package:cipa_staff_qa/neon_pilot/neon_sync_transport_v1.dart';#" .qa_cipa_staff/test/browser_transport_test.dart
           cat > .qa_cipa_staff/pubspec.yaml <<'EOF'
           name: cipa_staff_qa
           publish_to: none
