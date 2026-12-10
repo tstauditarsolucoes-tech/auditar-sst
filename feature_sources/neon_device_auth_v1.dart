@@ -324,6 +324,31 @@ class NeonDeviceAuth {
     if(fresh.entries.any((e)=>sha256.convert(e.value).toString()!=hashes[e.key]))_denied('operation_conflict');
     return _cipaRecommendation(originalCompany,mandateId,observationId,data:{'status':'Validado','feedback':note,'expectedReviewId':reviewId,'expectedEvidenceId':reportId,'beforeSha256':hashes['before'],'afterSha256':hashes['after'],'confirmed':true},validate:true);
   }
+  Future<Map<String,dynamic>> cipaActivateMemberAccess(String originalCompany,{required String mandateId,required String memberId,required String subject,required String workerId,required String role,required String representation,required String jobTitle,required bool confirmed})async{
+    if(!confirmed||!_companyUuid.hasMatch(subject)||workerId.isEmpty||workerId.length>200||workerId.trim()!=workerId||!const ['Presidente','Vice-presidente','Titular','Suplente','Secretário','Membro designado'].contains(role)||!const ['Empregador','Empregados','Designado'].contains(representation)||(role=='Membro designado')!=(representation=='Designado')||jobTitle.length>160)_denied('invalid_request');
+    return _cipaMemberAccess(originalCompany,mandateId,memberId,true,{'subject':subject,'workerId':workerId,'role':role,'representation':representation,'jobTitle':jobTitle.trim(),'confirmed':true});
+  }
+  Future<Map<String,dynamic>> cipaRevokeMemberAccess(String originalCompany,{required String mandateId,required String memberId,required String reason,required bool confirmed})async{
+    final note=reason.trim();
+    if(!confirmed||note.length<8||note.length>500)_denied('invalid_request');
+    return _cipaMemberAccess(originalCompany,mandateId,memberId,false,{'reason':note,'confirmed':true});
+  }
+  Future<Map<String,dynamic>> _cipaMemberAccess(String originalCompany,String mandateId,String memberId,bool activate,Map<String,dynamic> data)async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null)_denied('authentication_required');
+    if(p.globalAdmin!=true)_denied('forbidden');
+    final matches=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&c.role=='auditar_admin').toList();
+    if(matches.length!=1)_denied('forbidden');
+    if(!_companyUuid.hasMatch(mandateId)||!_companyUuid.hasMatch(memberId))_denied('invalid_request');
+    final company=matches.single.id;
+    _claims(t);
+    try{
+      final r=await _request('POST','/api/v1/cipa/staff/companies/'+company+'/mandates/'+mandateId+'/member-access/'+memberId+(activate?'/activate':'/revoke'),t,jsonEncode(data),external:true);
+      if(g!=_generation||_profile?.account!=p.account||_profile?.globalAdmin!=true)_denied('session_closed');
+      if(r['companyId']!=company||r['mandateId']!=mandateId||r['memberId']!=memberId||r['active']!=activate)_denied('invalid_response');
+      return Map.unmodifiable(r);
+    }on CentralSyncException catch(e){if(g==_generation&&e.code=='authentication_required')logout();rethrow;}
+  }
   // Staff review cannot impersonate a member or alter the validated minutes.
   Future<Map<String,dynamic>> cipaReviewAction(String originalCompany,{required String mandateId,required String actionId,required int baseVersion,required String decision,required String reviewNote,required bool confirmed})async{
     final note=reviewNote.trim();

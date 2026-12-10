@@ -18,6 +18,8 @@ function route(path){
  if(!validId.test(company))return null;
  const tail=rest.join('/');
  if(tail==='overview'||tail==='mandates')return {company,tail,method:'GET'};
+ const account=new RegExp('^mandates/('+uuid+')/member-access/('+uuid+')/(activate|revoke)$').exec(tail);
+ if(account)return {company,tail,mandate:account[1],member:account[2],account:account[3],method:'POST'};
  let m=new RegExp('^mandates/('+uuid+')/(member-profiles|meetings|work-actions|inspection-schedules)$').exec(tail);
  if(m)return {company,tail,mandate:m[1],method:'GET'};
  m=new RegExp('^mandates/('+uuid+')/(member-profiles|meetings)/('+uuid+')$').exec(tail);
@@ -45,11 +47,23 @@ export function createHostedCipaStaff({env,Pool,jose,preflight=checkNativeDataba
   if(r.company!==env.SST_CIPA_QA_COMPANY||r.mandate&&r.mandate!==env.SST_CIPA_QA_MANDATE||r.meeting&&r.meeting!==env.SST_CIPA_QA_MEETING||r.observation&&r.observation!==env.SST_CIPA_QA_OBSERVATION||r.correction&&r.correction!==env.SST_CIPA_QA_CORRECTION)return fail(403,'forbidden');
   if(request.method!==r.method&&request.method!==r.alternate)return fail(405,'method_not_allowed');
   if(request.method!=='GET'&&env.SST_CIPA_STAFF_WRITE_QA!=='true')return fail(503,'write_disabled');
+  if(r.account&&(env.SST_CIPA_ACCOUNT_WRITE_QA!=='true'||!validId.test(env.SST_CIPA_QA_ACCOUNT_MEMBER??'')||!validId.test(env.SST_CIPA_QA_ACCOUNT_SUBJECT??'')))return fail(503,'account_write_disabled');
+  if(r.account&&r.member!==env.SST_CIPA_QA_ACCOUNT_MEMBER)return fail(403,'forbidden');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let pool;
   try{
-   let validation=null,reviewBody=null;
+   let validation=null,reviewBody=null,accountBody=null;
+   if(r.account){
+    if(!request.headers.get('content-type')?.startsWith('application/json'))return fail(400,'invalid_account');
+    const raw=await request.text();if(raw.length>5000)return fail(400,'invalid_account');
+    try{accountBody=JSON.parse(raw);}catch{return fail(400,'invalid_account');}
+    const b=accountBody,roles=['Presidente','Vice-presidente','Titular','Suplente','Secretário','Membro designado'];
+    if(!b||typeof b!=='object'||Array.isArray(b)||b.confirmed!==true)return fail(400,'invalid_account');
+    if(r.account==='activate'){
+     if(Object.keys(b).some(k=>!['subject','workerId','role','representation','jobTitle','confirmed'].includes(k))||b.subject!==env.SST_CIPA_QA_ACCOUNT_SUBJECT||typeof b.workerId!=='string'||b.workerId.trim()!==b.workerId||b.workerId.length<1||b.workerId.length>200||!roles.includes(b.role)||!['Empregador','Empregados','Designado'].includes(b.representation)||(b.role==='Membro designado')!==(b.representation==='Designado')||typeof b.jobTitle!=='string'||b.jobTitle.length>160)return fail(400,'invalid_account');
+    }else if(Object.keys(b).some(k=>!['reason','confirmed'].includes(k))||typeof b.reason!=='string'||b.reason.trim().length<8||b.reason.trim().length>500)return fail(400,'invalid_account');
+   }
    if(r.review){
     const raw=await request.text();if(raw.length>10000)return fail(400,'invalid_review');
     try{reviewBody=JSON.parse(raw);}catch{return fail(400,'invalid_review');}
@@ -80,6 +94,14 @@ export function createHostedCipaStaff({env,Pool,jose,preflight=checkNativeDataba
     }
     return fn(q);
    });
+   if(r.account){
+    try{
+     const b=accountBody,activate=r.account==='activate';
+     const result=await scoped(subject,async q=>(await q(activate?'SELECT auditar_sst.cipa_member_account_prepare_v1($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8,$9::boolean) AS result':'SELECT auditar_sst.cipa_member_access_revoke_v1($1::uuid,$2::uuid,$3::uuid,$4,$5::boolean) AS result',activate?[r.company,r.mandate,r.member,b.subject,b.workerId,b.role,b.representation,b.jobTitle,true]:[r.company,r.mandate,r.member,b.reason.trim(),true])).rows[0]?.result);
+     if(result?.ok!==true||result.companyId!==r.company||result.mandateId!==r.mandate||result.memberId!==r.member||result.active!==activate)return fail(503,'invalid_account_response');
+     return Response.json(result,{status:200,headers});
+    }catch(e){return fail(e?.code==='42501'?403:['23505','23514'].includes(e?.code)?409:e?.code==='22023'?400:503,'account_unavailable');}
+   }
    const translated=new URL(u);translated.pathname='/api/v1/companies/'+r.company+'/cipa/'+r.tail;
    const router=createCipaStaffRouter({verify:async t=>{if(t!==token)throw deny();return subject;},transaction:scoped});
    const reviewHeaders=new Headers(request.headers);reviewHeaders.delete('content-length');

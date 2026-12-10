@@ -6,12 +6,12 @@ const c='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',m='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbb
 const env={SST_CIPA_STAFF_HOST_QA:'true',SST_NATIVE_ENABLED:'true',SST_ENVIRONMENT:'homologacao',NEON_BRANCH_ID:'br-noisy-mode-bess53yc',SST_CIPA_QA_COMPANY:c,SST_CIPA_QA_MANDATE:m,SST_CIPA_QA_MEETING:meeting,SST_DATABASE_URL:'postgresql://auditar_sst_native_login:qa@ep-divine-butterfly-bea0o7k0.c-9.us-east-2.aws.neon.tech/neondb'};
 const path='/api/v1/cipa/staff/companies/'+c+'/';
 const req=(tail,method='GET',data,token='qa.qa.qa')=>new Request(origin+path+tail,{method,headers:{authorization:'Bearer '+token,...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
-function setup({settings=env,denied=false,photo=null,review=null}={}){
+function setup({settings=env,denied=false,photo=null,review=null,account=null}={}){
  let opened=0,closed=0;const operations=[];
  const h=createHostedCipaStaff({env:settings,Pool:class{constructor(){opened++;}async end(){closed++;}},preflight:async()=>({ok:true}),makeAuth:()=>({verify:async token=>{if(token!=='qa.qa.qa')throw Error();return 'qa-staff';}}),makeDatabase:()=>({transaction:async(s,fn)=>fn(async(sql,args)=>{
   assert.equal(s,'qa-staff');assert.equal(args[0],c);
   if(sql.includes('cipa_staff_overview_v1')){if(denied)throw Object.assign(Error(),{code:'42501'});return {rows:[{result:{ok:true,elections:[],mandateLinks:[]}}]};}
-  operations.push({sql,args});return {rows:[{result:photo&&sql.includes('cipa_correction_photos_v1')?photo:review&&sql.includes('cipa_recommendation_v1')?review:{ok:true,items:[]}}]};
+  operations.push({sql,args});return {rows:[{result:photo&&sql.includes('cipa_correction_photos_v1')?photo:review&&sql.includes('cipa_recommendation_v1')?review:account&&sql.includes('cipa_member_account_prepare_v1')?account:{ok:true,items:[]}}]};
  })})});
  return {h,operations,counts:()=>({opened,closed})};
 }
@@ -69,4 +69,16 @@ test('final photo validation closed by default and binds hashes before review',a
  assert.equal(a.operations.filter(x=>x.sql.includes('cipa_recommendation_v1')).length,0);
  assert.equal((await a.h(req(tail+'validate','POST',body))).status,200);
  const op=a.operations.find(x=>x.sql.includes('cipa_recommendation_v1'));assert.ok(op);assert.equal(JSON.parse(op.args[3]).expectedEvidenceId,member);
+});
+
+test('member access only explicit QA scope and separate activation gate',async()=>{
+ const settings={...env,SST_CIPA_STAFF_WRITE_QA:'true',SST_CIPA_QA_ACCOUNT_MEMBER:member,SST_CIPA_QA_ACCOUNT_SUBJECT:meeting};
+ const tail='mandates/'+m+'/member-access/'+member+'/activate';
+ const body={subject:meeting,workerId:'qa-worker',role:'Titular',representation:'Empregados',jobTitle:'QA',confirmed:true};
+ const closed=setup({settings});assert.equal((await closed.h(req(tail,'POST',body))).status,503);
+ const a=setup({settings:{...settings,SST_CIPA_ACCOUNT_WRITE_QA:'true'},account:{ok:true,companyId:c,mandateId:m,memberId:member,active:true}});
+ assert.equal((await a.h(req(tail,'POST',{...body,subject:c}))).status,400);
+ assert.equal((await a.h(req(tail,'POST',{...body,confirmed:false}))).status,400);
+ assert.equal((await a.h(req(tail,'POST',body))).status,200);
+ assert.equal(a.operations.filter(x=>x.sql.includes('cipa_member_account_prepare_v1')).length,1);
 });
