@@ -1,0 +1,18 @@
+name: SST - homologacao email PDF sem envio real
+on:
+  push:
+    branches: ['feature/sst-email-relatorios']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --version
+      - run: node --test central_neon/original-report-email*.test.mjs central_neon/neon-functions-adapter-v1.test.mjs
+      - run: node --check central_neon/neon-functions-entry-v1.mjs
