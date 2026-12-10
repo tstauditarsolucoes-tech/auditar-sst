@@ -1,7 +1,7 @@
 name: SST - Web preflight isolated
 on:
   push:
-    branches: ['feature/sst-web-original']
+    branches: ['feature/sst-web-original', 'feature/sst-coordenacao-integrada-20261210']
     paths:
       - '.github/workflows/test-web-original-preflight.yml'
       - 'tools/patch_neon_original_entry_qa_v1.py'
@@ -24,6 +24,6 @@ jobs:
           node --check tools/test_original_web_runtime_v1.mjs
       - name: Test original user directory and separate editor
         run: |
-          PYTHONPATH=tools python3 -c 'from patch_neon_original_entry_qa_v1 import self_test_users_screen; self_test_users_screen()'
+          PYTHONPATH=tools python3 -c 'from patch_neon_original_entry_qa_v1 import test_original_users_screen_binding; test_original_users_screen_binding()'
       - name: Validate publication packaging with synthetic files
         run: python3 tools/package_original_web_v1.py --self-test

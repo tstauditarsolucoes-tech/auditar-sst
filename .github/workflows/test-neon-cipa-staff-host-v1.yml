@@ -1,7 +1,7 @@
 name: SST - Minha CIPA acesso administrativo Neon QA
 on:
   push:
-    branches: ['feature/sst-minha-cipa', 'feature/neon-central-integracao-20261207']
+    branches: ['feature/sst-minha-cipa', 'feature/neon-central-integracao-20261207', 'feature/sst-coordenacao-integrada-20261210']
     paths:
       - 'central_neon/cipa-*.mjs'
       - 'central_neon/neon-functions-entry-v1.mjs'

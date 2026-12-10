@@ -108,3 +108,5 @@ jobs:
           assert.equal(r.invalidJwtRejected,5);
           for(const k of ['syntheticOnly','signedJwt','immutableRetry','integrity','fallback','revocation','crossCompany','wrongDatabase'])assert.equal(r[k],true,k);
           JS
+
+# Coordination QA: execute this suite against the common integrated snapshot.

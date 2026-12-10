@@ -3347,3 +3347,5 @@ jobs:
           path: .qa_web_diagnostic/
           if-no-files-found: warn
           retention-days: 3
+
+# Coordination QA: execute this suite against the common integrated snapshot.

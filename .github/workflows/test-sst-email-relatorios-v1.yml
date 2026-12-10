@@ -1,7 +1,7 @@
 name: SST - homologacao email PDF sem envio real
 on:
   push:
-    branches: ['feature/sst-email-relatorios']
+    branches: ['feature/sst-email-relatorios', 'feature/sst-coordenacao-integrada-20261210']
   workflow_dispatch:
 permissions:
   contents: read

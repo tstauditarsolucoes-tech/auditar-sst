@@ -23,3 +23,5 @@ jobs:
         with:
           persist-credentials: false
       - run: node --test central_neon/cloudflare-r2-media-v1.test.mjs central_neon/cloudflare-r2-recovery-v1.test.mjs central_neon/internal-correction-media-object-bridge-v1.test.mjs central_neon/private-media.test.mjs central_neon/private-media-route.test.mjs central_neon/private-media-postgres.test.mjs central_neon/cloudflare-r2-private-route-v1.test.mjs central_neon/cloudflare-worker-adapter.test.mjs central_neon/cloudflare-r2-ronda-external-v1.test.mjs central_neon/cloudflare-r2-external-write-v1.test.mjs central_neon/external-report-object-bridge-v1.test.mjs central_neon/external-photo-object-bridge-v1.test.mjs
+
+# Coordination QA: execute this suite against the common integrated snapshot.

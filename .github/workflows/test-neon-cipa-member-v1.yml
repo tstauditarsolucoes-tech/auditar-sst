@@ -1,7 +1,7 @@
 name: SST - Minha CIPA tela original Neon
 on:
   push:
-    branches: ['feature/neon-central-integracao-20261207', 'feature/sst-minha-cipa']
+    branches: ['feature/neon-central-integracao-20261207', 'feature/sst-minha-cipa', 'feature/sst-coordenacao-integrada-20261210']
     paths:
       - 'feature_sources/*cipa_member*'
       - 'feature_sources/neon_cipa_minutes_draft*'
