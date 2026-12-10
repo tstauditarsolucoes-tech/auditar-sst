@@ -40,16 +40,24 @@ void main(){
   test('original QA company selector uses authenticated profile only',() async{
     sqfliteFfiInit();
     final folder=await Directory.systemTemp.createTemp('auditar-qa-');
-    const company=DeviceCompany('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Empresa QA','technician','original-company');
+    const company=DeviceCompany('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Empresa QA','technician','original-company',cnpj:'11222333000181',city:'Parnaíba',uf:'PI');
     final p=DeviceProfile('qa-account','QA','tecnico',[company],legacyUserId:'qa-user');
     final name=originalQaDatabaseName(p,epoch);
     final db=await databaseFactoryFfi.openDatabase(folder.path+Platform.pathSeparator+name);
     try{
+      // A stale fixture must fail closed, just as a stale application schema would.
       await db.execute('CREATE TABLE companies(id TEXT PRIMARY KEY,name TEXT NOT NULL,cnpj TEXT,notes TEXT DEFAULT "")');
+      await expectLater(seedOriginalQaCompanies(db,p,epoch,authorized:()=>true),throwsStateError);
+      expect(await db.query('companies'),isEmpty);
+      await db.execute('ALTER TABLE companies ADD COLUMN city TEXT');
+      await db.execute('ALTER TABLE companies ADD COLUMN uf TEXT');
       await seedOriginalQaCompanies(db,p,epoch,authorized:()=>true);
       final first=await db.query('companies');
       expect(first.single['id'],'original-company');
       expect(first.single['name'],'Empresa QA');
+      expect(first.single['cnpj'],'11222333000181');
+      expect(first.single['city'],'Parnaíba');
+      expect(first.single['uf'],'PI');
       await db.update('companies',{'notes':'preserved'});
       await seedOriginalQaCompanies(db,p,epoch,authorized:()=>true);
       expect((await db.query('companies')).single['notes'],'preserved');
