@@ -313,6 +313,17 @@ class NeonDeviceAuth {
     }
     return Map.unmodifiable(out);
   }
+  Future<Map<String,dynamic>> cipaValidateCorrection(String originalCompany,{required String mandateId,required String observationId,required String reviewId,required String reportId,required Map<String,Uint8List> viewedPhotos,required String feedback,required bool confirmed})async{
+    final note=feedback.trim();
+    if(!confirmed||note.length<8||note.length>1600||!_companyUuid.hasMatch(reviewId)||!_companyUuid.hasMatch(reportId)||viewedPhotos.length!=2||!viewedPhotos.containsKey('before')||!viewedPhotos.containsKey('after'))_denied('invalid_request');
+    final hashes={for(final phase in ['before','after'])phase:sha256.convert(viewedPhotos[phase]!).toString()};
+    if(hashes['before']==hashes['after'])_denied('invalid_request');
+    final g=_generation;
+    final fresh=await cipaCorrectionPhotoPair(originalCompany,mandateId:mandateId,observationId:observationId,reportId:reportId);
+    if(g!=_generation)_denied('session_closed');
+    if(fresh.entries.any((e)=>sha256.convert(e.value).toString()!=hashes[e.key]))_denied('operation_conflict');
+    return _cipaRecommendation(originalCompany,mandateId,observationId,data:{'status':'Validado','feedback':note,'expectedReviewId':reviewId,'expectedEvidenceId':reportId,'beforeSha256':hashes['before'],'afterSha256':hashes['after'],'confirmed':true},validate:true);
+  }
   // Staff review cannot impersonate a member or alter the validated minutes.
   Future<Map<String,dynamic>> cipaReviewAction(String originalCompany,{required String mandateId,required String actionId,required int baseVersion,required String decision,required String reviewNote,required bool confirmed})async{
     final note=reviewNote.trim();
@@ -329,7 +340,7 @@ class NeonDeviceAuth {
     if(!confirmed||!const ['Em análise','Orientado'].contains(status)||note.length<8||note.length>1600||(expectedReviewId!=null&&!_companyUuid.hasMatch(expectedReviewId)))_denied('invalid_request');
     return _cipaRecommendation(originalCompany,mandateId,observationId,data:{'status':status,'feedback':note,'expectedReviewId':expectedReviewId});
   }
-  Future<Map<String,dynamic>> _cipaRecommendation(String originalCompany,String mandateId,String observationId,{Map<String,dynamic>? data})async{
+  Future<Map<String,dynamic>> _cipaRecommendation(String originalCompany,String mandateId,String observationId,{Map<String,dynamic>? data,bool validate=false})async{
     final t=_token,p=_profile,g=_generation;
     if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
     final companies=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&const ['technician','auditar_admin'].contains(c.role)).toList();
@@ -348,8 +359,11 @@ class NeonDeviceAuth {
       final o=result['observation'],reports=result['reports'],history=result['history'];
       if(o is! Map<String,dynamic>||o['id']!=observationId||o['company_id']!=company||o['mandate_id']!=mandateId||!const ['Recebido','Em análise','Orientado','Validado'].contains(o['status'])||result['canReview']!=true||reports is! List||reports.length>200||history is! List||history.length>200||(o['review_id']!=null&&(o['review_id'] is! String||!_companyUuid.hasMatch(o['review_id'] as String))))_denied('invalid_response');
       if(data==null)return result;
-      if(o['review_id']!=data['expectedReviewId']||!(o['status']=='Recebido'||(const ['Em análise','Orientado'].contains(o['status'])&&data['status']=='Orientado')))_denied('operation_conflict');
-      final saved=await _request('POST',path+'/review',t,jsonEncode(data),external:true);
+      if(o['review_id']!=data['expectedReviewId'])_denied('operation_conflict');
+      if(validate){
+        if(o['status']!='Orientado'||reports.whereType<Map>().where((r)=>r['id']==data['expectedEvidenceId']&&r['review_id']==o['review_id']).length!=1)_denied('operation_conflict');
+      }else if(!(o['status']=='Recebido'||(const ['Em análise','Orientado'].contains(o['status'])&&data['status']=='Orientado')))_denied('operation_conflict');
+      final saved=await _request('POST',path+(validate?'/validate':'/review'),t,jsonEncode(data),external:true);
       if(!active())_denied('session_closed');
       if(saved['id']!=observationId||saved['status']!=data['status']||saved['reviewId'] is! String||!_companyUuid.hasMatch(saved['reviewId'] as String)||saved['reviewId']==data['expectedReviewId'])_denied('invalid_response');
       return saved;

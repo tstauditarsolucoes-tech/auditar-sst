@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../neon_pilot/neon_original_session_v1.dart';
 import '../neon_pilot/neon_device_auth_v1.dart';
@@ -42,9 +43,15 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
  bool reviewConfirmed=false;
  Map<String,Uint8List> reviewPhotos={};
  String? photosReport;
+ bool photosConfirmed=false;
+ bool get currentPhotoPair{
+  final o=recommendation?['observation'];
+  return o is Map&&o['status']=='Orientado'&&photosReport!=null&&reviewPhotos.length==2&&((recommendation?['reports'] as List?)??[]).whereType<Map>().where((r)=>r['id']==photosReport&&r['review_id']==o['review_id']).length==1;
+ }
  void clearPhotos(){
   for(final bytes in reviewPhotos.values){MemoryImage(bytes).evict();}
-  reviewPhotos={};photosReport=null;
+  reviewPhotos={};photosReport=null;photosConfirmed=false;reviewConfirmed=false;
+  if(reviewDecision=='Validado')reviewDecision='Orientado';
  }
  void clearReview(){clearPhotos();reviewType=null;reviewRow=null;recommendation=null;reviewDecision=null;reviewNote.clear();reviewConfirmed=false;}
  String? actionId,actionMeeting;
@@ -249,7 +256,12 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
     await session.cipaReviewAction(widget.companyId,mandateId:selected,actionId:row['id'] as String,baseVersion:row['revision'] as int,decision:decision,reviewNote:note,confirmed:true);
    }else{
     final o=recommendation!['observation'] as Map;
-    await session.cipaOrientObservation(widget.companyId,mandateId:selected,observationId:o['id'] as String,expectedReviewId:o['review_id'] as String?,status:decision,feedback:note,confirmed:true);
+    if(decision=='Validado'){
+     if(!currentPhotoPair||!photosConfirmed)throw StateError('Conferência fotográfica obrigatória.');
+     await session.cipaValidateCorrection(widget.companyId,mandateId:selected,observationId:o['id'] as String,reviewId:o['review_id'] as String,reportId:photosReport!,viewedPhotos:reviewPhotos,feedback:note,confirmed:true);
+    }else{
+     await session.cipaOrientObservation(widget.companyId,mandateId:selected,observationId:o['id'] as String,expectedReviewId:o['review_id'] as String?,status:decision,feedback:note,confirmed:true);
+    }
    }
    if(!allowed||generation!=current)return;
    setState((){clearReview();notice='Parecer registrado pelo servidor.';});
@@ -261,7 +273,7 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
  Widget reviewEditor(){
   final action=reviewType=='work-actions',row=reviewRow!;
   final o=recommendation?['observation'] as Map?;
-  final options=action?(row['status']=='review_requested'?{'return':'Solicitar ajuste','verify':'Validar ação','cancel':'Cancelar ação'}:{'cancel':'Cancelar ação'}):(o?['status']=='Recebido'?{'Em análise':'Em análise','Orientado':'Emitir orientação'}:o?['status']=='Validado'?<String,String>{}:{'Orientado':'Emitir orientação'});
+  final options=action?(row['status']=='review_requested'?{'return':'Solicitar ajuste','verify':'Validar ação','cancel':'Cancelar ação'}:{'cancel':'Cancelar ação'}):(o?['status']=='Recebido'?{'Em análise':'Em análise','Orientado':'Emitir orientação'}:o?['status']=='Validado'?<String,String>{}:{'Orientado':'Emitir orientação',if(currentPhotoPair&&photosConfirmed)'Validado':'Validar adequação'});
   return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
    Text(action?'Revisão do plano de ação':'Recomendação técnica',style:const TextStyle(fontWeight:FontWeight.bold)),
    if(action)...[
@@ -277,7 +289,8 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
       if(reviewPhotos[phase]!=null)Image.memory(reviewPhotos[phase]!,fit:BoxFit.contain,height:260,errorBuilder:(_,__,___)=>const Text('Não foi possível exibir esta imagem.')),
      ],
     ],
-    const Text('A validação final de correções fotográficas não está liberada nesta etapa.'),
+    if(currentPhotoPair)CheckboxListTile(value:photosConfirmed,onChanged:busy?null:(v)=>setState((){photosConfirmed=v==true;reviewConfirmed=false;if(!photosConfirmed&&reviewDecision=='Validado')reviewDecision='Orientado';}),title:const Text('Conferi visualmente as duas fotos do relato atual e a adequação realizada.')),
+    const Text('A validação exige o par de fotos da orientação atual e confirmação técnica. Se a evidência for insuficiente, emita nova orientação.'),
    ],
    if(reviewDecision!=null&&options.containsKey(reviewDecision))...[
     DropdownButtonFormField<String>(value:reviewDecision,items:[for(final e in options.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy?null:(v)=>setState((){reviewDecision=v;reviewConfirmed=false;}),decoration:const InputDecoration(labelText:'Decisão técnica')),
@@ -295,6 +308,11 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
   setState((){busy=true;clearPhotos();error='';});
   try{
    final pair=await auth!.cipaCorrectionPhotoPair(widget.companyId,mandateId:selected,observationId:row['observation_id'] as String,reportId:reportId);
+   for(final bytes in pair.values){
+    final codec=await ui.instantiateImageCodec(bytes);
+    try{final frame=await codec.getNextFrame();frame.image.dispose();}finally{codec.dispose();}
+    if(!allowed||generation!=current)return;
+   }
    if(allowed&&generation==current)setState((){reviewPhotos=pair;photosReport=reportId;});
   }catch(_){if(mounted&&generation==current)setState(()=>error='Par de fotografias indisponível ou integridade não confirmada.');}
   finally{if(mounted&&generation==current)setState(()=>busy=false);}
