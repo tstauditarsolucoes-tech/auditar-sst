@@ -441,6 +441,42 @@ class NeonDeviceAuth {
     if(r['created'] is! bool||r['activationRequired']!=true)_denied('invalid_response');
     return r;
   }
+  bool _invitationEmail(Object? v)=>v is String&&v.length<=254&&v==v.trim().toLowerCase()&&RegExp(r'^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$').hasMatch(v);
+  bool _invitationDate(Object? v)=>v is String&&DateTime.tryParse(v)!=null;
+  void _validateInvite(Map row){
+    if(row['id'] is! String||!_companyUuid.hasMatch(row['id'] as String)||!_invitationEmail(row['email'])||
+      row['name'] is! String||!_registrationName(row['name'] as String,3)||!_registrationCompanies(row['companyIds'])||
+      !_invitationDate(row['expiresAt'])||!const ['pending','completed','cancelled','expired'].contains(row['status']))_denied('invalid_response');
+  }
+  Future<Map<String,dynamic>> createTechnicianInvitation(String email,String name,List<String> companies)async{
+    email=email.trim().toLowerCase();name=name.trim();
+    if(!_invitationEmail(email)||!_registrationName(name,3)||!_registrationCompanies(companies))_denied('invalid_request');
+    final r=await _registration('POST','admin/technician-invites',{'email':email,'name':name,'companyIds':companies});
+    _validateInvite(r);
+    final ids=r['companyIds'] as List;
+    if(r['status']!='pending'||r['emailSent']!=false||r['email']!=email||r['name']!=name||ids.length!=companies.length||!ids.toSet().containsAll(companies))_denied('invalid_response');
+    return r;
+  }
+  Future<List<Map<String,dynamic>>> technicianInvitations({int limit=50,int offset=0})async{
+    if(limit<1||limit>100||offset<0||offset>100000)_denied('invalid_request');
+    final r=await _registration('GET','admin/technician-invites',null,query:{'limit':limit.toString(),'offset':offset.toString()});
+    final rows=r['items'];
+    if(r['limit']!=limit||r['offset']!=offset||rows is! List||rows.length>limit)_denied('invalid_response');
+    final seen=<String>{};
+    for(final row in rows){
+      if(row is! Map)_denied('invalid_response');
+      _validateInvite(row);
+      final identity=row['identityId'];
+      if(!seen.add(row['id'] as String)||(row['status']=='completed'?(identity is! String||!_companyUuid.hasMatch(identity)):identity!=null))_denied('invalid_response');
+    }
+    return rows.map((x)=>Map<String,dynamic>.from(x as Map)).toList(growable:false);
+  }
+  Future<void> finishTechnicianInvitation(String id,String action)async{
+    if(!_companyUuid.hasMatch(id)||!const ['complete','cancel'].contains(action))_denied('invalid_request');
+    final r=await _registration('POST','admin/technician-invites/'+id,{'action':action});
+    final identity=r['identityId'];
+    if(r['id']!=id||(action=='complete'?(r['status']!='completed'||identity is! String||!_companyUuid.hasMatch(identity)):(r['status']!='cancelled'||identity!=null)))_denied('invalid_response');
+  }
   Future<Map<String,dynamic>> originalTechnicianDetail(String id)async{
     if(!_companyUuid.hasMatch(id))_denied('invalid_request');
     final r=await _registration('GET','admin/technicians/'+id,null);
