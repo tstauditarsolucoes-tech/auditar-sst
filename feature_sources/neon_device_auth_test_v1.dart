@@ -299,5 +299,39 @@ Future<void> main()async{
  lifecycle.logout();
  await fails(()async{await lifecycle.setOriginalCompanyActive(c,false);},'forbidden');
  check(lifecycleCalls==5,'closed session cannot write');
+ // Invitation request is never an email delivery or activation confirmation.
+ var inviteCalls=0,inviteBad=false;
+ final invitation=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+   sender:(method,uri,bearer,body)async{
+     if(uri.path=='/api/v1/auth/device-login')return companySession();
+     inviteCalls++;check(bearer==t,'invite bearer');
+     final row={'id':other,'email':'qa@example.invalid','name':'QA Técnico','companyIds':[c],'status':'pending','expiresAt':'2026-12-16T00:00:00Z'};
+     if(uri.path=='/api/v1/device/admin/technician-invites'){
+       if(method=='GET'){
+         check(body==null&&uri.queryParameters['limit']=='10','paged invite list');
+         return CentralResponse(200,jsonEncode({'ok':true,'limit':10,'offset':0,'items':[{...row,'identityId':inviteBad?c:null}]}));
+       }
+       final b=jsonDecode(body!);check(method=='POST'&&b['email']=='qa@example.invalid'&&!b.containsKey('password'),'exact invitation fields');
+       return CentralResponse(200,jsonEncode({'ok':true,...row,'emailSent':inviteBad}));
+     }
+     check(uri.path=='/api/v1/device/admin/technician-invites/'+other&&method=='POST','exact invitation action');
+     final complete=jsonDecode(body!)['action']=='complete';
+     return CentralResponse(200,jsonEncode({'ok':true,'id':other,'status':complete?'completed':'cancelled','identityId':complete?c:null}));
+   });
+ admin=false;await invitation.login('qa@example.com','qa-password');
+ await fails(()async{await invitation.createTechnicianInvitation('qa@example.invalid','QA Técnico',[c]);},'forbidden');
+ admin=true;await invitation.login('qa@example.com','qa-password');
+ await fails(()async{await invitation.createTechnicianInvitation('qa@example.invalid','QA Técnico',[c,c]);},'invalid_request');
+ check(inviteCalls==0,'invalid and forbidden requests blocked locally');
+ check((await invitation.createTechnicianInvitation(' QA@EXAMPLE.INVALID ','QA Técnico',[c]))['emailSent']==false,'no false delivery');
+ check((await invitation.technicianInvitations(limit:10)).single['status']=='pending','pending invitation list');
+ await invitation.finishTechnicianInvitation(other,'complete');
+ await invitation.finishTechnicianInvitation(other,'cancel');
+ inviteBad=true;
+ await fails(()async{await invitation.createTechnicianInvitation('qa@example.invalid','QA Técnico',[c]);},'invalid_response');
+ await fails(()async{await invitation.technicianInvitations(limit:10);},'invalid_response');
+ invitation.logout();
+ await fails(()async{await invitation.finishTechnicianInvitation(other,'complete');},'forbidden');
+ check(inviteCalls==6,'closed session cannot conclude invite');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }
