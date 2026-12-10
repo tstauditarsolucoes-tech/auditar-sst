@@ -47,7 +47,7 @@ jobs:
         working-directory: .qa_cipa_staff
       - run: dart run lib/neon_pilot/neon_device_auth_test_v1.dart
         working-directory: .qa_cipa_staff
-      - run: flutter test lib/neon_pilot/neon_browser_transport_test_v1.dart
+      - run: flutter test --platform chrome lib/neon_pilot/neon_browser_transport_test_v1.dart
         working-directory: .qa_cipa_staff
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
         working-directory: .qa_cipa_staff
