@@ -24,3 +24,7 @@ A migração 092-original-report-email-history.sql é candidata, ainda não apli
 - Neon projeto tst, branch br-noisy-mode-bess53yc: migração 092 executada temporariamente dentro de subtransação PostgreSQL, 52 envios de um técnico e 2 de outro, 2 empresas e 2 identidades sintéticas. Aprovados limite 50, ordem decrescente, estados UNKNOWN/SENDING, privacidade, isolamento entre atores da mesma empresa, negação de outra empresa e de identidade inexistente, EXECUTE para auditar_sst_api e ausência de EXECUTE público. A subtransação reverteu DDL e dados. Consulta posterior: função de histórico ausente, 0 logs e 0 usuários sintéticos. Nenhuma alteração persistente.
 - Incluídos testes específicos do cliente GET histórico, adaptação do botão e resolução/importação da versão SMTP com transporte MIME local (sem envio de e-mail).
 - A migração definitiva e publicação dependem da integração coordenada. O envio real segue bloqueado por falta de credenciais e escopo de piloto aprovado.
+
+## Evidência de 10/12/2026
+
+GitHub Actions 48440806831 (06f71c4): client, email e dependency concluídos com sucesso, incluindo npm install da versão exata do nodemailer 10.6.5 e MIME local com anexo, sem transmissão. Habilitado o workflow de montagem integral original também nesta branch exclusiva, sem deploy ou credenciais. A branch de integração não foi modificada. O coordenador pode remover a inclusão temporária desta branch na lista de triggers após homologação. O histórico SQL permanece validado por rollback; nenhuma migração definitiva ou envio real efetuado.
