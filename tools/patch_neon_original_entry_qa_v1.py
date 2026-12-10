@@ -301,12 +301,18 @@ def apply(root,sources):
         if(!p.matchesLegacyUser(id)||!identical(session,NeonOriginalSession.auth)){
           await logout();return false;
         }
-        // Refuse membership changes until the original local scope is reopened.
+        // Refuse membership or role changes until the original local scope
+        // is reopened. Refresh company metadata only in the verified account.
         final previous=_currentUser!.companyIds.toSet();
         final now=p.companies.map((c)=>c.legacyId).toSet();
-        if(previous.length!=now.length||!now.containsAll(previous)){
+        if(previous.length!=now.length||!now.containsAll(previous)||
+            p.role!=(_currentUser!.isAdmin?'admin':'tecnico')||
+            p.globalAdmin!=_currentUser!.isAdmin){
           await logout();return false;
         }
+        await seedOriginalQaCompanies(await AppDatabase.instance.database,p,session.epoch,
+          authorized:()=>identical(NeonOriginalSession.auth,session)&&identical(session.profile,p)&&_currentUser?.id==id);
+        if(!identical(NeonOriginalSession.auth,session)||!identical(session.profile,p)||_currentUser?.id!=id)return false;
         return true;
       }catch(_){await logout();return false;}
     }
