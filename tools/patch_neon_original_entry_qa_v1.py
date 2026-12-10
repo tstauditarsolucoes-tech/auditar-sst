@@ -106,6 +106,19 @@ def bind_original_company_update(source):
         raise ValueError('ORIGINAL_COMPANY_UPDATE_SQL_REVIEW_REQUIRED')
     return source[:m.end()]+"\n    if(neonOriginalQa) await AuthService.editOriginalNeonCompany("+m[1]+".toMap());\n"+source[m.end():]
 
+def bind_original_company_delete_guard(source):
+    # The original delete method also removes sectors, worksites and panels.
+    # In Neon QA never physically delete a company, even if the old count is zero.
+    pat=r'(?m)^  (?:static\s+)?Future<bool>\s+deleteCompanyIfUnused\(\s*String\s+\w+\s*\)\s*async\s*\{'
+    hits=list(re.finditer(pat,source))
+    if len(hits)!=1: raise ValueError('ORIGINAL_COMPANY_DELETE_REVIEW_REQUIRED')
+    m=hits[0]
+    tail=source[m.end():]
+    end=re.search(r'(?m)^  \}',tail)
+    if end is None or not re.search(r"\b\w+\.delete\(\s*['\"]companies['\"]",tail[:end.start()]):
+        raise ValueError('ORIGINAL_COMPANY_DELETE_SQL_REVIEW_REQUIRED')
+    return source[:m.end()]+"\n    if(neonOriginalQa)return false; // Preserve all local records; central lifecycle only.\n"+source[m.end():]
+
 def bind_original_inspection_insert(source):
     # Recognize only a single, explicit original insert in insertInspection.
     # No other insert, update, deletion or old queue is intercepted.
@@ -376,7 +389,7 @@ def apply(root,sources):
     # Full original-app QA must not report success with unbound inspection
     # writers. Stop assembly rather than silently omit records from Neon.
     dbfile=lib/'database.dart'
-    dbsource=bind_original_inspection_insert(bind_original_company_update(bind_original_company_insert(bind_original_qa_database(dbfile.read_text(encoding='utf-8')))))
+    dbsource=bind_original_inspection_insert(bind_original_company_delete_guard(bind_original_company_update(bind_original_company_insert(bind_original_qa_database(dbfile.read_text(encoding='utf-8'))))))
     print('ORIGINAL_QA_DATABASE_PATH_ISOLATED')
     if dbsource is not None:
         for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart','neon_sync_inbox_v1.dart','neon_original_inspection_signatures_v1.dart','neon_media_queue_v1.dart','neon_original_signature_file_v1.dart','neon_original_signature_read_native_v1.dart','neon_original_signature_read_web_v1.dart','neon_original_signature_sender_native_v1.dart','neon_original_signature_sender_web_v1.dart','neon_media_http_v1.dart'):
