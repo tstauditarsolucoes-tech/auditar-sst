@@ -1,7 +1,7 @@
 name: SST - roteador nativo central
 on:
   push:
-    branches: ['feature/neon-central-integracao-20261207']
+    branches: ['feature/neon-central-integracao-20261207', 'feature/sst-coordenacao-integrada-20261210']
     paths:
       - 'central_neon/**'
       - '.github/workflows/test-neon-native-router-v1.yml'
@@ -16,6 +16,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Check reviewed migration inventory (coordination only)
+        if: github.ref_name == 'feature/sst-coordenacao-integrada-20261210'
+        run: python3 tools/verify_coordinated_migrations_v1.py
       - run: node tools/verify_client_panel_baseline.mjs --partial
       - run: node --test central_neon/original-ui-candidate-v1.test.mjs central_neon/original-panel-compatibility-v1.test.mjs
       - run: node --check central_neon/client-panel-session.mjs

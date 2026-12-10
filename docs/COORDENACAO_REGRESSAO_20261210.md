@@ -1,0 +1,3 @@
+# Regressão integrada — 10/12/2026
+
+Bundle Neon Functions 48593356822 aprovado, sem deploy. Inventário por SHA: 82 migrações históricas intactas e 11 candidatas novas (091a, 091b, 092–100). O manifesto registra hashes e sequência proposta; o verificador somente compara arquivos locais, não executa SQL nem valida o histórico aplicado no Neon. Revisar qualquer alteração futura ao manifesto. Ativado workflow preexistente de regressão do roteador nativo na branch de coordenação, com testes sintéticos de compatibilidade do painel e serviços originais; não altera IAs ou painel. Montagem integral 48590954304 segue em execução. Credenciais protegidas, Hyperdrive, teste SQL conjunto em ambiente sem registros legados, login real e envio real continuam pendentes.
