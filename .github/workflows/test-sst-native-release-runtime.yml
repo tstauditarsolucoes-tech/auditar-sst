@@ -49,8 +49,27 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo chmod a+rw /dev/kvm
-          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name auditar_qa --package 'system-images;android-35;google_apis;x86_64'
+          # Hosted runners may have SDK tools installed but not on PATH.
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          export ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          fi
+          test -x "$SDKMANAGER"
+          AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
+          test -x "$AVDMANAGER"
+          echo "Android command-line tools: $(dirname "$SDKMANAGER")"
+          # yes can receive SIGPIPE after sdkmanager accepts all licenses.
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          license_status=${PIPESTATUS[1]}
+          set -o pipefail
+          test "$license_status" -eq 0
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          "$AVDMANAGER" create avd --force --name auditar_qa --package 'system-images;android-35;google_apis;x86_64' <<< no
+          printf '%s\n' "$SDK_ROOT/platform-tools" "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$SDK_ROOT" "$SDK_ROOT" >> "$GITHUB_ENV"
       - name: Instalar, abrir, reinstalar e reabrir APK Release
         shell: bash
         run: |
