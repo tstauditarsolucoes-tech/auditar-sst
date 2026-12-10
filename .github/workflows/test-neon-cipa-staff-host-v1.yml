@@ -1,0 +1,23 @@
+name: SST - Minha CIPA acesso administrativo Neon QA
+on:
+  push:
+    branches: ['feature/sst-minha-cipa', 'feature/neon-central-integracao-20261207']
+    paths:
+      - 'central_neon/cipa-*.mjs'
+      - 'central_neon/neon-functions-entry-v1.mjs'
+      - '.github/workflows/test-neon-cipa-staff-host-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test central_neon/cipa-staff-hosted-v1.test.mjs central_neon/cipa-staff-router.test.mjs central_neon/cipa-member-hosted-v1.test.mjs
