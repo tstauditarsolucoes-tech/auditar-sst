@@ -128,6 +128,27 @@ Future<void> main()async{
  check((await cipa.cipaStaffList('legacy-a','mandates')).single['id']==other,'CIPA mandate list');
  cipa.logout();
  await fails(()async{await cipa.cipaStaffList('legacy-a','mandates');},'authentication_required');
+ var profileWrites=0,profileRevision=1;
+ final profileAuth=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+   final expected='/api/v1/cipa/staff/companies/'+c+'/mandates/'+other+'/member-profiles';
+   check(bearer==t,'member profile bearer');
+   if(method=='GET'){check(uri.path==expected,'member profile read');return CentralResponse(200,jsonEncode({'ok':true,'items':[{'member_id':c,'active':true,'cipa_role':'Titular','worker_id':'worker-a','revision':profileRevision}]}));}
+   check(method=='PUT'&&uri.path==expected+'/'+c,'member profile route');
+   check(jsonDecode(body!)['baseVersion']==1&&jsonDecode(body)['confirmed']==true,'member profile revision');
+   profileWrites++;
+   return CentralResponse(200,jsonEncode({'ok':true,'item':{'member_id':c,'mandate_id':other,'worker_id':'worker-a','representation':'Empregados','job_title':'QA','revision':2}}));
+ });
+ await profileAuth.login('qa@example.com','qa-password');
+ Future<void> saveProfile({String worker='worker-a',bool confirm=true,int revision=1})async{await profileAuth.cipaSaveMemberProfile('legacy-a',mandateId:other,memberId:c,baseVersion:revision,workerId:worker,representation:'Empregados',jobTitle:'QA',confirmed:confirm);}
+ await fails(()=>saveProfile(confirm:false),'invalid_request');
+ await fails(()=>saveProfile(worker:'wrong-worker'),'operation_conflict');
+ await fails(()=>saveProfile(revision:0),'operation_conflict');
+ check(profileWrites==0,'unconfirmed and conflicting profile not sent');
+ await saveProfile();check(profileWrites==1,'confirmed profile saved');
+ profileRevision=2;await fails(saveProfile,'operation_conflict');
+ profileAuth.logout();await fails(saveProfile,'authentication_required');
+
  final payload=<String,dynamic>{'mode':'checklist_photo','images':['qa-image']};
  await fails(()async{await ai.originalAi('legacy-a',payload);},'authentication_required');
  await ai.login('qa@example.com','qa-password');

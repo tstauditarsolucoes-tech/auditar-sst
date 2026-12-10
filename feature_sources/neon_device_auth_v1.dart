@@ -168,6 +168,35 @@ class NeonDeviceAuth {
       rethrow;
     }
   }
+  Future<Map<String,dynamic>> cipaSaveMemberProfile(String originalCompany,{required String mandateId,required String memberId,required int baseVersion,required String workerId,required String representation,required String jobTitle,required bool confirmed})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final matches=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(matches.length!=1)_denied('forbidden');
+    if(!_companyUuid.hasMatch(mandateId)||!_companyUuid.hasMatch(memberId)||baseVersion<0||baseVersion>9007199254740990||!confirmed||workerId.isEmpty||workerId.length>200||workerId.trim()!=workerId||RegExp(r'[\x00-\x1f\x7f]').hasMatch(workerId)||!const ['Empregador','Empregados','Designado'].contains(representation)||jobTitle.length>160)_denied('invalid_request');
+    final company=matches.single.id;
+    bool stillAllowed()=>g==_generation&&_profile?.account==p.account&&(_profile?.companies.any((c)=>c.id==company&&const ['technician','auditar_admin'].contains(c.role))??false);
+    _claims(t);
+    try{
+      // Never infer a link from the name or overwrite a changed worker.
+      final list=await cipaStaffList(originalCompany,'member-profiles',mandateId:mandateId);
+      if(!stillAllowed())_denied('session_closed');
+      final found=list.where((r)=>r['member_id']==memberId).toList();
+      if(found.length!=1||found.single['active']!=true)_denied('forbidden');
+      final old=found.single;
+      if(old['revision']!=baseVersion||(old['worker_id']!=null&&old['worker_id']!=workerId))_denied('operation_conflict');
+      if((old['cipa_role']=='Membro designado')!=(representation=='Designado'))_denied('invalid_request');
+      final body=jsonEncode({'baseVersion':baseVersion,'workerId':workerId,'representation':representation,'jobTitle':jobTitle.trim(),'confirmed':true});
+      final r=await _request('PUT','/api/v1/cipa/staff/companies/'+company+'/mandates/'+mandateId+'/member-profiles/'+memberId,t,body,external:true);
+      if(!stillAllowed())_denied('session_closed');
+      final item=r['item'];
+      if(item is! Map<String,dynamic>||item['member_id']!=memberId||item['mandate_id']!=mandateId||item['worker_id']!=workerId||item['representation']!=representation||item['job_title']!=jobTitle.trim()||item['revision'] is! int||!(item['revision']==baseVersion||item['revision']==baseVersion+1)||item['revision']==0)_denied('invalid_response');
+      return Map.unmodifiable(item);
+    }on CentralSyncException catch(e){
+      if(g==_generation&&e.code=='authentication_required')logout();
+      rethrow;
+    }
+  }
   // Scoped report operations reuse the existing memory-only technical session.
   Future<Map<String,dynamic>> externalReport(String companyId,String mode,{String? reportId,Map<String,dynamic>? data})async{
     final t=_token,p=_profile,g=_generation;
