@@ -80,3 +80,5 @@ jobs:
             console.log('PASS '+method+' '+path+' -> '+status);
           }
           JS
+      - name: Authenticated local R2 integration (synthetic JWT and SQL double)
+        run: node --test cloudflare-r2-authenticated-local-v1.test.mjs
