@@ -410,6 +410,128 @@ class NeonDeviceAuth {
       rethrow;
     }
   }
+  // Administrative registration reuses only the verified individual session.
+  Future<Map<String,dynamic>> _registration(String method,String suffix,Map<String,dynamic>? body,{Map<String,String>? query})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!p.globalAdmin||p.role!='admin')_denied('forbidden');
+    _claims(t);
+    try{
+      final r=await _request(method,'/api/v1/device/'+suffix,t,body==null?null:jsonEncode(body),external:true,query:query);
+      if(g!=_generation||_profile?.account!=p.account||_profile?.globalAdmin!=true)_denied('session_closed');
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&e.code=='authentication_required')logout();
+      rethrow;
+    }
+  }
+  bool _registrationCompanies(Object? value)=>value is List&&value.isNotEmpty&&value.length<=100&&
+    value.every((x)=>x is String&&_companyUuid.hasMatch(x))&&value.toSet().length==value.length;
+  bool _registrationName(String name,int min)=>name.trim()==name&&name.length>=min&&name.length<=200&&!RegExp(r'[\x00-\x1f\x7f]').hasMatch(name);
+  void _validateTechnician(Map<String,dynamic> r,{String? id,List<String>? companies,bool? active}){
+    final actual=r['companyIds'];
+    if(r['id'] is! String||!_companyUuid.hasMatch(r['id'] as String)||(id!=null&&r['id']!=id)||
+      r['role']!='tecnico'||r['active'] is! bool||(active!=null&&r['active']!=active)||
+      !_registrationCompanies(actual)||(companies!=null&&((actual as List).length!=companies.length||!actual.toSet().containsAll(companies))))_denied('invalid_response');
+  }
+  Future<Map<String,dynamic>> prepareOriginalTechnician(String email,String name,List<String> companies)async{
+    email=email.trim().toLowerCase();name=name.trim();
+    if(email.length>254||!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)||!_registrationName(name,3)||!_registrationCompanies(companies))_denied('invalid_request');
+    final r=await _registration('POST','admin/technicians/by-email',{'email':email,'name':name,'companyIds':companies});
+    _validateTechnician(r,companies:companies,active:false);
+    if(r['created'] is! bool||r['activationRequired']!=true)_denied('invalid_response');
+    return r;
+  }
+  bool _invitationEmail(Object? v)=>v is String&&v.length<=254&&v==v.trim().toLowerCase()&&RegExp(r'^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$').hasMatch(v);
+  bool _invitationDate(Object? v)=>v is String&&DateTime.tryParse(v)!=null;
+  void _validateInvite(Map row){
+    if(row['id'] is! String||!_companyUuid.hasMatch(row['id'] as String)||!_invitationEmail(row['email'])||
+      row['name'] is! String||!_registrationName(row['name'] as String,3)||!_registrationCompanies(row['companyIds'])||
+      !_invitationDate(row['expiresAt'])||!const ['pending','completed','cancelled','expired'].contains(row['status']))_denied('invalid_response');
+  }
+  Future<Map<String,dynamic>> createTechnicianInvitation(String email,String name,List<String> companies)async{
+    email=email.trim().toLowerCase();name=name.trim();
+    if(!_invitationEmail(email)||!_registrationName(name,3)||!_registrationCompanies(companies))_denied('invalid_request');
+    final r=await _registration('POST','admin/technician-invites',{'email':email,'name':name,'companyIds':companies});
+    _validateInvite(r);
+    final ids=r['companyIds'] as List;
+    if(r['status']!='pending'||r['emailSent']!=false||r['email']!=email||r['name']!=name||ids.length!=companies.length||!ids.toSet().containsAll(companies))_denied('invalid_response');
+    return r;
+  }
+  Future<List<Map<String,dynamic>>> technicianInvitations({int limit=50,int offset=0})async{
+    if(limit<1||limit>100||offset<0||offset>100000)_denied('invalid_request');
+    final r=await _registration('GET','admin/technician-invites',null,query:{'limit':limit.toString(),'offset':offset.toString()});
+    final rows=r['items'];
+    if(r['limit']!=limit||r['offset']!=offset||rows is! List||rows.length>limit)_denied('invalid_response');
+    final seen=<String>{};
+    for(final row in rows){
+      if(row is! Map)_denied('invalid_response');
+      _validateInvite(row);
+      final identity=row['identityId'];
+      if(!seen.add(row['id'] as String)||(row['status']=='completed'?(identity is! String||!_companyUuid.hasMatch(identity)):identity!=null))_denied('invalid_response');
+    }
+    return rows.map((x)=>Map<String,dynamic>.from(x as Map)).toList(growable:false);
+  }
+  Future<void> finishTechnicianInvitation(String id,String action)async{
+    if(!_companyUuid.hasMatch(id)||!const ['complete','cancel'].contains(action))_denied('invalid_request');
+    final r=await _registration('POST','admin/technician-invites/'+id,{'action':action});
+    final identity=r['identityId'];
+    if(r['id']!=id||(action=='complete'?(r['status']!='completed'||identity is! String||!_companyUuid.hasMatch(identity)):(r['status']!='cancelled'||identity!=null)))_denied('invalid_response');
+  }
+  Future<Map<String,dynamic>> originalTechnicianDetail(String id)async{
+    if(!_companyUuid.hasMatch(id))_denied('invalid_request');
+    final r=await _registration('GET','admin/technicians/'+id,null);
+    if(r['id']!=id||r['editable'] is! bool)_denied('invalid_response');
+    if(r['editable']==true){
+      _validateTechnician(r,id:id);
+      if(r['name'] is! String)_denied('invalid_response');
+    }
+    return r;
+  }
+  Future<void> editOriginalTechnician(String id,String name,List<String> companies,bool active)async{
+    name=name.trim();
+    if(!_companyUuid.hasMatch(id)||!_registrationName(name,3)||!_registrationCompanies(companies))_denied('invalid_request');
+    final r=await _registration('PUT','admin/technicians/'+id,{'name':name,'companyIds':companies,'active':active});
+    _validateTechnician(r,id:id,companies:companies,active:active);
+    if(r['name']!=name)_denied('invalid_response');
+  }
+  Future<DeviceCompany> editOriginalCompany(String id,String name,String? cnpj,{String? city,String? uf})async{
+    final current=_profile?.companies.where((c)=>c.id==id&&c.role=='auditar_admin').toList();
+    if(current==null||current.length!=1)_denied('forbidden');
+    if(!_registrationName(name,1)||(cnpj!=null&&!RegExp(r'^[0-9]{14}$').hasMatch(cnpj))||!_validCity(city)||!_validUf(uf))_denied('invalid_request');
+    final legacy=current.single.legacyId;
+    final r=await _registration('PUT','companies/'+id,{'name':name,'cnpj':cnpj,'city':city,'uf':uf});
+    final c=r['company'];
+    if(c is! Map||c['id']!=id||c['legacyId']!=legacy||c['name']!=name||c['cnpj']!=cnpj||c['city']!=city||c['uf']!=uf||c['role']!='auditar_admin')_denied('invalid_response');
+    final fresh=await refreshProfile();
+    final matches=fresh.companies.where((x)=>x.id==id&&x.legacyId==legacy&&x.name==name&&x.cnpj==cnpj&&x.city==city&&x.uf==uf&&x.role=='auditar_admin').toList();
+    if(!fresh.globalAdmin||matches.length!=1)_denied('invalid_profile');
+    return matches.single;
+  }
+  // Administrative directory includes archived *new* companies only.
+  Future<List<Map<String,dynamic>>> originalCompanyDirectory({int limit=50,int offset=0})async{
+    if(limit<1||limit>100||offset<0||offset>100000)_denied('invalid_request');
+    final r=await _registration('GET','admin/company-directory',null,query:{'limit':limit.toString(),'offset':offset.toString()});
+    final rows=r['items'];
+    if(r['limit']!=limit||r['offset']!=offset||rows is! List||rows.length>limit)_denied('invalid_response');
+    final seen=<String>{};
+    for(final row in rows){
+      if(row is! Map||row['id'] is! String||!_companyUuid.hasMatch(row['id'] as String)||!seen.add(row['id'] as String)||
+        row['name'] is! String||row['active'] is! bool||row['lifecycleEligible'] is! bool||
+        (row['active']==false&&row['lifecycleEligible']!=true)||
+        (row['legacyId']!=null&&row['legacyId'] is! String)||
+        (row['cnpj']!=null&&(row['cnpj'] is! String||!RegExp(r'^[0-9]{14}$').hasMatch(row['cnpj'] as String)))||
+        !_validCity(row['city'])||!_validUf(row['uf']))_denied('invalid_response');
+    }
+    return rows.map((x)=>Map<String,dynamic>.from(x as Map)).toList(growable:false);
+  }
+  // Not wired to the UI until local archived data isolation is homologated.
+  Future<void> setOriginalCompanyActive(String id,bool active)async{
+    if(!_companyUuid.hasMatch(id))_denied('invalid_request');
+    final r=await _registration('PUT','admin/company-directory/'+id+'/status',{'active':active});
+    if(r['id']!=id||r['active']!=active)_denied('invalid_response');
+    final fresh=await refreshProfile();
+    if(!fresh.globalAdmin||fresh.companies.any((c)=>c.id==id)!=active)_denied('invalid_profile');
+  }
   // Read-only directory from the original individual admin session.
   Future<List<Map<String,dynamic>>> originalAdminUsers({int limit=50,int offset=0})async{
     final t=_token,p=_profile,g=_generation;

@@ -139,6 +139,32 @@ def bind_original_company_insert(source):
     print('ORIGINAL_COMPANY_FORM_INSERT_BOUND_QA_ONLY')
     return source
 
+def bind_original_company_update(source):
+    # Hook only the original explicit Company update. If unavailable, leave
+    # assembly blocked rather than silently save a disconnected local edit.
+    pat=r'(?m)^  (?:static\s+)?Future<(?:void|int)>\s+updateCompany\(\s*Company\s+(\w+)\s*\)\s*async\s*\{'
+    hits=list(re.finditer(pat,source))
+    if len(hits)!=1: raise ValueError('ORIGINAL_COMPANY_UPDATE_REVIEW_REQUIRED')
+    m=hits[0]
+    tail=source[m.end():]
+    end=re.search(r'(?m)^  \}',tail)
+    if end is None or not re.search(r"\b\w+\.update\(\s*['\"]companies['\"]",tail[:end.start()]):
+        raise ValueError('ORIGINAL_COMPANY_UPDATE_SQL_REVIEW_REQUIRED')
+    return source[:m.end()]+"\n    if(neonOriginalQa) await AuthService.editOriginalNeonCompany("+m[1]+".toMap());\n"+source[m.end():]
+
+def bind_original_company_delete_guard(source):
+    # The original delete method also removes sectors, worksites and panels.
+    # In Neon QA never physically delete a company, even if the old count is zero.
+    pat=r'(?m)^  (?:static\s+)?Future<bool>\s+deleteCompanyIfUnused\(\s*String\s+\w+\s*\)\s*async\s*\{'
+    hits=list(re.finditer(pat,source))
+    if len(hits)!=1: raise ValueError('ORIGINAL_COMPANY_DELETE_REVIEW_REQUIRED')
+    m=hits[0]
+    tail=source[m.end():]
+    end=re.search(r'(?m)^  \}',tail)
+    if end is None or not re.search(r"\b\w+\.delete\(\s*['\"]companies['\"]",tail[:end.start()]):
+        raise ValueError('ORIGINAL_COMPANY_DELETE_SQL_REVIEW_REQUIRED')
+    return source[:m.end()]+"\n    if(neonOriginalQa)return false; // Preserve all local records; central lifecycle only.\n"+source[m.end():]
+
 def bind_original_inspection_insert(source):
     # Recognize only a single, explicit original insert in insertInspection.
     # No other insert, update, deletion or old queue is intercepted.
@@ -217,6 +243,36 @@ def apply(root,sources):
     # Commit central identity first; only then permit the untouched original
     # local insert. A failed local insert is recoverable via next login.
     helper=r'''
+  static Future<void> editOriginalNeonCompany(Map<String,Object?> row) async {
+    if(!const bool.fromEnvironment('SST_NEON_REGISTRATION_WRITE_QA',defaultValue:false)) {
+      throw StateError('Edição de empresa ainda não liberada nesta homologação.');
+    }
+    final auth=NeonOriginalSession.auth,user=_currentUser;
+    final old=auth?.profile,id=row['id'],name=row['name'],rawCnpj=row['cnpj'];
+    if(!neonOriginalQa||auth==null||old==null||user==null||
+       !old.globalAdmin||!old.matchesLegacyUser(user.id)||id is! String||name is! String||
+       (rawCnpj!=null&&rawCnpj is! String)||!const [1,true].contains(row['active'])) {
+      throw StateError('Edição de empresa não autorizada.');
+    }
+    final matches=old.companies.where((c)=>c.legacyId==id&&c.role=='auditar_admin').toList();
+    if(matches.length!=1)throw StateError('Empresa não autorizada.');
+    final digits=(rawCnpj as String? ?? '').replaceAll(RegExp(r'[^0-9]'),'');
+    if(rawCnpj!=null&&(rawCnpj as String).trim().isNotEmpty&&digits.length!=14) {
+      throw StateError('Confira o CNPJ da empresa.');
+    }
+    String? location(String key){
+      final value=row[key];
+      if(value==null)return null;
+      if(value is! String)throw StateError('Cadastro de localização inválido.');
+      return value.trim().isEmpty?null:value.trim();
+    }
+    final company=await auth.editOriginalCompany(matches.single.id,name.trim(),digits.isEmpty?null:digits,
+      city:location('city'),uf:location('uf')?.toUpperCase());
+    if(!identical(NeonOriginalSession.auth,auth)||!identical(_currentUser,user)||
+       auth.profile?.matchesLegacyUser(user.id)!=true||company.legacyId!=id) {
+      throw StateError('Sessão alterada. Entre novamente.');
+    }
+  }
   static Future<void> registerOriginalNeonCompany(Map<String,Object?> row) async {
     final auth=NeonOriginalSession.auth, user=_currentUser;
     final old=auth?.profile;
@@ -304,12 +360,18 @@ def apply(root,sources):
         if(!p.matchesLegacyUser(id)||!identical(session,NeonOriginalSession.auth)){
           await logout();return false;
         }
-        // Refuse membership changes until the original local scope is reopened.
+        // Refuse membership or role changes until the original local scope
+        // is reopened. Refresh company metadata only in the verified account.
         final previous=_currentUser!.companyIds.toSet();
         final now=p.companies.map((c)=>c.legacyId).toSet();
-        if(previous.length!=now.length||!now.containsAll(previous)){
+        if(previous.length!=now.length||!now.containsAll(previous)||
+            p.role!=(_currentUser!.isAdmin?'admin':'tecnico')||
+            p.globalAdmin!=_currentUser!.isAdmin){
           await logout();return false;
         }
+        await seedOriginalQaCompanies(await AppDatabase.instance.database,p,session.epoch,
+          authorized:()=>identical(NeonOriginalSession.auth,session)&&identical(session.profile,p)&&_currentUser?.id==id);
+        if(!identical(NeonOriginalSession.auth,session)||!identical(session.profile,p)||_currentUser?.id!=id)return false;
         return true;
       }catch(_){await logout();return false;}
     }
@@ -373,7 +435,7 @@ def apply(root,sources):
     # Full original-app QA must not report success with unbound inspection
     # writers. Stop assembly rather than silently omit records from Neon.
     dbfile=lib/'database.dart'
-    dbsource=bind_original_inspection_insert(bind_original_company_insert(bind_original_qa_database(dbfile.read_text(encoding='utf-8'))))
+    dbsource=bind_original_inspection_insert(bind_original_company_delete_guard(bind_original_company_update(bind_original_company_insert(bind_original_qa_database(dbfile.read_text(encoding='utf-8'))))))
     print('ORIGINAL_QA_DATABASE_PATH_ISOLATED')
     if dbsource is not None:
         for name in ('neon_original_inspection_insert_v1.dart','neon_original_company_map_v1.dart','neon_original_save_bridge_v1.dart','neon_core_sqlite_adapter_v1.dart','neon_sync_outbox_v1.dart','neon_sync_inbox_v1.dart','neon_original_inspection_signatures_v1.dart','neon_media_queue_v1.dart','neon_original_signature_file_v1.dart','neon_original_signature_read_native_v1.dart','neon_original_signature_read_web_v1.dart','neon_original_signature_sender_native_v1.dart','neon_original_signature_sender_web_v1.dart','neon_media_http_v1.dart'):
@@ -447,7 +509,7 @@ def apply(root,sources):
     us="import '../neon_pilot/neon_original_session_v1.dart';\nimport 'neon_original_user_directory.dart';\n"+us
     users.write_text(us,encoding='utf-8',newline='\n')
     shutil.copyfile(sources/'neon_original_user_directory_v1.dart',lib/'screens/neon_original_user_directory.dart')
-    print('ORIGINAL_USERS_SCREEN_BOUND_READ_ONLY_QA')
+    print('ORIGINAL_USERS_SCREEN_BOUND_REGISTRATION_OPT_IN_QA')
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')

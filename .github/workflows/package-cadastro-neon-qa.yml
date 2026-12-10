@@ -1,0 +1,51 @@
+name: SST - bundle exclusivo cadastro Neon QA
+on:
+  push:
+    branches: ['feature/sst-cadastro-usuarios']
+    paths:
+      - '.github/workflows/package-cadastro-neon-qa.yml'
+      - 'central_neon/registration-functions-entry-qa-v1.mjs'
+      - 'central_neon/registration-host-qa-v1.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: central_neon
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-audit --no-fund --no-save esbuild@0.25.12
+      - name: Bundle Node 24 and test closed entry
+        run: |
+          set -euo pipefail
+          mkdir -p .qa_cadastro
+          ./node_modules/.bin/esbuild registration-functions-entry-qa-v1.mjs --bundle --minify --keep-names --platform=node --target=node24 --format=esm --banner:js="import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);" --outfile=.qa_cadastro/index.mjs
+          node --check .qa_cadastro/index.mjs
+          SST_ENVIRONMENT=homologacao NEON_BRANCH_ID=br-nameless-hat-beir83ow SST_REGISTRATION_QA_ORIGIN=https://br-nameless-hat-beir83ow-cadastroqa.compute.c-9.us-east-2.aws.neon.tech SST_REGISTRATION_HOST_QA=false SST_REGISTRATION_LOGIN_QA=false node --input-type=module -e 'const{default:h}=await import("./.qa_cadastro/index.mjs");const b=process.env.SST_REGISTRATION_QA_ORIGIN;const r=await h.fetch(new Request(b+"/api/health"));const d=await r.json();if(r.status!==200||d.configured!==true||d.writeEnabled!==false||d.loginEnabled!==false)throw Error("unsafe bundle");if((await h.fetch(new Request(b+"/api/v1/device/session"))).status!==503)throw Error("open route");console.log("CADASTRO_BUNDLE_CLOSED_OK")'
+          (cd .qa_cadastro && zip -9 -j function.zip index.mjs && sha256sum function.zip)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: auditar-cadastroqa-bundle
+          path: central_neon/.qa_cadastro/function.zip
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+      - name: Export source-only ZIP for connector handoff
+        run: |
+          python - <<'PY'
+          import base64, hashlib
+          from pathlib import Path
+          data=Path('.qa_cadastro/function.zip').read_bytes()
+          payload=base64.b64encode(data).decode()
+          print('CADASTRO_ZIP_SHA256 '+hashlib.sha256(data).hexdigest())
+          print('CADASTRO_ZIP_LENGTH '+str(len(payload)))
+          for n,start in enumerate(range(0,len(payload),3000)):
+              print(f'CADASTRO_ZIP_CHUNK {n:04d} '+payload[start:start+3000])
+          print('CADASTRO_ZIP_END')
+          PY

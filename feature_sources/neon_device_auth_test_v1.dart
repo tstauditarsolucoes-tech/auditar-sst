@@ -225,5 +225,113 @@ Future<void> main()async{
  directoryBad=true;await fails(()async{await directory.originalAdminUsers(limit:10);},'invalid_response');
  directory.logout();await fails(()async{await directory.originalAdminUsers(limit:10);},'forbidden');
  check(directoryReads==2,'closed session cannot read directory');
+ // Registration uses only the global administrative session and exact response.
+ var registrationCalls=0, registrationBad=false;
+ final registration=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+  sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login')return companySession();
+   registrationCalls++;check(bearer==t,'registration bearer');
+   if(uri.path.endsWith('/by-email')){
+    check(method=='POST','email registration method');
+    final b=jsonDecode(body!);
+    check(b['email']=='qa@example.invalid'&&b['name']=='QA Técnico'&&b['companyIds'].single==c&&!b.containsKey('password'),'email registration fields');
+    return CentralResponse(200,jsonEncode({'ok':true,'id':other,'role':'tecnico','active':registrationBad,'created':true,'activationRequired':true,'companyIds':[c]}));
+   }
+   check(uri.path=='/api/v1/device/admin/technicians/'+other,'exact technician');
+   if(method=='GET'){
+    check(body==null,'detail has no body');
+    return CentralResponse(200,jsonEncode({'ok':true,'id':other,'editable':true,'name':'QA Técnico','role':'tecnico','active':false,'companyIds':[c]}));
+   }
+   check(method=='PUT','edit method');
+   final b=jsonDecode(body!);
+   return CentralResponse(200,jsonEncode({'ok':true,'id':other,'role':'tecnico','name':b['name'],'active':b['active'],'companyIds':registrationBad?[other]:b['companyIds']}));
+  });
+ await fails(()async{await registration.prepareOriginalTechnician('qa@example.invalid','QA Técnico',[c]);},'forbidden');
+ admin=false;await registration.login('qa@example.com','qa-password');
+ await fails(()async{await registration.originalTechnicianDetail(other);},'forbidden');
+ admin=true;await registration.login('qa@example.com','qa-password');
+ await fails(()async{await registration.prepareOriginalTechnician('qa@example.invalid','QA Técnico',[c,c]);},'invalid_request');
+ check(registrationCalls==0,'no unauthorized request');
+ final prepared=await registration.prepareOriginalTechnician(' QA@EXAMPLE.INVALID ','QA Técnico',[c]);
+ check(prepared['active']==false,'explicit separate activation');
+ final detail=await registration.originalTechnicianDetail(other);
+ check(detail['editable']==true&&detail['companyIds'].single==c,'exact link list');
+ await registration.editOriginalTechnician(other,'QA Técnico',[c],true);
+ await registration.editOriginalTechnician(other,'QA Técnico',[c],false);
+ registrationBad=true;
+ await fails(()async{await registration.prepareOriginalTechnician('qa@example.invalid','QA Técnico',[c]);},'invalid_response');
+ await fails(()async{await registration.editOriginalTechnician(other,'QA Técnico',[c],true);},'invalid_response');
+ registration.logout();
+ await fails(()async{await registration.originalTechnicianDetail(other);},'forbidden');
+ check(registrationCalls==6,'no requests after logout');
+ // New company lifecycle: exact administrative scope and verified status.
+ var lifecycleActive=true, lifecycleCalls=0, badLifecycle=false;
+ final lifecycle=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+   sender:(method,uri,bearer,body)async{
+     if(uri.path=='/api/v1/auth/device-login'||uri.path=='/api/v1/device/session'){
+       final p=companyProfile();
+       p['companies']=lifecycleActive?[{'id':c,'legacyId':'qa-company','name':'QA Company','role':'auditar_admin'}]:[];
+       p['requiresCompanyAssignment']=!lifecycleActive;
+       return CentralResponse(200,jsonEncode({'ok':true,'protocol':'sst-sync-v1','epoch':epoch,'token':t,'profile':p}));
+     }
+     lifecycleCalls++;check(bearer==t,'company lifecycle token');
+     if(uri.path=='/api/v1/device/admin/company-directory'){
+       check(method=='GET'&&body==null&&uri.queryParameters['limit']=='20'&&uri.queryParameters['offset']=='0','company directory paging');
+       return CentralResponse(200,jsonEncode({'ok':true,'limit':20,'offset':0,'items':[{'id':c,'legacyId':'qa-company','name':'QA Company','active':lifecycleActive,'lifecycleEligible':!badLifecycle}]}));
+     }
+     check(uri.path=='/api/v1/device/admin/company-directory/'+c+'/status'&&method=='PUT','exact lifecycle path');
+     lifecycleActive=jsonDecode(body!)['active'] as bool;
+     return CentralResponse(200,jsonEncode({'ok':true,'id':c,'active':badLifecycle?!lifecycleActive:lifecycleActive}));
+   });
+ admin=false;await lifecycle.login('qa@example.com','qa-password');
+ await fails(()async{await lifecycle.originalCompanyDirectory(limit:20);},'forbidden');
+ admin=true;await lifecycle.login('qa@example.com','qa-password');
+ check(lifecycleCalls==0,'non-admin directory denied locally');
+ check((await lifecycle.originalCompanyDirectory(limit:20)).single['active']==true,'active directory');
+ await lifecycle.setOriginalCompanyActive(c,false);
+ check(lifecycle.profile!.companies.isEmpty,'archived company absent from profile');
+ check((await lifecycle.originalCompanyDirectory(limit:20)).single['active']==false,'archived directory');
+ badLifecycle=true;
+ await fails(()async{await lifecycle.originalCompanyDirectory(limit:20);},'invalid_response');
+ badLifecycle=false;
+ await lifecycle.setOriginalCompanyActive(c,true);
+ check(lifecycle.profile!.companies.single.id==c,'restored company in profile');
+ lifecycle.logout();
+ await fails(()async{await lifecycle.setOriginalCompanyActive(c,false);},'forbidden');
+ check(lifecycleCalls==5,'closed session cannot write');
+ // Invitation request is never an email delivery or activation confirmation.
+ var inviteCalls=0,inviteBad=false;
+ final invitation=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+   sender:(method,uri,bearer,body)async{
+     if(uri.path=='/api/v1/auth/device-login')return companySession();
+     inviteCalls++;check(bearer==t,'invite bearer');
+     final row={'id':other,'email':'qa@example.invalid','name':'QA Técnico','companyIds':[c],'status':'pending','expiresAt':'2026-12-16T00:00:00Z'};
+     if(uri.path=='/api/v1/device/admin/technician-invites'){
+       if(method=='GET'){
+         check(body==null&&uri.queryParameters['limit']=='10','paged invite list');
+         return CentralResponse(200,jsonEncode({'ok':true,'limit':10,'offset':0,'items':[{...row,'identityId':inviteBad?c:null}]}));
+       }
+       final b=jsonDecode(body!);check(method=='POST'&&b['email']=='qa@example.invalid'&&!b.containsKey('password'),'exact invitation fields');
+       return CentralResponse(200,jsonEncode({'ok':true,...row,'emailSent':inviteBad}));
+     }
+     check(uri.path=='/api/v1/device/admin/technician-invites/'+other&&method=='POST','exact invitation action');
+     final complete=jsonDecode(body!)['action']=='complete';
+     return CentralResponse(200,jsonEncode({'ok':true,'id':other,'status':complete?'completed':'cancelled','identityId':complete?c:null}));
+   });
+ admin=false;await invitation.login('qa@example.com','qa-password');
+ await fails(()async{await invitation.createTechnicianInvitation('qa@example.invalid','QA Técnico',[c]);},'forbidden');
+ admin=true;await invitation.login('qa@example.com','qa-password');
+ await fails(()async{await invitation.createTechnicianInvitation('qa@example.invalid','QA Técnico',[c,c]);},'invalid_request');
+ check(inviteCalls==0,'invalid and forbidden requests blocked locally');
+ check((await invitation.createTechnicianInvitation(' QA@EXAMPLE.INVALID ','QA Técnico',[c]))['emailSent']==false,'no false delivery');
+ check((await invitation.technicianInvitations(limit:10)).single['status']=='pending','pending invitation list');
+ await invitation.finishTechnicianInvitation(other,'complete');
+ await invitation.finishTechnicianInvitation(other,'cancel');
+ inviteBad=true;
+ await fails(()async{await invitation.createTechnicianInvitation('qa@example.invalid','QA Técnico',[c]);},'invalid_response');
+ await fails(()async{await invitation.technicianInvitations(limit:10);},'invalid_response');
+ invitation.logout();
+ await fails(()async{await invitation.finishTechnicianInvitation(other,'complete');},'forbidden');
+ check(inviteCalls==6,'closed session cannot conclude invite');
  print('NEON_DEVICE_AUTH_TEST_OK');
 }
