@@ -67,3 +67,11 @@ A entrega é para revisão e integração controlada, não aceite de produção.
 - As oito suítes SQL anteriores foram repetidas após a migração 098, todas aprovadas.
 - A sequência lógica cadastral passa a ser 092–098; 098 depende de 096. A numeração final segue sujeita à coordenação. PR #104 permanece rascunho, sem merge.
 - Nenhuma credencial de servidor foi configurada, nenhum convite real enviado e nenhuma alteração fora da branch exclusiva realizada. As pendências operacionais registradas acima permanecem.
+
+## Complemento — escopo dos convites (10/12/2026)
+
+- CI 48564987872 concluído com sucesso após a rodada anterior.
+- 698d7e5: migração 099-original-invite-atomic-scope.sql aplicada somente no Neon de cadastro; solicitação e conclusão/cancelamento de convite passam a revalidar e manter a autoridade administrativa dentro da transação. Depende de 097 e 098.
+- 32756b7: décima suíte SQL original-invite-atomic-scope-qa.sql aprovada. Rejeita conclusão e novos convites em empresa arquivada, cancela convite arquivado apenas com vínculo válido, permite nova solicitação após restauração e verifica que falhas não criam identidade nem concedem acesso. Fixtures revertidas, nenhum e-mail enviado.
+- Nove suítes anteriores executadas novamente após 099 e aprovadas. Não é teste de concorrência real de duas sessões.
+- Sequência lógica cadastral 092–099. Numeração final sob responsabilidade da coordenação. PR #104 permanece rascunho. Pendências de credencial protegida, login real, equivalência das permissões, arquivamento na interface e montagem integral permanecem; não houve mudança de produção.
