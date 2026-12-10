@@ -104,3 +104,28 @@ jobs:
                           if not re.search(r'password|secret|token|api.?key',line,re.I):
                               print(f'{n}: {line.strip()[:220]}')
           PY
+  registration-host-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check dedicated Neon host is published but closed
+        run: |
+          set -euo pipefail
+          base=https://br-nameless-hat-beir83ow-cadastroqa.compute.c-9.us-east-2.aws.neon.tech
+          code=$(curl --silent --show-error --max-time 25 --retry 1 --output /tmp/cadastro-health.json --write-out '%{http_code}' "$base/api/health")
+          echo "health HTTP $code"
+          test "$code" = 200
+          python - <<'PY'
+          import json
+          x=json.load(open('/tmp/cadastro-health.json'))
+          assert x['service']=='auditar-sst-cadastro-qa' and x['ok'] is True
+          assert x['configured'] is True and x['writeEnabled'] is False and x['loginEnabled'] is False
+          print('REGISTRATION_QA_HEALTH_CLOSED_OK')
+          PY
+          for route in /api/v1/device/session /api/v1/device/admin/technician-invites /api/v1/device/admin/users; do
+            code=$(curl --silent --show-error --max-time 15 --output /tmp/cadastro-denied.json --write-out '%{http_code}' "$base$route")
+            echo "$route HTTP $code"
+            test "$code" = 503
+            python -c 'import json; assert json.load(open("/tmp/cadastro-denied.json"))["error"]=="homologation_disabled"'
+          done
+          echo REGISTRATION_QA_CLOSED_ROUTES_OK
