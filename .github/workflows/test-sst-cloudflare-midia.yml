@@ -1,0 +1,25 @@
+name: SST - R2 signatures and recovery contract
+on:
+  push:
+    branches: ['feature/sst-cloudflare-midia', 'feature/sst-coordenacao-integrada-20261210']
+    paths:
+      - 'central_neon/cloudflare-r2*'
+      - 'central_neon/internal-correction-media-object-bridge-v1.mjs'
+      - 'central_neon/cloudflare-worker-adapter*'
+      - 'central_neon/native-runtime-core.mjs'
+      - 'central_neon/migrations/091a-r2-signature-recovery.sql'
+      - 'central_neon/migrations/091b-r2-ronda-external-recovery.sql'
+      - 'central_neon/private-media-postgres.mjs'
+      - '.github/workflows/test-sst-cloudflare-midia.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test central_neon/cloudflare-r2-media-v1.test.mjs central_neon/cloudflare-r2-recovery-v1.test.mjs central_neon/internal-correction-media-object-bridge-v1.test.mjs central_neon/private-media.test.mjs central_neon/private-media-route.test.mjs central_neon/private-media-postgres.test.mjs central_neon/cloudflare-r2-private-route-v1.test.mjs central_neon/cloudflare-worker-adapter.test.mjs central_neon/cloudflare-r2-ronda-external-v1.test.mjs central_neon/cloudflare-r2-external-write-v1.test.mjs central_neon/external-report-object-bridge-v1.test.mjs central_neon/external-photo-object-bridge-v1.test.mjs

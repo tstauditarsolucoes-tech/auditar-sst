@@ -1,8 +1,5 @@
 name: SST - prova real binding Cloudflare R2
 on:
-  push:
-    branches: ['feature/neon-central-integracao-20261207']
-    paths: ['.github/workflows/test-cloudflare-r2-binding-v1.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +13,7 @@ jobs:
           python3 - <<'PY'
           import json, time, urllib.request, urllib.error
           base='https://auditar-sst-r2-qa.tstauditarsolucoes.workers.dev'
-          expected={'ok':True,'syntheticOnly':True,'r2Binding':True,'immutable':True,'integrity':True}
+          expected={'ok':True,'syntheticOnly':True,'r2Binding':True,'immutable':True,'integrity':True,'ronda':True,'externalPdf':True,'externalPhoto':True,'beforeAfter':True,'fixtures':8}
           for attempt in range(4):
               try:
                   with urllib.request.urlopen(base+'/api/qa/r2-binding',timeout=15) as r:

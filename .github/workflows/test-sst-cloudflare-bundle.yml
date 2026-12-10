@@ -1,0 +1,110 @@
+name: SST - Cloudflare Worker package (offline dry run)
+on:
+  push:
+    branches: ['feature/sst-cloudflare-midia', 'feature/sst-coordenacao-integrada-20261210']
+    paths:
+      - 'central_neon/**'
+      - '.github/workflows/test-sst-cloudflare-bundle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: central_neon
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned dependencies for packaging only
+        run: npm install --no-audit --no-fund --save-dev --save-exact wrangler@4.172.1
+      - name: Validate disabled example and prepare synthetic config
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const c=JSON.parse(fs.readFileSync('wrangler.cloudflare.example.json','utf8'));
+          assert.equal(c.workers_dev,false);assert.equal(c.preview_urls,false);
+          for(const k of ['SST_NATIVE_ENABLED','SST_CLOUDFLARE_ENABLED','SST_R2_MEDIA_HTTP_QA','SST_R2_SHADOW_ENABLED','SST_R2_PROVIDER_RECEIPTS_QA','SST_R2_RONDA_QA','SST_R2_EXTERNAL_QA'])assert.equal(c.vars[k],'false');
+          for(const k of ['SST_R2_QA_NEON_BRANCH_ID','SST_R2_QA_NEON_PROJECT_ID','SST_R2_QA_NEON_ENDPOINT_ID','SST_R2_QA_COMPANY_ID'])assert.equal(c.vars[k],'');
+          assert.equal(c.hyperdrive[0].id,'INSERIR_ID_HYPERDRIVE_HOMOLOGACAO');
+          c.name='auditar-sst-bundle-dry-run';
+          c.hyperdrive[0].id='00000000000000000000000000000000';
+          fs.writeFileSync('wrangler.bundle-qa.json',JSON.stringify(c));
+          JS
+      - name: Build Worker without deploying
+        run: |
+          ./node_modules/.bin/wrangler deploy --dry-run --config wrangler.bundle-qa.json --outdir bundle-qa
+          test -s bundle-qa/cloudflare-worker.js || test -s bundle-qa/cloudflare-worker.mjs
+          ls -lh bundle-qa
+      - name: Smoke test in the local Workers runtime
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const c=JSON.parse(fs.readFileSync('wrangler.bundle-qa.json','utf8'));
+          // No remote DB, no credentials. All functional flags stay disabled.
+          delete c.hyperdrive;
+          c.name='auditar-sst-runtime-local-qa';
+          fs.writeFileSync('wrangler.runtime-qa.json',JSON.stringify(c));
+          JS
+          ./node_modules/.bin/wrangler dev --local --config wrangler.runtime-qa.json --ip 127.0.0.1 --port 8798 > runtime-qa.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat runtime-qa.log' EXIT
+          for i in $(seq 1 40); do
+            if curl --max-time 2 -fsS http://127.0.0.1:8798/api/health > health-qa.json; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const health=JSON.parse(fs.readFileSync('health-qa.json','utf8'));
+          assert.equal(health.ok,true);assert.equal(health.host,'cloudflare');assert.equal(health.pilotEnabled,false);
+          const base='http://127.0.0.1:8798';
+          for(const [path,status,method] of [
+            ['/api/v1/device/session',503,'GET'],
+            ['/api/v1/auth/device-login',503,'POST'],
+            ['/api/v1/panels/client/login',503,'POST'],
+            ['/api/v1/companies/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/media/photo/qa/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb?epoch=qa-epoch-1234567890',404,'GET'],
+            ['/api/v1/companies/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/external-reports/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/file',404,'GET'],
+            ['/',404,'GET']]){
+            const res=await fetch(base+path,{method,redirect:'manual',signal:AbortSignal.timeout(5000)});
+            assert.equal(res.status,status,path);
+            assert.match(res.headers.get('cache-control')??'',/no-store/);
+            console.log('PASS '+method+' '+path+' -> '+status);
+          }
+          JS
+      - name: Authenticated local R2 integration (synthetic JWT and SQL double)
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const c=JSON.parse(fs.readFileSync('wrangler.runtime-qa.json','utf8'));
+          c.name='auditar-sst-auth-local-qa';
+          c.main='cloudflare-r2-authenticated-local-qa-v1.mjs';
+          c.vars.SST_LOCAL_R2_AUTH_QA='local-only';
+          c.r2_buckets[0].bucket_name='sst-auth-synthetic-local-qa';
+          fs.writeFileSync('wrangler.auth-local-qa.json',JSON.stringify(c));
+          JS
+          ./node_modules/.bin/wrangler dev --local --config wrangler.auth-local-qa.json --ip 127.0.0.1 --port 8799 --persist-to .wrangler/auth-local-qa > auth-local-qa.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat auth-local-qa.log' EXIT
+          for i in $(seq 1 40); do
+            if curl -sS --max-time 15 http://127.0.0.1:8799/qa/authenticated-r2 > auth-local-result.json; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          cat auth-local-result.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('auth-local-result.json','utf8'));
+          assert.equal(r.ok,true,r.error);
+          assert.equal(r.invalidJwtRejected,5);
+          for(const k of ['syntheticOnly','signedJwt','immutableRetry','integrity','fallback','revocation','crossCompany','wrongDatabase'])assert.equal(r[k],true,k);
+          JS

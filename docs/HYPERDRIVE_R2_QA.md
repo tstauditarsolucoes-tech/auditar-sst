@@ -1,0 +1,9 @@
+# Hyperdrive — configuração isolada R2 QA
+
+## Configuração manual segura (credenciais somente nos painéis)
+1. Neon: projeto `tst` (`plain-lake-39845601`), branch `sst-cloudflare-midia-qa-20261209` (`br-still-shape-bekdrile`), endpoint de escrita `ep-hidden-truth-bewlb7d0`. Na tela Connect, escolher o papel `auditar_sst_native_login`, banco `neondb` e desativar pooling. Não utilizar owner. Não copiar credenciais para o chat/GitHub.
+2. Cloudflare: Workers & Pages > Hyperdrive > Create configuration. Nome `auditar-sst-r2-qa-neon`; origem PostgreSQL; host direto `ep-hidden-truth-bewlb7d0.c-9.us-east-2.aws.neon.tech`; porta 5432; database neondb; usuário auditar_sst_native_login; credencial do papel restrito inserida apenas no painel; TLS requerido; query caching desligado. Não contratar plano pago.
+3. Conferir a configuração criada e seu ID. Adicionar binding `SST_DB` exclusivamente ao Worker de homologação correspondente, não ao Worker sintético `auditar-sst-r2-qa`. Manter R2 privado e preview/rota fechados até teste protegido. Não habilitar flags nem conceder EXECUTE no banco compartilhado.
+4. Configuração do Worker: setar SST_R2_QA_NEON_PROJECT_ID=plain-lake-39845601, SST_R2_QA_NEON_BRANCH_ID=br-still-shape-bekdrile, SST_R2_QA_NEON_ENDPOINT_ID=ep-hidden-truth-bewlb7d0 e SST_R2_QA_COMPANY_ID com ID da empresa de teste nova. O guard verifica os valores obtidos do servidor e não só as variáveis. O grant temporário de recibos deve ser concedido apenas na branch isolada para o teste autenticado, e revogado ao término. Validar JWT real e respostas 401/403/503, depois upload/GET/retry e revogação. Nenhum deploy de produção.
+
+Referência oficial: https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/ e https://developers.cloudflare.com/hyperdrive/concepts/query-caching/.

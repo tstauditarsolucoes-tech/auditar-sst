@@ -28,7 +28,7 @@ export function postgresPrivateMedia({subject,transaction,scope}){
 // Reuse the existing binary validation and immutable acknowledgement contract.
 // The Ronda SQL functions independently authorize exact manifest metadata.
 // No table read or write is performed with owner credentials.
-function postgresRondaPhoto({subject,scope,transaction}){
+export function postgresRondaPhoto({subject,scope,transaction}){
  const s=Object.freeze({...scope});
  const params=[s.companyId,s.recordId,s.assetId];
  const same=q=>q.subject===subject&&q.companyId===s.companyId&&q.recordId===s.recordId&&q.assetId===s.assetId&&q.kind==='photo';

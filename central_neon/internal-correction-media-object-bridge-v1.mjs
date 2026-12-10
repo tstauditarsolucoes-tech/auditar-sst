@@ -10,15 +10,15 @@ function magic(b,m){
  if(m==='image/png')return b.length>=8&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
  return m==='image/webp'&&b.length>=12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP';
 }
-export function createInternalMediaObjectBridge({transaction,storage,enabled=false}){
+export function createInternalMediaObjectBridge({transaction,storage,enabled=false,allowSignature=false}){
  return async ({subject,company,recordId,kind,assetId,findingId,correctionId,confirmedNewDataSource})=>{
   const correction=correctionId!==undefined;
   if(enabled!==true||confirmedNewDataSource!==true||typeof subject!=='string'||!subject.trim()||subject.length>512||!uuid.test(company))throw Error('invalid scope');
-  if(correction?(!uuid.test(findingId)||!uuid.test(correctionId)||!['before','after'].includes(kind)||recordId!==undefined||assetId!==undefined):(!/^[A-Za-z0-9_-]{1,120}$/.test(recordId??'')||!uuid.test(assetId)||!['photo','pdf'].includes(kind)||findingId!==undefined))throw Error('invalid media scope');
+  if(correction?(!uuid.test(findingId)||!uuid.test(correctionId)||!['before','after'].includes(kind)||recordId!==undefined||assetId!==undefined):(!/^[A-Za-z0-9_-]{1,120}$/.test(recordId??'')||!uuid.test(assetId)||!['photo','pdf',...(allowSignature===true?['signature']:[])].includes(kind)||findingId!==undefined))throw Error('invalid media scope');
   const run=(sql,p)=>transaction(subject,async q=>(await q(sql,p)).rows[0]?.result);
   const manifest=(mode,h=null,n=null)=>correction?run('SELECT auditar_sst.correction_media_object_v1($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::integer) AS result',[company,findingId,correctionId,kind,mode,h,n]):run('SELECT auditar_sst.internal_media_object_v1($1::uuid,$2,$3,$4::uuid,$5,$6,$7::integer) AS result',[company,recordId,kind,assetId,mode,h,n]);
   const m=await manifest('metadata');
-  const allowed=correction?['image/jpeg']:kind==='pdf'?['application/pdf']:['image/jpeg','image/png','image/webp'];
+  const allowed=correction?['image/jpeg']:kind==='pdf'?['application/pdf']:kind==='signature'?['image/jpeg','image/png']:['image/jpeg','image/png','image/webp'];
   const max=correction?524288:3145728;
   if(m?.ok!==true||!hash.test(m.sha256??'')||!allowed.includes(m.mime)||!Number.isSafeInteger(m.size)||m.size<1||m.size>max)throw Error('invalid metadata');
   const scope=correction?{companyId:company,findingId,correctionId,kind}:{companyId:company,recordId,kind,assetId};
@@ -35,7 +35,7 @@ export function createInternalMediaObjectBridge({transaction,storage,enabled=fal
   const reservation=await manifest('reserve',m.sha256,m.size);
   if(!same(reservation)||reservation.reserved!==true)throw Error('reservation failed');
   try{await storage.put({bucket,key,body:bytes,contentType:m.mime,ifNoneMatch:'*'});}catch(e){if(e?.$metadata?.httpStatusCode!==412)throw e;}
-  const read=await storage.get({bucket,key,maxBytes:m.size});
+  const read=await storage.get({bucket,key,maxBytes:m.size,expectedContentType:m.mime});
   if(!Buffer.isBuffer(read)||read.length!==m.size||digest(read)!==m.sha256)throw Error('object integrity failure');
   const saved=await manifest('record_verified',m.sha256,m.size);
   if(!same(saved)||saved.verified!==true)throw Error('verification failed');
