@@ -76,13 +76,16 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
   const detailTech=editTech&&request.method==='GET';
   const companyDirectory=p==='/api/v1/device/admin/company-directory';
   const companyStatus=/^\/api\/v1\/device\/admin\/company-directory\/([0-9a-f-]+)\/status$/.exec(p);
-  const registrationWrite=Boolean(editCompany||prepareTech||prepareEmail||editTech||companyDirectory||companyStatus);
+  const invitePath=p==='/api/v1/device/admin/technician-invites';
+  const inviteAction=/^\/api\/v1\/device\/admin\/technician-invites\/([0-9a-f-]+)$/.exec(p);
+  const inviteRead=invitePath&&request.method==='GET';
+  const registrationWrite=Boolean(editCompany||prepareTech||prepareEmail||editTech||companyDirectory||companyStatus||invitePath||inviteAction);
   // Preserve unrelated portal and legacy handlers.
   if(!m&&!loginPath&&!profilePath&&!capPath&&!createCompanyPath&&!userPath&&!registrationWrite)return null;
   if(registrationWrite&&!allowRegistrationWrite)return error(503,'registration_write_disabled');
   if(userPath&&!allowUserRead)return error(503,'user_read_disabled');
   if(createCompanyPath&&!allowCompanyCreate)return error(503,'company_create_disabled');
-  if(request.method!==(detailTech||companyDirectory?'GET':editCompany||editTech||companyStatus?'PUT':(loginPath||createCompanyPath||prepareTech||prepareEmail||['push','publish-inspection'].includes(m?.[2]))?'POST':'GET'))return error(405,'method_not_allowed');
+  if(request.method!==(detailTech||companyDirectory||inviteRead?'GET':editCompany||editTech||companyStatus?'PUT':(loginPath||createCompanyPath||prepareTech||prepareEmail||invitePath||inviteAction||['push','publish-inspection'].includes(m?.[2]))?'POST':'GET'))return error(405,'method_not_allowed');
   try{
    if(loginPath){
     const input=await readJson(request,8192);
@@ -101,11 +104,11 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
    if(profile.status!==200||profilePath)return json(profile.status,profile.data);
    if(registrationWrite){
     if(profile.data.profile.role!=='admin'||profile.data.profile.globalLegacyAccess!==true)return error(403,'forbidden');
-    if(companyDirectory){
+    if(companyDirectory||inviteRead){
      if([...u.searchParams.keys()].some(k=>!['limit','offset'].includes(k))||['limit','offset'].some(k=>u.searchParams.getAll(k).length>1))return error(400,'invalid_query');
      const limit=u.searchParams.get('limit')??'50',offset=u.searchParams.get('offset')??'0';
      if(!/^\d{1,3}$/.test(limit)||Number(limit)<1||Number(limit)>100||!/^\d{1,6}$/.test(offset)||Number(offset)>100000)return error(400,'invalid_query');
-     const result=await call(subject,'SELECT auditar_sst.original_company_directory_v1($1::integer,$2::integer) AS result',[Number(limit),Number(offset)]);
+     const result=await call(subject,inviteRead?'SELECT auditar_sst.original_technician_invites_v1($1::integer,$2::integer) AS result':'SELECT auditar_sst.original_company_directory_v1($1::integer,$2::integer) AS result',[Number(limit),Number(offset)]);
      return result?.ok===true?json(200,result):error(503,'central_unavailable');
     }
     if(u.search)return error(400,'invalid_request');
@@ -119,7 +122,13 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
     const nameOk=(v,min)=>typeof v==='string'&&v===v.trim()&&v.length>=min&&v.length<=200&&!/[\x00-\x1f\x7f]/.test(v);
     const companiesOk=v=>Array.isArray(v)&&v.length>=1&&v.length<=100&&v.every(x=>typeof x==='string'&&uuid.test(x))&&new Set(v).size===v.length;
     let result;
-    if(companyStatus){
+    if(inviteAction){
+     if(!uuid.test(inviteAction[1])||!exact(['action'])||!['complete','cancel'].includes(b.action))return error(400,'invalid_invitation');
+     result=await call(subject,'SELECT auditar_sst.original_technician_invite_finish_v1($1::uuid,$2) AS result',[inviteAction[1],b.action]);
+    }else if(invitePath){
+     if(!exact(['email','name','companyIds'])||typeof b.email!=='string'||b.email.length>254||b.email!==b.email.trim().toLowerCase()||!/^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/.test(b.email)||!nameOk(b.name,3)||!companiesOk(b.companyIds))return error(400,'invalid_invitation');
+     result=await call(subject,'SELECT auditar_sst.original_technician_invite_v1($1,$2,$3::uuid[]) AS result',[b.email,b.name,b.companyIds]);
+    }else if(companyStatus){
      if(!uuid.test(companyStatus[1])||!exact(['active'])||typeof b.active!=='boolean')return error(400,'invalid_company_status');
      result=await call(subject,'SELECT auditar_sst.original_company_set_active_v1($1::uuid,$2::boolean) AS result',[companyStatus[1],b.active]);
     }else if(editCompany){
