@@ -36,5 +36,22 @@ Future<void> main()async{
  check(ids.length==2&&ids[0]==ids[1]&&ids[0].startsWith('report-'),'same dispatch after restart');
  status=503;await fails(()async{await send(b);},'email_unconfirmed_check_history');
  check(ids.length==3&&ids[2]==ids[0],'no automatic retry and same ID');
+ // History read must use the verified session, never the send transport.
+ var historyCalls=0, historyStatus='UNKNOWN', badCompany=false;
+ final history=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login')return profile;
+   check(method=='GET'&&uri.path=='/api/v1/companies/'+c+'/reports/email/history'&&bearer==jwt&&body==null,'history GET/auth');
+   historyCalls++;
+   return CentralResponse(200,jsonEncode({'ok':true,'companyId':badCompany?'other':c,'items':[{'requestId':'qa-request-0001','inspectionId':'qa-inspection','to':'qa@example.com','cc':'','fileName':'qa.pdf','status':historyStatus,'createdAt':'2026-12-09T00:00:00Z','finishedAt':'2026-12-09T00:01:00Z'}]}));
+ },aiSender:(_,__,___,____)async=>throw StateError('history must never use send transport'));
+ await fails(()async{await history.originalReportEmailHistory(c);},'authentication_required');
+ await history.login('qa@example.com','password');
+ await fails(()async{await history.originalReportEmailHistory('other');},'forbidden');
+ check(historyCalls==0,'no unauthorized history');
+ final rows=await history.originalReportEmailHistory('legacy-a');
+ check(rows.single['status']=='UNKNOWN'&&historyCalls==1,'ambiguous state preserved');
+ historyStatus='DELIVERED';await fails(()async{await history.originalReportEmailHistory(c);},'invalid_response');
+ historyStatus='SENT';badCompany=true;await fails(()async{await history.originalReportEmailHistory(c);},'invalid_response');
+ check(historyCalls==3,'history response checks');
  print('ORIGINAL_REPORT_EMAIL_CLIENT_OK');
 }

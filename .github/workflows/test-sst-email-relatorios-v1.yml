@@ -38,7 +38,7 @@ jobs:
           python3 - <<'PY'
           import sys
           sys.path.insert(0,'tools')
-          from patch_neon_original_entry_qa_v1 import bind_original_report_email
+          from patch_neon_original_entry_qa_v1 import bind_original_report_email, bind_original_report_history
           s='class ReportEmailService {\n    final db = AppDatabase.instance;\n}'
           a=bind_original_report_email(s)
           assert a.index('if (neonOriginalQa)') < a.index('final db = AppDatabase.instance;')
@@ -46,4 +46,37 @@ jobs:
           try: bind_original_report_email('bad')
           except ValueError: pass
           else: raise AssertionError('unrecognized source accepted')
+          screen = '''  Future<void> _sendReportByEmail() async {
+            }
+            OutlinedButton.icon(
+              onPressed: emailBusy ? null : _sendReportByEmail,
+              icon: const Icon(Icons.mark_email_read_outlined),
+              label: const Text('Enviar PDF'),
+            ),'''
+          result=bind_original_report_history(screen)
+          assert result.count("Histórico de e-mails")==1
+          assert "originalReportEmailHistory(companyId)" in result
+          assert "if (neonOriginalQa) OutlinedButton.icon" in result
+          try: bind_original_report_history('bad')
+          except ValueError: pass
+          else: raise AssertionError('unrecognized screen accepted')
           PY
+
+  dependency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar dependencia SMTP exata e importacao sem envio
+        run: |
+          VERSION="$(node -p "require('./central_neon/package.json').dependencies.nodemailer")"
+          mkdir -p /tmp/sst-mail-dep
+          cd /tmp/sst-mail-dep
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund --save-exact "nodemailer@$VERSION"
+          node --input-type=module -e "import nodemailer from 'nodemailer'; if(typeof nodemailer.createTransport!=='function')process.exit(1); const t=nodemailer.createTransport({streamTransport:true,buffer:true}); const r=await t.sendMail({from:'qa@example.invalid',to:'qa@example.invalid',subject:'Local QA',text:'No network',attachments:[{filename:'qa.pdf',content:Buffer.from('%PDF-1.7')}]}); if(!Buffer.isBuffer(r.message)||!r.message.toString().includes('qa.pdf'))process.exit(1); t.close(); console.log('SMTP_MIME_LOCAL_OK');"

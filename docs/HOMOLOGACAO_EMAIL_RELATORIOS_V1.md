@@ -17,3 +17,10 @@ O serviço ReportEmailService original é adaptado na montagem QA antes de consu
 ## Histórico QA (migração adicional)
 
 A migração 092-original-report-email-history.sql é candidata, ainda não aplicada. Coordenador deve revisar a numeração junto às outras branches e aplicar após 082-original-report-email-log.sql. A leitura GET /api/v1/companies/{uuid}/reports/email/history usa flag independente SST_ORIGINAL_REPORT_EMAIL_HISTORY_QA, sem credenciais do remetente. Retorna até 50 envios próprios da empresa, nunca PDFs ou fingerprints. A tela original filtra a vistoria atual. SENT = aceito pelo provedor; UNKNOWN/SENDING não autorizam repetição. Sem consulta real até a migração e publicação coordenadas.
+
+## Evidências de homologação — 09/12/2026
+
+- GitHub Actions 48438867936: jobs client e email concluídos com sucesso (commit 42cac6e). Testes de integração host/router e transporte Dart isolado; não equivalem ao APK integral.
+- Neon projeto tst, branch br-noisy-mode-bess53yc: migração 092 executada temporariamente dentro de subtransação PostgreSQL, 52 envios de um técnico e 2 de outro, 2 empresas e 2 identidades sintéticas. Aprovados limite 50, ordem decrescente, estados UNKNOWN/SENDING, privacidade, isolamento entre atores da mesma empresa, negação de outra empresa e de identidade inexistente, EXECUTE para auditar_sst_api e ausência de EXECUTE público. A subtransação reverteu DDL e dados. Consulta posterior: função de histórico ausente, 0 logs e 0 usuários sintéticos. Nenhuma alteração persistente.
+- Incluídos testes específicos do cliente GET histórico, adaptação do botão e resolução/importação da versão SMTP com transporte MIME local (sem envio de e-mail).
+- A migração definitiva e publicação dependem da integração coordenada. O envio real segue bloqueado por falta de credenciais e escopo de piloto aprovado.
