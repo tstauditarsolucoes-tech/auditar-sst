@@ -101,6 +101,22 @@ jobs:
                       if not re.search(r'password|secret|token|api.?key',line,re.I):
                           print(f'COMPANY_SCOPE_REVIEW {p.relative_to(root)}:{n} {line.strip()[:220]}')
           PY
+      - name: Inspect original archive and company readers
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          root=Path('app/Auditar_SST_v1_5_dashboard/lib')
+          p=root/'screens/companies_screen.dart'
+          lines=p.read_text(encoding='utf-8').splitlines()
+          for n,line in enumerate(lines,1):
+              if n<=215:
+                  print(f'COMPANY_SCREEN {n}: {line}')
+          p=root/'database.dart'
+          lines=p.read_text(encoding='utf-8').splitlines()
+          for n,line in enumerate(lines,1):
+              if 1360<=n<=1465 or 2295<=n<=2360:
+                  print(f'COMPANY_DB {n}: {line}')
+          PY
       - name: Inventory original permission and company scope contracts
         run: |
           python - <<'PY'
