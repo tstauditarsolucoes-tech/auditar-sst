@@ -2,7 +2,7 @@ name: SST - montagem integral com entrada Neon (homologacao sem credenciais)
 # Full original assembly. Private CI artifacts only; no release, deployment, or production installation.
 on:
   push:
-    branches: ['feature/neon-central-integracao-20261207', 'feature/sst-email-relatorios', 'feature/sst-coordenacao-integrada-20261210']
+    branches: ['feature/neon-central-integracao-20261207', 'feature/sst-email-relatorios', 'feature/sst-web-original', 'feature/sst-coordenacao-integrada-20261210']
     paths:
       - 'tools/ensure-windows-unzip-v1.sh'
       - '.github/workflows/test-neon-assembled-v1.yml'
@@ -104,6 +104,7 @@ jobs:
           print('ORIGINAL_INSPECTION_INSERT_CONTRACT_OK')
           PY
   android:
+    if: github.ref_name != 'feature/sst-web-original'
     needs: catalog
     env:
       PUB_CACHE: /tmp/auditar-pub-v32994
@@ -3304,7 +3305,7 @@ jobs:
           dart run sqflite_common_ffi_web:setup
           if ($LASTEXITCODE -ne 0) { throw 'Preparacao SQLite Web falhou' }
           if (-not (Test-Path web/sqlite3.wasm) -or -not (Test-Path web/sqflite_sw.js)) { throw 'Recursos SQLite Web ausentes' }
-          flutter build web --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
+          flutter build web --no-pub --dart-define=SST_WEB_SQLITE_SMOKE=true --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
           if ($LASTEXITCODE -ne 0) { throw 'Diagnostico: adaptacoes Web ainda necessarias' }
           Write-Host 'WEB_COMPILE_ONLY: nao comprova runtime, persistencia, camera, sincronizacao ou paridade; nao publicar'
       - name: Guardar compilacao Web apenas para laboratorio isolado

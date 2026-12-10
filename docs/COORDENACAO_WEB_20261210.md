@@ -1,0 +1,3 @@
+# Integração Web — QA
+
+Origem f6214063a5532aef528a3c90cb8638a359f8d7a8 (laboratório SQLite 48520055645: adaptador 1.3.2 aprovado, 1.0.0 falhou), base 21097324ec32b8a0e79779df7ac0d0e7b8ef6313. Integradas adaptações Web e teste de runtime. Preservada implementação nativa mais restritiva de bind_original_users_screen, seu teste é executado também na entrada CLI; fixtures de cidade/UF equivalentes preservadas sem duplicação. Workflow comum mantém as três branches de origem e coordenação, e smoke SQLite no build Web isolado. Não publicar na Vercel até Chrome e login real aprovados. Sem alteração de produção, Painel Cliente, IA ou Apps Script. Testes integrados necessários.

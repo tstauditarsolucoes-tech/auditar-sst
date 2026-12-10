@@ -625,4 +625,5 @@ def apply(root,sources):
     print('ORIGINAL_ENTRY_QA_PATCH_READY; full original screens; no release')
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('app',type=Path);a=p.parse_args()
+    test_original_users_screen_binding()
     apply(a.app,Path(__file__).resolve().parents[1]/'feature_sources')
