@@ -59,3 +59,11 @@ Arquivo comum não significa conflito textual confirmado. A coordenação deve f
 - Executar instalação/uso Android, Windows e Web na montagem integrada. Nenhuma implantação de produção, migração de registros de teste históricos, alteração nas IAs, Apps Script ou Painel do Cliente.
 
 A entrega é para revisão e integração controlada, não aceite de produção. Evidências detalhadas: [homologação cadastro](HOMOLOGACAO_CADASTRO_USUARIOS_20261209.md).
+
+## Complemento de segurança transacional
+
+- Commit 256f8e3: migração 098-original-registration-atomic-scope.sql aplicada exclusivamente na branch Neon de cadastro. Revalida e bloqueia as linhas de autoridade ADM e seus vínculos de empresa durante a preparação/edição de técnicos, em conjunto com o advisory lock de cadastro. Preserva a revogação de vínculos de empresas arquivadas e não concede execução da função interna à API.
+- Commit 91477ce: nona suíte SQL, original-registration-atomic-scope-qa.sql, executada com sucesso. Testou presença do advisory lock, rejeição de administrador/empresa alheios, duplicidade, empresa arquivada para ativação, vínculo revogado e administrador inativo, ausência de permissão direta da API e rollback dos registros de teste. Não é teste de duas sessões concorrentes reais.
+- As oito suítes SQL anteriores foram repetidas após a migração 098, todas aprovadas.
+- A sequência lógica cadastral passa a ser 092–098; 098 depende de 096. A numeração final segue sujeita à coordenação. PR #104 permanece rascunho, sem merge.
+- Nenhuma credencial de servidor foi configurada, nenhum convite real enviado e nenhuma alteração fora da branch exclusiva realizada. As pendências operacionais registradas acima permanecem.
