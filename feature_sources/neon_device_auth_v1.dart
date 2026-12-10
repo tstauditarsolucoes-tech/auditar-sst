@@ -139,6 +139,35 @@ class NeonDeviceAuth {
     if(matches.length!=1)_denied('invalid_profile');
     return matches.single;
   }
+  // Minha CIPA staff: only enumerated reads on the verified original session.
+  Future<List<Map<String,dynamic>>> cipaStaffList(String originalCompany,String section,{String? mandateId})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final matches=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(matches.length!=1)_denied('forbidden');
+    if(!const ['mandates','member-profiles','meetings','work-actions','inspection-schedules'].contains(section)||
+       (section=='mandates'?mandateId!=null:mandateId==null||!_companyUuid.hasMatch(mandateId)))_denied('invalid_request');
+    final company=matches.single.id;
+    bool stillAllowed()=>g==_generation&&_profile?.account==p.account&&(_profile?.companies.any((c)=>c.id==company&&const ['technician','auditar_admin'].contains(c.role))??false);
+    _claims(t);
+    try{
+      final r=await _request('GET','/api/v1/cipa/staff/companies/'+company+'/'+(mandateId==null?'mandates':'mandates/'+mandateId+'/'+section),t,null,external:true);
+      if(!stillAllowed())_denied('session_closed');
+      final items=r['items'];
+      if(items is! List||items.length>200)_denied('invalid_response');
+      final result=<Map<String,dynamic>>[],ids=<String>{};
+      for(final item in items){
+        if(item is! Map<String,dynamic>)_denied('invalid_response');
+        final id=item[section=='member-profiles'?'member_id':'id'];
+        if(id is! String||!_companyUuid.hasMatch(id)||!ids.add(id)||(item['company_id']!=null&&item['company_id']!=company)||(mandateId!=null&&item['mandate_id']!=null&&item['mandate_id']!=mandateId))_denied('invalid_response');
+        result.add(Map<String,dynamic>.unmodifiable(item));
+      }
+      return List.unmodifiable(result);
+    }on CentralSyncException catch(e){
+      if(g==_generation&&e.code=='authentication_required')logout();
+      rethrow;
+    }
+  }
   // Scoped report operations reuse the existing memory-only technical session.
   Future<Map<String,dynamic>> externalReport(String companyId,String mode,{String? reportId,Map<String,dynamic>? data})async{
     final t=_token,p=_profile,g=_generation;

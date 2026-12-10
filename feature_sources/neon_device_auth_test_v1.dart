@@ -112,6 +112,22 @@ Future<void> main()async{
    if(aiMode=='pending')return aiPending.future;
    return CentralResponse(200,jsonEncode({'ok':true,'result':{'description':'QA'},'model':'qa'}));
   });
+ // CIPA uses the original company mapping and never exposes the bearer to UI.
+ var cipaCalls=0;
+ final cipa=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+ sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+   cipaCalls++;
+   check(method=='GET'&&bearer==t&&body==null&&uri.path=='/api/v1/cipa/staff/companies/'+c+'/mandates','CIPA staff scope');
+   return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':other,'title':'QA'}]}));
+ });
+ await cipa.login('qa@example.com','qa-password');
+ await fails(()async{await cipa.cipaStaffList(other,'mandates');},'forbidden');
+ await fails(()async{await cipa.cipaStaffList('legacy-a','../private');},'invalid_request');
+ check(cipaCalls==0,'invalid CIPA scopes do not reach server');
+ check((await cipa.cipaStaffList('legacy-a','mandates')).single['id']==other,'CIPA mandate list');
+ cipa.logout();
+ await fails(()async{await cipa.cipaStaffList('legacy-a','mandates');},'authentication_required');
  final payload=<String,dynamic>{'mode':'checklist_photo','images':['qa-image']};
  await fails(()async{await ai.originalAi('legacy-a',payload);},'authentication_required');
  await ai.login('qa@example.com','qa-password');
