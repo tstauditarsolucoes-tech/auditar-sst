@@ -73,7 +73,11 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
   accessId=null;accessRevoking=false;accessConfirmed=false;accessUncertain=false;
   for(final c in [accessSubject,accessWorker,accessJob,accessReason,accessMember]){c.clear();}
  }
- void clearEditor(){editing=null;worker.clear();job.clear();confirmed=false;clearCalendar();clearReview();clearAction();clearAccess();}
+ String? delegationMeeting,delegationMember;
+ int? delegationRevision;
+ bool delegationConfirmed=false,delegationUncertain=false;
+ void clearDelegation(){delegationMeeting=null;delegationMember=null;delegationRevision=null;delegationConfirmed=false;delegationUncertain=false;}
+ void clearEditor(){editing=null;worker.clear();job.clear();confirmed=false;clearCalendar();clearReview();clearAction();clearAccess();clearDelegation();}
  List<Map<String,dynamic>> mandates=[];
  Map<String,List<Map<String,dynamic>>> records={};
  static const sections={'member-profiles':'Integrantes','meetings':'Reuniões','work-actions':'Plano de ação','inspection-schedules':'Vistorias programadas'};
@@ -110,7 +114,7 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
   final role=row['cipa_role'];
   if(!const ['Presidente','Vice-presidente','Titular','Suplente','Secretário','Membro designado'].contains(role))return;
   setState((){
-   clearCalendar();clearReview();clearAction();clearAccess();editing=row;worker.text=text(row,'worker_id');job.text=text(row,'job_title');
+   clearCalendar();clearReview();clearAction();clearAccess();clearDelegation();editing=row;worker.text=text(row,'worker_id');job.text=text(row,'job_title');
    representation=role=='Membro designado'?'Designado':row['representation']=='Empregador'?'Empregador':'Empregados';
    confirmed=false;error='';notice='';
   });
@@ -404,6 +408,40 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
   FilledButton(onPressed:busy||accessUncertain||!accessConfirmed?null:saveAccess,child:Text(accessRevoking?'Revogar acesso':'Ativar vínculo')),
   TextButton(onPressed:busy?null:accessUncertain?()=>load(selected:mandate):()=>setState(clearAccess),child:Text(accessUncertain?'Consultar integrantes':'Fechar')),
  ])));
+ Future<void> openDelegation(Map<String,dynamic> row)async{
+  if(!allowed||busy||mandate==null||delegationUncertain||calendarUncertain||row['status']!='scheduled')return;
+  final current=++generation,selected=mandate!,meeting=row['id'] as String;
+  setState((){clearEditor();busy=true;error='';notice='';});
+  try{
+   final r=await auth!.cipaReadAttendanceValidator(widget.companyId,mandateId:selected,meetingId:meeting);
+   if(!allowed||generation!=current)return;
+   setState((){
+    delegationMeeting=meeting;delegationRevision=r['revision'] as int;
+    final member=r['memberId'];
+    if(eligibleMembers.any((x)=>x['member_id']==member))delegationMember=member as String;
+   });
+  }catch(_){if(mounted&&generation==current)setState(()=>error='Designação não disponível nesta reunião.');}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Future<void> saveDelegation()async{
+  final selected=mandate,meeting=delegationMeeting,member=delegationMember,revision=delegationRevision;
+  if(!allowed||busy||!delegationConfirmed||delegationUncertain||selected==null||meeting==null||member==null||revision==null)return;
+  final current=++generation;
+  setState((){busy=true;error='';notice='';});
+  try{
+   await auth!.cipaAssignAttendanceValidator(widget.companyId,mandateId:selected,meetingId:meeting,memberId:member,baseVersion:revision,confirmed:true);
+   if(allowed&&generation==current)setState((){clearDelegation();notice='Integrante responsável confirmado. Ele poderá confirmar a realização, presença e ata conforme as regras do servidor.';});
+  }catch(_){if(mounted&&generation==current)setState((){delegationConfirmed=false;delegationUncertain=true;error='Designação não confirmada. Consulte novamente antes de repetir.';});}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Widget delegationEditor()=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  const Text('Designar integrante responsável pela reunião',style:TextStyle(fontWeight:FontWeight.bold)),
+  const Text('Somente o integrante designado poderá confirmar a realização, registrar presenças e validar a ata. O técnico não confirma pelo membro.'),
+  DropdownButtonFormField<String>(value:delegationMember,items:[for(final r in eligibleMembers)DropdownMenuItem(value:r['member_id'] as String,child:Text(text(r,'name')))],onChanged:busy||delegationUncertain?null:(v)=>setState((){delegationMember=v;delegationConfirmed=false;}),decoration:const InputDecoration(labelText:'Integrante confirmado')),
+  CheckboxListTile(value:delegationConfirmed,onChanged:busy||delegationUncertain?null:(v)=>setState(()=>delegationConfirmed=v==true),title:const Text('Confirmo a designação deste integrante.')),
+  FilledButton(onPressed:busy||delegationUncertain||!delegationConfirmed||delegationMember==null?null:saveDelegation,child:const Text('Salvar designação')),
+  TextButton(onPressed:busy?null:delegationUncertain?()=>load(selected:mandate):()=>setState(clearDelegation),child:Text(delegationUncertain?'Consultar reunião':'Fechar')),
+ ])));
  String text(Map<String,dynamic> row,String field)=>row[field]?.toString()??'';
  Widget section(String key,List<Map<String,dynamic>> items)=>Card(child:ExpansionTile(
   title:Text(sections[key]!),subtitle:Text('${items.length} registro(s)'),
@@ -413,7 +451,7 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
    if(items.isEmpty)const ListTile(title:Text('Nenhum registro liberado.')),
    for(final row in items)ListTile(
     title:Text(key=='member-profiles'?text(row,'name'):key=='inspection-schedules'?text(row,'sector'):text(row,'title')),
-    trailing:key=='member-profiles'&&row['active']==true?Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Editar vínculo',onPressed:busy||calendarUncertain||accessUncertain?null:()=>editMember(row),icon:const Icon(Icons.edit_outlined)),if(canManageAccess)IconButton(tooltip:'Revogar acesso',onPressed:busy||accessUncertain?null:()=>openAccess(row),icon:const Icon(Icons.person_off_outlined))]):const ['meetings','inspection-schedules'].contains(key)&&row['status']=='scheduled'?IconButton(tooltip:'Gerenciar agendamento',onPressed:busy||calendarUncertain?null:()=>openCalendar(key,row),icon:const Icon(Icons.edit_calendar_outlined)):key=='meetings'&&row['status']=='held'?IconButton(tooltip:'Consultar ata e criar ação',onPressed:busy||actionUncertain?null:()=>openAction(row),icon:const Icon(Icons.playlist_add)):key=='work-actions'&&const ['open','in_progress','review_requested'].contains(row['status'])||key=='inspection-schedules'&&row['status']=='submitted'&&row['observation_id'] is String?IconButton(tooltip:'Revisão técnica',onPressed:busy||calendarUncertain?null:()=>openReview(key,row),icon:const Icon(Icons.fact_check_outlined)):null,
+    trailing:key=='member-profiles'&&row['active']==true?Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Editar vínculo',onPressed:busy||calendarUncertain||accessUncertain?null:()=>editMember(row),icon:const Icon(Icons.edit_outlined)),if(canManageAccess)IconButton(tooltip:'Revogar acesso',onPressed:busy||accessUncertain?null:()=>openAccess(row),icon:const Icon(Icons.person_off_outlined))]):const ['meetings','inspection-schedules'].contains(key)&&row['status']=='scheduled'?Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Gerenciar agendamento',onPressed:busy||calendarUncertain?null:()=>openCalendar(key,row),icon:const Icon(Icons.edit_calendar_outlined)),if(key=='meetings')IconButton(tooltip:'Designar integrante responsável',onPressed:busy||delegationUncertain||eligibleMembers.isEmpty?null:()=>openDelegation(row),icon:const Icon(Icons.person_pin_circle_outlined))]):key=='meetings'&&row['status']=='held'?IconButton(tooltip:'Consultar ata e criar ação',onPressed:busy||actionUncertain?null:()=>openAction(row),icon:const Icon(Icons.playlist_add)):key=='work-actions'&&const ['open','in_progress','review_requested'].contains(row['status'])||key=='inspection-schedules'&&row['status']=='submitted'&&row['observation_id'] is String?IconButton(tooltip:'Revisão técnica',onPressed:busy||calendarUncertain?null:()=>openReview(key,row),icon:const Icon(Icons.fact_check_outlined)):null,
     subtitle:Text(key=='member-profiles'?[text(row,'cipa_role'),row['profile_ready']==true?'Perfil confirmado':'Perfil pendente'].join(' • '):[text(row,'status'),text(row,'due_on'),text(row,'starts_at')].where((s)=>s.isNotEmpty).join(' • ')),
    )]));
  @override Widget build(BuildContext context)=>Scaffold(
@@ -430,6 +468,7 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
     if(reviewType!=null)reviewEditor(),
     if(actionId!=null)actionEditor(),
     if(accessId!=null&&canManageAccess)accessEditor(),
+    if(delegationMeeting!=null)delegationEditor(),
     for(final row in mandates)RadioListTile<String>(value:row['id'] as String,groupValue:mandate,onChanged:busy?null:(id){if(id!=null)load(selected:id);},title:Text(text(row,'title')),subtitle:Text([text(row,'starts_on'),text(row,'ends_on'),text(row,'status')].join(' • '))),
     for(final e in records.entries)section(e.key,e.value),
    ]));

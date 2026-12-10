@@ -1,0 +1,2 @@
+# Designação do integrante responsável
+Interface de consulta/designação em reunião programada, com membro ativo e perfil confirmado, revisão de designação consultada antes de enviar e confirmação explícita. Reutiliza o endpoint/SQL original de assignment; não altera presença, confirma realização, valida ata ou assina pelo integrante. Não habilita reatribuição após realizada na UI; regra SQL original preservada. A API hospedada segue limitada à reunião QA configurada. Testes de contrato preparados; homologação integral e real ainda pendentes.

@@ -265,6 +265,39 @@ class NeonDeviceAuth {
       return r;
     }on CentralSyncException catch(e){if(g==_generation&&e.code=='authentication_required')logout();rethrow;}
   }
+  Future<Map<String,dynamic>> cipaReadAttendanceValidator(String company,{required String mandateId,required String meetingId})async{
+    if(!_companyUuid.hasMatch(meetingId))_denied('invalid_request');
+    final g=_generation,meetings=await cipaStaffList(company,'meetings',mandateId:mandateId);
+    if(g!=_generation)_denied('session_closed');
+    final meeting=meetings.where((r)=>r['id']==meetingId).toList();
+    if(meeting.length!=1||meeting.single['status']!='scheduled')_denied('operation_conflict');
+    final r=await _cipaStaffScopedRead(company,'meetings/'+meetingId+'/attendance-validator');
+    if(g!=_generation)_denied('session_closed');
+    final rev=r['revision'],member=r['memberId'];
+    if(r['meetingId']!=meetingId||r['meetingStatus']!='scheduled'||rev is! int||rev<0||rev>9007199254740990||(rev==0?member!=null:member is! String||!_companyUuid.hasMatch(member)))_denied('invalid_response');
+    return Map.unmodifiable(r);
+  }
+  Future<Map<String,dynamic>> cipaAssignAttendanceValidator(String originalCompany,{required String mandateId,required String meetingId,required String memberId,required int baseVersion,required bool confirmed})async{
+    if(!confirmed||!_companyUuid.hasMatch(memberId)||baseVersion<0||baseVersion>9007199254740990)_denied('invalid_request');
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final companies=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(companies.length!=1)_denied('forbidden');
+    final company=companies.single.id;
+    _claims(t);
+    try{
+      final members=await cipaStaffList(originalCompany,'member-profiles',mandateId:mandateId);
+      if(g!=_generation)_denied('session_closed');
+      if(members.where((r)=>r['member_id']==memberId&&r['active']==true&&r['profile_ready']==true).length!=1)_denied('forbidden');
+      final prior=await cipaReadAttendanceValidator(originalCompany,mandateId:mandateId,meetingId:meetingId);
+      if(g!=_generation||_profile?.account!=p.account)_denied('session_closed');
+      if(prior['revision']!=baseVersion)_denied('operation_conflict');
+      final r=await _request('PUT','/api/v1/cipa/staff/companies/'+company+'/meetings/'+meetingId+'/attendance-validator',t,jsonEncode({'baseVersion':baseVersion,'memberId':memberId}),external:true);
+      if(g!=_generation||_profile?.account!=p.account)_denied('session_closed');
+      if(r['meetingId']!=meetingId||r['memberId']!=memberId||r['revision']!=(prior['memberId']==memberId?baseVersion:baseVersion+1)||r['revision']==0)_denied('invalid_response');
+      return Map.unmodifiable(r);
+    }on CentralSyncException catch(e){if(g==_generation&&e.code=='authentication_required')logout();rethrow;}
+  }
   Future<Map<String,dynamic>> cipaReadValidatedMinutes(String company,{required String mandateId,required String meetingId})async{
     if(!_companyUuid.hasMatch(meetingId))_denied('invalid_request');
     final g=_generation,meetings=await cipaStaffList(company,'meetings',mandateId:mandateId);

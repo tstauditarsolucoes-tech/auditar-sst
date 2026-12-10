@@ -316,4 +316,18 @@ Future<void> main()async{
  directory.logout();await fails(()async{await directory.originalAdminUsers(limit:10);},'forbidden');
  check(directoryReads==2,'closed session cannot read directory');
  print('NEON_DEVICE_AUTH_TEST_OK');
+ var delegationWrites=0,delegationVersion=0;
+ final delegator=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+  if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+  if(method=='GET'&&uri.path.endsWith('/meetings'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':c,'status':'scheduled'}]}));
+  if(method=='GET'&&uri.path.endsWith('/member-profiles'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'member_id':c,'active':true,'profile_ready':true}]}));
+  if(method=='GET'&&uri.path.endsWith('/attendance-validator'))return CentralResponse(200,jsonEncode({'ok':true,'meetingId':c,'meetingStatus':'scheduled','revision':delegationVersion,'memberId':delegationVersion==0?null:c}));
+  delegationWrites++;delegationVersion=1;
+  return CentralResponse(200,jsonEncode({'ok':true,'meetingId':c,'memberId':c,'revision':1}));
+ });
+ await delegator.login('qa@example.com','qa-password');
+ Future<void> assign(int version,{bool confirmed=true})async{await delegator.cipaAssignAttendanceValidator('legacy-a',mandateId:other,meetingId:c,memberId:c,baseVersion:version,confirmed:confirmed);}
+ await fails(()=>assign(0,confirmed:false),'invalid_request');
+ await assign(0);await fails(()=>assign(0),'operation_conflict');check(delegationWrites==1,'validator assigned only with current revision');
+
 }
