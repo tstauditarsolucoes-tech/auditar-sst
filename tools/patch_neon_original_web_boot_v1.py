@@ -32,12 +32,10 @@ def change_main(s):
 // Isolated CI probe. Never accesses an account or the original database.
 // Disabled unless explicitly compiled with SST_WEB_SQLITE_SMOKE.
 Future<void> _originalWebSqliteSmoke() async {
-  const name = 'sst-web-ci-synthetic-sqlite-v1.db';
+  final name = 'sst-web-ci-synthetic-sqlite-${DateTime.now().microsecondsSinceEpoch}.db';
   final factory = databaseFactoryFfiWeb;
-  var phase = 'delete-before';
+  var phase = 'open';
   try {
-    await factory.deleteDatabase(name);
-    phase = 'open';
     final db = await factory.openDatabase(name);
     try {
       phase = 'create';
@@ -111,9 +109,9 @@ def apply(root):
             continue
         original=p.read_text(encoding='utf-8')
         value=change_main(original) if p==main else original
-        # Only the three original entry UI files use Windows-style layout.
+        # Only the original login and splash use Windows-style layout.
         # Other predicates remain false on Web to avoid native execution.
-        ui=p.name in ('login_screen.dart','splash_screen.dart','home_screen.dart')
+        ui=p.name in ('login_screen.dart','splash_screen.dart')
         value=guard_platform(value,windows_layout=ui)
         if value!=original:changed[p]=value
     print('ORIGINAL_WEB_PLATFORM_ADAPTED_FILES',len(changed))
