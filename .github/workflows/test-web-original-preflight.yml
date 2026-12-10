@@ -25,5 +25,8 @@ jobs:
       - name: Test original user directory and separate editor
         run: |
           PYTHONPATH=tools python3 -c 'from patch_neon_original_entry_qa_v1 import test_original_users_screen_binding; test_original_users_screen_binding()'
+      - name: Validate Web-only SQLite adapter pin
+        run: |
+          PYTHONPATH=tools python3 -c 'from patch_neon_original_web_boot_v1 import self_test_web_adapter, self_test_guards; self_test_web_adapter(); self_test_guards()'
       - name: Validate publication packaging with synthetic files
         run: python3 tools/package_original_web_v1.py --self-test

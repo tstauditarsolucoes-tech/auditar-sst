@@ -3302,6 +3302,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Adaptacao do inicio original Web recusada' }
           flutter pub get
           if ($LASTEXITCODE -ne 0) { throw 'Dependencias SQLite Web falharam' }
+          $deps = flutter pub deps --style=compact | Out-String
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao verificar dependencias Web' }
+          if ($deps -notmatch '(?m)\bsqflite_common_ffi_web 1\.3\.2\b' -or $deps -notmatch '(?m)\bsqflite_common_ffi 2\.4\.7\b' -or $deps -notmatch '(?m)\bsqlite3 3\.9\.3\b') { throw 'Conjunto SQLite Web diverge do laboratorio aprovado; revisar antes de compilar' }
+          foreach ($asset in @('web/sqlite3.wasm','web/sqflite_sw.js')) { if (Test-Path $asset) { Remove-Item $asset -Force } }
           dart run sqflite_common_ffi_web:setup
           if ($LASTEXITCODE -ne 0) { throw 'Preparacao SQLite Web falhou' }
           if (-not (Test-Path web/sqlite3.wasm) -or -not (Test-Path web/sqflite_sw.js)) { throw 'Recursos SQLite Web ausentes' }
