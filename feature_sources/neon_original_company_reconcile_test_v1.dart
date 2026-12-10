@@ -37,6 +37,20 @@ Future<void> main()async{
     try{await seed(p);}on StateError{rejected=true;}
     check(rejected,'foreign account or revoked scope rejected');
   }
+  // Same legacy id with a new central UUID must never inherit local reports.
+  final changedIdentity=DeviceProfile('qa-user','QA','tecnico',
+    const [DeviceCompany('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','Confirmada','technician',id)],legacyUserId:'qa-original-user');
+  final elevatedMembership=DeviceProfile('qa-user','QA','tecnico',
+    const [DeviceCompany(central,'Confirmada','auditar_admin',id)],legacyUserId:'qa-original-user');
+  final renamedLegacy=DeviceProfile('qa-user','QA','tecnico',
+    const [DeviceCompany(central,'Confirmada','technician','another-company')],legacyUserId:'qa-original-user');
+  for(final invalid in [changedIdentity,elevatedMembership,renamedLegacy]){
+    var rejected=false;
+    try{await seed(invalid);}on StateError{rejected=true;}
+    check(rejected,'identity or role mismatch rejected');
+  }
+  check((await db.query('neon_company_identity_binding_v1')).single['central_id']==central,'original identity preserved');
+  check((await row())['name']=='Confirmada','failed reconciliation did not mutate company');
   var denied=false;try{await seed(first,allowed:false);}on StateError{denied=true;}
   check(denied,'expired session denied');
   check((await db.query('inspections')).single['draft']=='keep','draft untouched');
