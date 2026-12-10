@@ -22,3 +22,9 @@ Manter SST_NEON_ORIGINAL_QA=true, SST_NEON_ORIGINAL_SAVE_QA=true, SST_NEON_ORIGI
 ## Atualização da evidência
 - A execução 48434775246 aprovou os seis grupos, incluindo a interface de conflito isolada e as filas SQLite Linux/Windows. O erro de sintaxe da execução 48391872526 foi corrigido em 3d1f176.
 - A revisão foi ligada ao AppBar original por patch de montagem QA; ainda falta validar a montagem completa. Novo cenário de três clientes persistentes usa servidor simulado compartilhado, com versões concorrentes, perda de resposta e reinício. Não é teste de navegador ou dispositivo real.
+
+## Evidências adicionais — 09/12
+- Execução 48435331243: seis grupos aprovados, incluindo cenário compartilhado de três clientes SQLite em Linux e Windows.
+- Execução 48435462509: seis de sete grupos aprovados; Chrome real passou as quatro fases de encerramento e reabertura de abas, SQLite Linux/Windows passou o cenário de três clientes. A falha de contrato Windows ocorreu na instalação Flutter por ausência de unzip, antes dos testes. Reexecução solicitada.
+- Novo gate de retomada: trava anterior à consulta de conectividade e abertura do banco; tentativa imediata no retorno da rede e ao retomar o aplicativo; espera progressiva de 5, 10, 20, 40 segundos entre falhas, sem alterar a fila. Reuso do fallback unzip existente para as duas matrizes Windows. Nova validação pendente.
+- A integração final exige montar APK, EXE e Web com as flags QA acordadas, validar acessos reais e fazer o teste cruzado autorizado. Não declarar homologação de produção baseada nestes testes isolados.
