@@ -35,13 +35,18 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
   calendarType=null;calendarId=null;calendarMember=null;calendarRow=null;calendarConfirmed=false;calendarUncertain=false;
   for(final c in [calendarTitle,calendarStart,calendarEnd,calendarLocation,calendarLink,calendarNote]){c.clear();}
  }
- void clearEditor(){editing=null;worker.clear();job.clear();confirmed=false;clearCalendar();}
+ String? reviewType,reviewDecision;
+ Map<String,dynamic>? reviewRow,recommendation;
+ final reviewNote=TextEditingController();
+ bool reviewConfirmed=false;
+ void clearReview(){reviewType=null;reviewRow=null;recommendation=null;reviewDecision=null;reviewNote.clear();reviewConfirmed=false;}
+ void clearEditor(){editing=null;worker.clear();job.clear();confirmed=false;clearCalendar();clearReview();}
  List<Map<String,dynamic>> mandates=[];
  Map<String,List<Map<String,dynamic>>> records={};
  static const sections={'member-profiles':'Integrantes','meetings':'Reuniões','work-actions':'Plano de ação','inspection-schedules':'Vistorias programadas'};
  bool get allowed=>mounted&&foreground&&neonOriginalQa&&auth!=null&&identical(auth,NeonOriginalSession.auth)&&account!=null&&auth?.profile?.account==account&&NeonOriginalSession.canAccess(widget.companyId);
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);auth=NeonOriginalSession.auth;account=auth?.profile?.account;}
- @override void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);worker.dispose();job.dispose();for(final c in [calendarTitle,calendarStart,calendarEnd,calendarLocation,calendarLink,calendarNote]){c.dispose();}super.dispose();}
+ @override void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);worker.dispose();job.dispose();reviewNote.dispose();for(final c in [calendarTitle,calendarStart,calendarEnd,calendarLocation,calendarLink,calendarNote]){c.dispose();}super.dispose();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){
   if(!mounted)return;
   generation++;
@@ -72,7 +77,7 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
   final role=row['cipa_role'];
   if(!const ['Presidente','Vice-presidente','Titular','Suplente','Secretário','Membro designado'].contains(role))return;
   setState((){
-   clearCalendar();editing=row;worker.text=text(row,'worker_id');job.text=text(row,'job_title');
+   clearCalendar();clearReview();editing=row;worker.text=text(row,'worker_id');job.text=text(row,'job_title');
    representation=role=='Membro designado'?'Designado':row['representation']=='Empregador'?'Empregador':'Empregados';
    confirmed=false;error='';notice='';
   });
@@ -198,6 +203,70 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
    TextButton(onPressed:busy?null:calendarUncertain?()=>load(selected:mandate):()=>setState(clearCalendar),child:Text(calendarUncertain?'Consultar registros':'Fechar')),
   ])));
  }
+ Future<void> openReview(String type,Map<String,dynamic> row)async{
+  if(!allowed||busy||mandate==null||calendarUncertain)return;
+  final selected=mandate!,current=++generation;
+  setState((){
+   clearEditor();reviewType=type;reviewRow=row;error='';notice='';
+   reviewDecision=type=='work-actions'?(row['status']=='review_requested'?'return':'cancel'):null;
+   busy=type!='work-actions';
+  });
+  if(type=='work-actions')return;
+  try{
+   final result=await auth!.cipaReadRecommendation(widget.companyId,mandateId:selected,observationId:row['observation_id'] as String);
+   if(!allowed||generation!=current)return;
+   setState((){
+    recommendation=result;
+    final o=result['observation'] as Map;
+    reviewDecision=o['status']=='Recebido'?'Em análise':o['status']=='Validado'?null:'Orientado';
+   });
+  }catch(_){if(mounted&&generation==current)setState((){clearReview();error='Não foi possível consultar a recomendação.';});}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Future<void> saveReview()async{
+  final selected=mandate,type=reviewType,row=reviewRow,decision=reviewDecision;
+  if(!allowed||busy||selected==null||type==null||row==null||decision==null||!reviewConfirmed)return;
+  final current=++generation,session=auth!,note=reviewNote.text.trim();
+  setState((){busy=true;error='';notice='';});
+  try{
+   if(type=='work-actions'){
+    await session.cipaReviewAction(widget.companyId,mandateId:selected,actionId:row['id'] as String,baseVersion:row['revision'] as int,decision:decision,reviewNote:note,confirmed:true);
+   }else{
+    final o=recommendation!['observation'] as Map;
+    await session.cipaOrientObservation(widget.companyId,mandateId:selected,observationId:o['id'] as String,expectedReviewId:o['review_id'] as String?,status:decision,feedback:note,confirmed:true);
+   }
+   if(!allowed||generation!=current)return;
+   setState((){clearReview();notice='Parecer registrado pelo servidor.';});
+   final updated=await session.cipaStaffList(widget.companyId,type,mandateId:selected);
+   if(allowed&&generation==current)setState(()=>records={...records,type:updated});
+  }catch(_){if(mounted&&generation==current)setState((){clearReview();error='Resultado não confirmado. Atualize o mandato antes de emitir novo parecer.';});}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Widget reviewEditor(){
+  final action=reviewType=='work-actions',row=reviewRow!;
+  final o=recommendation?['observation'] as Map?;
+  final options=action?(row['status']=='review_requested'?{'return':'Solicitar ajuste','verify':'Validar ação','cancel':'Cancelar ação'}:{'cancel':'Cancelar ação'}):(o?['status']=='Recebido'?{'Em análise':'Em análise','Orientado':'Emitir orientação'}:o?['status']=='Validado'?<String,String>{}:{'Orientado':'Emitir orientação'});
+  return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Text(action?'Revisão do plano de ação':'Recomendação técnica',style:const TextStyle(fontWeight:FontWeight.bold)),
+   if(action)...[
+    Text(text(row,'title')),Text(text(row,'description')),Text('Evidência do integrante: '+text(row,'evidence_note')),
+   ]else if(o!=null)...[
+    Text('Local: '+(o['location']??'').toString()),Text((o['detail']??'').toString()),Text('Situação: '+(o['status']??'').toString()),
+    if(o['feedback']!=null)Text('Orientação anterior: '+o['feedback'].toString()),
+    for(final report in (recommendation!['reports'] as List).whereType<Map>())...[
+     const Divider(),Text('Antes: '+(report['before_note']??'').toString()),Text('Depois: '+(report['after_note']??'').toString()),
+    ],
+    const Text('A validação final de correções fotográficas não está liberada nesta etapa.'),
+   ],
+   if(reviewDecision!=null&&options.containsKey(reviewDecision))...[
+    DropdownButtonFormField<String>(value:reviewDecision,items:[for(final e in options.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy?null:(v)=>setState((){reviewDecision=v;reviewConfirmed=false;}),decoration:const InputDecoration(labelText:'Decisão técnica')),
+    TextField(controller:reviewNote,enabled:!busy,maxLength:action?4000:1600,maxLines:3,onChanged:(_)=>setState(()=>reviewConfirmed=false),decoration:const InputDecoration(labelText:'Parecer e justificativa')),
+    CheckboxListTile(value:reviewConfirmed,onChanged:busy?null:(v)=>setState(()=>reviewConfirmed=v==true),title:const Text('Conferi a situação e confirmo meu parecer.')),
+    FilledButton(onPressed:busy||!reviewConfirmed||reviewNote.text.trim().length<(action?1:8)?null:saveReview,child:const Text('Registrar parecer')),
+   ],
+   TextButton(onPressed:busy?null:()=>setState(clearReview),child:const Text('Fechar')),
+  ])));
+ }
  String text(Map<String,dynamic> row,String field)=>row[field]?.toString()??'';
  Widget section(String key,List<Map<String,dynamic>> items)=>Card(child:ExpansionTile(
   title:Text(sections[key]!),subtitle:Text('${items.length} registro(s)'),
@@ -206,7 +275,7 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
    if(items.isEmpty)const ListTile(title:Text('Nenhum registro liberado.')),
    for(final row in items)ListTile(
     title:Text(key=='member-profiles'?text(row,'name'):key=='inspection-schedules'?text(row,'sector'):text(row,'title')),
-    trailing:key=='member-profiles'&&row['active']==true?IconButton(tooltip:'Editar vínculo',onPressed:busy||calendarUncertain?null:()=>editMember(row),icon:const Icon(Icons.edit_outlined)):const ['meetings','inspection-schedules'].contains(key)&&row['status']=='scheduled'?IconButton(tooltip:'Gerenciar agendamento',onPressed:busy||calendarUncertain?null:()=>openCalendar(key,row),icon:const Icon(Icons.edit_calendar_outlined)):null,
+    trailing:key=='member-profiles'&&row['active']==true?IconButton(tooltip:'Editar vínculo',onPressed:busy||calendarUncertain?null:()=>editMember(row),icon:const Icon(Icons.edit_outlined)):const ['meetings','inspection-schedules'].contains(key)&&row['status']=='scheduled'?IconButton(tooltip:'Gerenciar agendamento',onPressed:busy||calendarUncertain?null:()=>openCalendar(key,row),icon:const Icon(Icons.edit_calendar_outlined)):key=='work-actions'&&const ['open','in_progress','review_requested'].contains(row['status'])||key=='inspection-schedules'&&row['status']=='submitted'&&row['observation_id'] is String?IconButton(tooltip:'Revisão técnica',onPressed:busy||calendarUncertain?null:()=>openReview(key,row),icon:const Icon(Icons.fact_check_outlined)):null,
     subtitle:Text(key=='member-profiles'?[text(row,'cipa_role'),row['profile_ready']==true?'Perfil confirmado':'Perfil pendente'].join(' • '):[text(row,'status'),text(row,'due_on'),text(row,'starts_at')].where((s)=>s.isNotEmpty).join(' • ')),
    )]));
  @override Widget build(BuildContext context)=>Scaffold(
@@ -220,6 +289,7 @@ class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> w
     if(notice.isNotEmpty)Text(notice),
     if(editing!=null)memberEditor(),
     if(calendarType!=null)calendarEditor(),
+    if(reviewType!=null)reviewEditor(),
     for(final row in mandates)RadioListTile<String>(value:row['id'] as String,groupValue:mandate,onChanged:busy?null:(id){if(id!=null)load(selected:id);},title:Text(text(row,'title')),subtitle:Text([text(row,'starts_on'),text(row,'ends_on'),text(row,'status')].join(' • '))),
     for(final e in records.entries)section(e.key,e.value),
    ]));
