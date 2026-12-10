@@ -107,3 +107,18 @@ Evidências:
 - O adaptador de hospedagem não é um novo aplicativo; apenas um candidato a montagem temporária para validar o cadastro do original. Teste específico em CI incluído.
 
 Limitações: o provisionamento da conta do provedor e a entrega real de OTP/convite continuam pendentes. Não foi informado destinatário real de homologação nem foi validada credencial de login real; não se inventaram contas externas ou senhas. A confirmação de convite prepara um cadastro inativo e não comprova entrega de e-mail. Não houve deploy, merge, alteração de produção, Apps Script, IAs ou Painel do Cliente. Para a homologação operacional falta host isolado configurado, grants mínimos revisados, conta real de teste e instalação dos clientes nas três plataformas.
+
+## Sexta rodada — publicação exclusiva e teste HTTPS (09/12/2026)
+
+- a38ce85: entrada Neon Functions restrita ao host cadastroqa, com flags de escrita e login independentes, ambas desativadas. Caso o login seja liberado posteriormente, o limitador usa um bucket comum de QA de 30 tentativas/10 minutos, mais limite por conta, sem confiar em IP encaminhado pelo cliente.
+- a7a6eaa / 1f73a16: smoke test HTTPS e teste SQL completo com concessões temporárias da API, incluindo empresa, convite, conta técnica, ativação, revogação e restauração. Teste SQL aprovado na branch exclusiva, sem fixtures ou GRANTs novos remanescentes.
+- Primeira implantação cadastroqa ID 1 falhou em execução: HTTP 502; erro Neon confirmado, pacote pg não encontrado. Nenhuma rota foi liberada.
+- 7bf461a: empacotamento autocontido com esbuild Node 24. CI 48439047568 aprovado; ZIP SHA-256 b6c3c938b726cb22893bf9756d4679b94d8db1bf9f28625fd70a42ade1af7c62 conferido antes da implantação 2.
+- Implantação 2 concluída. Reteste HTTPS run 48438894265, job 148786080052: /api/health HTTP 200; /api/v1/device/session, /api/v1/device/admin/technician-invites e /api/v1/device/admin/users HTTP 503 por bloqueio explícito. A função está publicada mas não operacional para cadastros.
+- 1de3d3a / 380cfde / 2f86ba1: preflight somente leitura verifica conexão pelo login Postgres restrito, papel efetivo, ausência de privilégios diretos e concessões de dez funções específicas. Exige conexão e concessões válidas antes da abertura. CI 48439488017 aprovado; bundle CI 48439450075 aprovado, SHA-256 02dfa61e224a07047f8467e389524d116e8e667e5a36e1aaed96ac43a2f1c331.
+- Implantação 3 concluída com o bundle de preflight, DB_CHECK, escrita e login desativados. Reteste HTTPS solicitado. A credencial restrita existe para o compute exclusivo, mas a transferência para a variável protegida SST_DATABASE_URL foi bloqueada pelo controle de segurança da ferramenta. Nenhuma credencial foi publicada no código, logs ou chat. A conexão pelo host não foi confirmada, não houve GRANT permanente, nem login real.
+
+Host exclusivo: https://br-nameless-hat-beir83ow-cadastroqa.compute.c-9.us-east-2.aws.neon.tech/api/health
+Branch Neon: br-nameless-hat-beir83ow. As funções herdadas auditarsst e panelmail não foram alteradas.
+
+Pendência objetiva: configurar SST_DATABASE_URL diretamente na configuração protegida da função cadastroqa, com usuário auditar_sst_native_login e compute da branch exclusiva. Ativar apenas SST_REGISTRATION_DB_CHECK_QA para conferir dbConnected, mantendo escrita e login desativados. Somente após revisar resultado, configurar autenticação do provedor, conceder as dez funções revisadas exclusivamente no banco QA e validar acessos reais. Não usar DATABASE_URL do proprietário, não colar senha em chat e não aplicar à produção. Nenhum merge, mudança de IA, Apps Script, sincronização ou Painel do Cliente.
