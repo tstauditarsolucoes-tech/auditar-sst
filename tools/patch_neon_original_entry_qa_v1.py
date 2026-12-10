@@ -184,6 +184,53 @@ def bind_original_report_email(source):
     return IMPORT+'\n'+source.replace(marker,code+marker,1)
 
 
+
+def bind_original_report_history(source):
+    marker="  Future<void> _sendReportByEmail() async {"
+    if source.count(marker)!=1: raise ValueError('Original report email screen not recognized')
+    method="""  Future<void> _showNeonEmailHistory() async {
+    final header = await AppDatabase.instance.getInspectionHeader(widget.inspectionId);
+    if (!mounted || header == null) return;
+    final companyId = (header['company_id'] ?? '').toString().trim();
+    final session = NeonOriginalSession.auth;
+    if (session == null || companyId.isEmpty) return;
+    try {
+      final all = await session.originalReportEmailHistory(companyId);
+      if (!mounted || !identical(session, NeonOriginalSession.auth)) return;
+      final items = all.where((e) => e['inspectionId'] == widget.inspectionId.toString()).toList();
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Histórico de envio do relatório'),
+        content: SizedBox(width: 440, child: items.isEmpty
+          ? const Text('Nenhum envio seu nas últimas 50 solicitações desta empresa.')
+          : ListView(shrinkWrap: true, children: items.map((e) {
+              final status = e['status'] == 'SENT' ? 'Aceito pelo provedor'
+                : e['status'] == 'UNKNOWN' ? 'Envio não confirmado' : 'Reserva em processamento ou pendente';
+              final at = DateTime.parse(e['createdAt'] as String).toLocal();
+              return ListTile(title: Text(status), subtitle: Text(
+                [at.toString(), e['to'], if ((e['cc'] as String).isNotEmpty) e['cc'], e['fileName']].join(' | ')));
+            }).toList())),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar'))],
+      ));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Histórico indisponível. Não repita um envio não confirmado.')));
+    }
+  }
+
+"""
+    button="onPressed: emailBusy ? null : _sendReportByEmail,"
+    if source.count(button)!=1: raise ValueError('Original report email button not recognized')
+    # Add history beside the existing send button, using its surrounding widget marker.
+    import re
+    hits=list(re.finditer(r'(?m)^([ \t]*)OutlinedButton\.icon\(\s*\n\s*onPressed: emailBusy \? null : _sendReportByEmail,',source))
+    if len(hits)!=1: raise ValueError('Original send button wrapper not recognized')
+    m=hits[0]
+    indent=m.group(1)
+    widget=indent+"if (neonOriginalQa) OutlinedButton.icon(onPressed: _showNeonEmailHistory, icon: const Icon(Icons.history), label: const Text('Histórico de e-mails')),\n"
+    source=source[:m.start()]+widget+source[m.start():]
+    return IMPORT+'\n'+source.replace(marker,method+marker,1)
+
+
 def apply(root,sources):
     lib=root/'lib'; svc=lib/'services'; pilot=lib/'neon_pilot'
     if not (pilot/'neon_device_auth_v1.dart').exists(): raise ValueError('Prepare native sources first')
@@ -305,6 +352,8 @@ def apply(root,sources):
     a=inject(a,r'static Future<Map<String,\s*dynamic>> _post\([^;]*?\)\s*async\s*\{',"    if(neonOriginalQa)throw StateError('Rota antiga desabilitada durante a homologação.');")
     a=inject(a,r'static bool get isSignedIn\s*=>', "      neonOriginalQa ? (_currentUser != null && NeonOriginalSession.signedIn) :")
     files['report_email_service.dart']=bind_original_report_email(files['report_email_service.dart'])
+    email_screen=lib/'screens/report_screen.dart'
+    email_screen_source=bind_original_report_history(email_screen.read_text(encoding='utf-8'))
     files['auth_service.dart']=a
     a=files['ai_assistant_service.dart']
     a=IMPORT+'\n'+a
@@ -404,6 +453,7 @@ def apply(root,sources):
     users.write_text(us,encoding='utf-8',newline='\n')
     shutil.copyfile(sources/'neon_original_user_directory_v1.dart',lib/'screens/neon_original_user_directory.dart')
     print('ORIGINAL_USERS_SCREEN_BOUND_READ_ONLY_QA')
+    email_screen.write_text(email_screen_source,encoding='utf-8',newline='\n')
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')

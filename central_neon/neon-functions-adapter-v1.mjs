@@ -1,4 +1,5 @@
 // Neon hosting adapter: default closed, no injected owner credentials.
+import {createOriginalReportEmailHistoryRouter} from './original-report-email-history-v1.mjs';
 import {createOriginalReportEmailHost} from './original-report-email-host-v1.mjs';
 import {createOriginalReportEmailRouter} from './original-report-email-router-v1.mjs';
 import {createNativeRuntimeCore} from './native-runtime-core.mjs';
@@ -48,15 +49,16 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
   const syncQa=syncCaps||!!syncMatch;
   const rondaPhoto=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/media\/photo\/ronda-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.exec(u.pathname);
   const scopedQa=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(env.SST_SYNC_QA_COMPANY??'');
+  const reportHistoryMatch=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/reports\/email\/history$/.exec(u.pathname);
   const reportEmailMatch=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/reports\/email$/.exec(u.pathname);
   const aiMatch=/^\/api\/v1\/companies\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/ai\/assistant$/.test(u.pathname);
-  if((u.pathname!=='/api/v1/device/session'&&!storageMatch&&!legacyRead&&!aiMatch&&!reportEmailMatch&&!knowledgeRead&&!syncQa&&!rondaPhoto)||(!knowledgeRead&&!syncMatch&&!rondaPhoto&&u.search))return reply(404,{ok:false,error:'pilot_route_not_available'});
+  if((u.pathname!=='/api/v1/device/session'&&!storageMatch&&!legacyRead&&!aiMatch&&!reportEmailMatch&&!reportHistoryMatch&&!knowledgeRead&&!syncQa&&!rondaPhoto)||(!knowledgeRead&&!syncMatch&&!rondaPhoto&&u.search))return reply(404,{ok:false,error:'pilot_route_not_available'});
   if(knowledgeRead&&([...u.searchParams.keys()].some(k=>!['cursor','limit'].includes(k))||['cursor','limit'].some(k=>u.searchParams.getAll(k).length>1)))return reply(400,{ok:false,error:'invalid_pagination'});
   if(rondaPhoto&&(env.SST_RONDA_PHOTO_QA!=='true'||!scopedQa||rondaPhoto[1]!==env.SST_SYNC_QA_COMPANY))return reply(503,{ok:false,error:'homologation_disabled'});
   if(rondaPhoto&&([...u.searchParams.keys()].some(k=>k!=='epoch')||u.searchParams.getAll('epoch').length!==1))return reply(400,{ok:false,error:'invalid_sync_parameters'});
   if(syncQa&&(env.SST_SYNC_HOST_QA!=='true'||!scopedQa||(syncMatch&&syncMatch[1]!==env.SST_SYNC_QA_COMPANY)))return reply(503,{ok:false,error:'homologation_disabled'});
   if(syncMatch&&([...u.searchParams.keys()].some(k=>!(syncMatch[2]==='pull'?['epoch','sinceVersion','limit']:['epoch']).includes(k))||[...new Set(u.searchParams.keys())].some(k=>u.searchParams.getAll(k).length!==1)))return reply(400,{ok:false,error:'invalid_sync_parameters'});
-  if(!enabled||(knowledgeRead&&env.SST_KNOWLEDGE_READ_QA!=='true')||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true')||(internalMatch&&env.SST_INTERNAL_MEDIA_OBJECTS!=='true')||(correctionMatch&&env.SST_CORRECTION_MEDIA_OBJECTS!=='true')||(legacyRead&&env.SST_LEGACY_READ_QA!=='true')||(reportEmailMatch&&env.SST_ORIGINAL_REPORT_EMAIL_QA!=='true')||(aiMatch&&env.SST_ORIGINAL_AI_QA!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
+  if(!enabled||(knowledgeRead&&env.SST_KNOWLEDGE_READ_QA!=='true')||(objectMatch&&env.SST_EXTERNAL_REPORT_OBJECTS!=='true')||(photoMatch&&env.SST_EXTERNAL_PHOTO_OBJECTS!=='true')||(internalMatch&&env.SST_INTERNAL_MEDIA_OBJECTS!=='true')||(correctionMatch&&env.SST_CORRECTION_MEDIA_OBJECTS!=='true')||(legacyRead&&env.SST_LEGACY_READ_QA!=='true')||(reportHistoryMatch&&env.SST_ORIGINAL_REPORT_EMAIL_HISTORY_QA!=='true')||(reportEmailMatch&&env.SST_ORIGINAL_REPORT_EMAIL_QA!=='true')||(aiMatch&&env.SST_ORIGINAL_AI_QA!=='true'))return reply(503,{ok:false,error:'homologation_disabled'});
   if(rondaPhoto?!['GET','PUT'].includes(request.method):request.method!==((storageMatch||legacyRead||aiMatch||reportEmailMatch||syncMatch?.[2]==='push')?'POST':'GET'))return reply(405,{ok:false,error:'method_not_allowed'});
   if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return reply(403,{ok:false,error:'invalid_origin'});
   if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(request.headers.get('authorization')??'')||(request.headers.get('authorization')??'').length>8200)return reply(401,{ok:false,error:'authentication_required'});
@@ -72,6 +74,10 @@ export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeD
    const options=postgresOptions(env.SST_DATABASE_URL);
    if((await preflight({env,Pool})).ok!==true)return reply(503,{ok:false,error:'database_preflight_failed'});
    pool=new Pool({...options,max:1});
+   if(reportHistoryMatch){
+    const {transaction}=makeDatabase(pool);
+    return await createOriginalReportEmailHistoryRouter({enabled:true,origin,transaction,verify:async token=>{if(token!==request.headers.get('authorization').slice(7))throw Error('token mismatch');return subject;}})(request);
+   }
    if(reportEmailMatch){
     const {transaction}=makeDatabase(pool);
     return await createOriginalReportEmailRouter({enabled:true,...emailHost,transaction,verify:async token=>{if(token!==request.headers.get('authorization').slice(7))throw Error('token mismatch');return subject;}})(request);

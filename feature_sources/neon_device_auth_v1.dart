@@ -444,6 +444,23 @@ class NeonDeviceAuth {
     if(events.any((x)=>x is! Map||x['userName'] is! String||x['at'] is! String||!const ['record_sync','record_delete'].contains(x['action'])||x['entityType'] is! String))_denied('invalid_response');
     return d;
   }
+
+  Future<List<Map<String,dynamic>>> originalReportEmailHistory(String selectedCompanyId)async{
+    final p=_profile;
+    if(p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final matches=p.companies.where((c)=>c.id==selectedCompanyId||c.legacyId==selectedCompanyId).toList();
+    if(matches.length!=1)_denied('forbidden');
+    final company=matches.single.id;
+    final r=await _companyRead(company,'/reports/email/history');
+    final rows=r['items'];
+    if(r['companyId']!=company||rows is! List||rows.length>50||rows.any((x)=>x is! Map||
+      !const ['requestId','inspectionId','to','cc','fileName','createdAt'].every((k)=>x[k] is String)||
+      !const ['SENT','SENDING','UNKNOWN'].contains(x['status'])||
+      DateTime.tryParse(x['createdAt'] as String)==null||
+      (x['finishedAt']!=null&&(x['finishedAt'] is! String||DateTime.tryParse(x['finishedAt'] as String)==null))))_denied('invalid_response');
+    return rows.map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+  }
+
   // Original report dispatch, through the authenticated central only.
   // Identical bytes/recipients/inspection produce the same request ID even
   // after a restart or on another platform. No automatic retry or fallback.
