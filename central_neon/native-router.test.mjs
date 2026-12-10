@@ -15,6 +15,9 @@ function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=fals
    if(sql.includes('device_session'))result={ok:true,account:subject,name:'QA',role:globalAdmin?'admin':'tecnico',globalLegacyAccess:globalAdmin,companies:globalAdmin||revoked?[]:[{id:c,role:'technician'}]};
    else if(sql.includes('original_company_create_v3')||sql.includes('original_company_create_v2'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4],role:'auditar_admin'}};
    else if(sql.includes('original_company_create_v1'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],role:'auditar_admin'}};
+   else if(sql.includes('original_technician_invites_v1'))result={ok:true,limit:args[0],offset:args[1],items:[{id:other,email:'qa@example.invalid',name:'QA Técnico',companyIds:[c],status:'pending',expiresAt:'2026-12-16T00:00:00Z',identityId:null}]};
+   else if(sql.includes('original_technician_invite_finish_v1'))result={ok:true,id:args[0],status:args[1]==='complete'?'completed':'cancelled',identityId:args[1]==='complete'?c:null};
+   else if(sql.includes('original_technician_invite_v1'))result={ok:true,id:other,status:'pending',email:args[0],name:args[1],companyIds:args[2],expiresAt:'2026-12-16T00:00:00Z',emailSent:false};
    else if(sql.includes('original_company_directory_v1'))result={ok:true,limit:args[0],offset:args[1],items:[{id:c,legacyId:'qa-new',name:'QA',cnpj:null,city:null,uf:null,active:false,lifecycleEligible:true}]};
    else if(sql.includes('original_company_set_active_v1'))result={ok:true,id:args[0],active:args[1]};
    else if(sql.includes('original_company_edit_v1'))result={ok:true,company:{id:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4]}};
@@ -225,4 +228,26 @@ test('company lifecycle is explicit, administrative and closed by default',async
  const r=await f.handle(f.req(create,'POST',{legacyId:'qa-new',name:'QA',cnpj:null}));
  assert.equal(r.status,200);assert.match(f.calls.at(-1).sql,/original_company_create_v3/);
  assert.deepEqual(f.calls.at(-1).args,['qa-new','QA',null,null,null]);
+});
+
+test('technician invitations are requests, not delivery or activation',async()=>{
+ const p='/api/v1/device/admin/technician-invites',body={email:'qa@example.invalid',name:'QA Técnico',companyIds:[c]},id=p+'/'+other;
+ const off=fixture({globalAdmin:true}),staff=fixture({allowRegistrationWrite:true});
+ for(const [f,status] of [[off,503],[staff,403]]){
+  assert.equal((await f.handle(f.req(p,'POST',body))).status,status);
+  assert.equal((await f.handle(f.req(p))).status,status);
+  assert.equal((await f.handle(f.req(id,'POST',{action:'complete'}))).status,status);
+ }
+ const f=fixture({globalAdmin:true,allowRegistrationWrite:true});
+ assert.equal((await f.handle(f.req(p,'POST',{...body,email:'QA@EXAMPLE.INVALID'}))).status,400);
+ assert.equal((await f.handle(f.req(p,'POST',{...body,password:'x'}))).status,400);
+ assert.equal((await f.handle(f.req(p,'POST',{...body,companyIds:[c,c]}))).status,400);
+ assert.equal((await f.handle(f.req(id,'POST',{action:'activate'}))).status,400);
+ const r=await f.handle(f.req(p,'POST',body));assert.equal(r.status,200);assert.equal((await r.json()).emailSent,false);
+ assert.deepEqual(f.calls.at(-1).args,[body.email,body.name,[c]]);
+ const list=await f.handle(f.req(p+'?limit=10&offset=0'));assert.equal(list.status,200);assert.equal((await list.json()).items[0].status,'pending');
+ assert.equal((await f.handle(f.req(p+'?limit=101'))).status,400);
+ assert.equal((await f.handle(f.req(id,'POST',{action:'complete'}))).status,200);
+ assert.deepEqual(f.calls.at(-1).args,[other,'complete']);
+ assert.equal((await f.handle(f.req(id,'POST',{action:'cancel'}))).status,200);
 });
