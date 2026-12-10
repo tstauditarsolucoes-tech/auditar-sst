@@ -81,4 +81,30 @@ jobs:
           }
           JS
       - name: Authenticated local R2 integration (synthetic JWT and SQL double)
-        run: node --test cloudflare-r2-authenticated-local-v1.test.mjs
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const c=JSON.parse(fs.readFileSync('wrangler.runtime-qa.json','utf8'));
+          c.name='auditar-sst-auth-local-qa';
+          c.main='cloudflare-r2-authenticated-local-qa-v1.mjs';
+          c.vars.SST_LOCAL_R2_AUTH_QA='local-only';
+          c.r2_buckets[0].bucket_name='sst-auth-synthetic-local-qa';
+          fs.writeFileSync('wrangler.auth-local-qa.json',JSON.stringify(c));
+          JS
+          ./node_modules/.bin/wrangler dev --local --config wrangler.auth-local-qa.json --ip 127.0.0.1 --port 8799 --persist-to .wrangler/auth-local-qa > auth-local-qa.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat auth-local-qa.log' EXIT
+          for i in $(seq 1 40); do
+            if curl -sS --max-time 15 http://127.0.0.1:8799/qa/authenticated-r2 > auth-local-result.json; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          cat auth-local-result.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('auth-local-result.json','utf8'));
+          assert.equal(r.ok,true,r.error);
+          assert.equal(r.invalidJwtRejected,5);
+          for(const k of ['syntheticOnly','signedJwt','immutableRetry','integrity','fallback','revocation','crossCompany','wrongDatabase'])assert.equal(r[k],true,k);
+          JS

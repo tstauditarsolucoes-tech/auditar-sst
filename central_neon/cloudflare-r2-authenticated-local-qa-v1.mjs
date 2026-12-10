@@ -1,11 +1,9 @@
 // Actual jose signature validation + local Workers R2 binding + full original API
 // composition. SQL is a strict test double: separate Neon rollback proofs cover SQL.
 // No real account, remote network, production connection or credentials.
-import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import * as jose from 'jose';
-import {Miniflare} from 'miniflare';
 import {createCloudflareAdapter} from './cloudflare-worker-adapter.mjs';
 
 const company='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',asset='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -19,10 +17,7 @@ const key='companies/'+company+'/inspections/'+record+'/'+kind+'/'+asset+'/'+has
 const path='/api/v1/companies/'+company+'/media/'+kind+'/'+record+'/'+asset+'?epoch='+epoch;
 const rows=result=>({rows:[{result}]});
 
-test('full Worker adapter: signed JWT, private local R2, idempotency, fallback and revoked authorization',async t=>{
- const mf=new Miniflare({workers:[{name:'sst-local-qa',modules:true,script:'export default {fetch(){return new Response("local only")}}',compatibilityDate:'2026-12-08',r2Buckets:['SST_MEDIA']}]});
- t.after(async()=>mf.dispose());
- const bucket=await mf.getR2Bucket('SST_MEDIA','sst-local-qa');
+async function runLocalR2AuthQa(bucket){
  const {privateKey,publicKey}=await jose.generateKeyPair('ES256',{extractable:true});
  const wrong=await jose.generateKeyPair('ES256');
  const jwk={...await jose.exportJWK(publicKey),kid:'local-qa-key',alg:'ES256',use:'sig'};
@@ -102,4 +97,12 @@ test('full Worker adapter: signed JWT, private local R2, idempotency, fallback a
  assert.equal((await handle(request('PUT'),env)).status,403);
  assert.equal((await handle(request('GET',await sign({sub:'qa-other-staff'})),env)).status,403);
  assert.ok(closed>=10);
-});
+ return {ok:true,syntheticOnly:true,signedJwt:true,invalidJwtRejected:5,immutableRetry:true,integrity:true,fallback:true,revocation:true,crossCompany:true,wrongDatabase:true};
+}
+// CI-only Worker entry. Never use this as an application entrypoint.
+export default {async fetch(request,env){
+ const u=new URL(request.url);
+ if(u.hostname!=='127.0.0.1'||u.pathname!=='/qa/authenticated-r2'||request.method!=='GET'||u.search||env.SST_LOCAL_R2_AUTH_QA!=='local-only'||!env.SST_MEDIA)return new Response(null,{status:404});
+ try{return Response.json(await runLocalR2AuthQa(env.SST_MEDIA));}
+ catch(e){return Response.json({ok:false,error:String(e?.stack??e).slice(0,1200)},{status:500});}
+}};
