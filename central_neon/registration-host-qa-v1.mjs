@@ -28,6 +28,33 @@ export function registrationQaOptions(env){
  if(!['postgres:','postgresql:'].includes(u.protocol)||!hosts.has(u.hostname)||decodeURIComponent(u.username)!=='auditar_sst_native_login'||u.pathname!=='/neondb'||!u.password||(u.port&&u.port!=='5432')||u.hash)throw Error('invalid registration QA database');
  return {host:u.hostname,port:5432,user:'auditar_sst_native_login',password:decodeURIComponent(u.password),database:'neondb',ssl:{rejectUnauthorized:true},max:2,connectionTimeoutMillis:8000,idleTimeoutMillis:10000,allowExitOnIdle:true};
 }
+// Database preflight reads only role/grant metadata, never business or user rows.
+export async function registrationQaPreflight(env,Pool){
+ let pool,client;
+ try{
+  const options=registrationQaOptions({...env,SST_REGISTRATION_HOST_QA:'true'});
+  if(env.SST_REGISTRATION_DB_CHECK_QA!=='true'||typeof Pool!=='function')return {connected:false,grantsReady:false};
+  pool=new Pool({...options,max:1});
+  client=await pool.connect();
+  await client.query('BEGIN READ ONLY');
+  await client.query('SET LOCAL ROLE auditar_sst_api');
+  await client.query("SET LOCAL statement_timeout = '5s'");
+  const r=await client.query(`SELECT current_user='auditar_sst_api' AND session_user='auditar_sst_native_login'
+   AND current_database()='neondb' AND has_schema_privilege(current_user,'auditar_sst','USAGE')
+   AND NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN(current_user,session_user) AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb))
+   AND NOT has_table_privilege(current_user,'auditar_sst.original_technician_invites_v1','SELECT,INSERT,UPDATE,DELETE')
+   AND NOT has_table_privilege(current_user,'auditar_sst.original_company_enrollment_v1','SELECT,INSERT,UPDATE,DELETE')
+   AND NOT has_table_privilege(current_user,'auditar_sst.original_technician_enrollment_v1','SELECT,INSERT,UPDATE,DELETE')
+   AND NOT has_function_privilege(current_user,'auditar_sst.original_technician_prepare_v1(uuid,text,text,uuid[])','EXECUTE')
+   AS restricted,
+   (SELECT count(*)=10 AND bool_and(has_function_privilege(current_user,p.oid,'EXECUTE') AND NOT has_function_privilege('public',p.oid,'EXECUTE'))
+      FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='auditar_sst' AND p.proname IN ('original_company_create_v3','original_company_edit_v1','original_company_directory_v1','original_company_set_active_v1','original_technician_prepare_email_v1','original_technician_detail_v1','original_technician_edit_v1','original_technician_invite_v1','original_technician_invites_v1','original_technician_invite_finish_v1')) AS granted`);
+  await client.query('ROLLBACK');
+  return {connected:r.rows[0]?.restricted===true,grantsReady:r.rows[0]?.restricted===true&&r.rows[0]?.granted===true};
+ }catch{return {connected:false,grantsReady:false};}
+ finally{if(client){try{await client.query('ROLLBACK');}catch{}client.release();}if(pool)try{await pool.end();}catch{}}
+}
 export function registrationQaRoute(request){
  const path=new URL(request.url).pathname;
  const methods=routes.get(path)??patterns.find(([p])=>p.test(path))?.[1];
