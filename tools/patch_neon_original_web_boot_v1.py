@@ -116,9 +116,22 @@ def apply(root):
         if value!=original:changed[p]=value
     print('ORIGINAL_WEB_PLATFORM_ADAPTED_FILES',len(changed))
     s=pub.read_text(encoding='utf-8')
-    if not re.search(r'(?m)^  sqflite_common_ffi_web:',s):
+    # Chrome lab 48520055645: 1.0.0 failed open with sqlite3 3.9.3;
+    # 1.3.2 passed create, transaction, close and reopen. Pin Web only.
+    if re.search(r'(?m)^  sqflite_common_ffi_web:',s):
+        s=re.sub(r'(?m)^  sqflite_common_ffi_web:[^\n]*
         if s.count('\ndependencies:\n')!=1:raise ValueError('Dependencies marker missing')
-        s=s.replace('\ndependencies:\n','\ndependencies:\n  sqflite_common_ffi_web: 1.0.0\n',1)
+        s=s.replace('\ndependencies:\n','\ndependencies:\n  sqflite_common_ffi_web: 1.3.2\n',1)
+    changed[pub]=s
+    for p,s in changed.items():p.write_text(s,encoding='utf-8',newline='\n')
+    print('ORIGINAL_WEB_QA_BOOT_ADAPTED; original root/login/splash kept; runtime pending')
+
+if __name__=='__main__':
+    self_test_guards();p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
+,'  sqflite_common_ffi_web: 1.3.2',s)
+    else:
+        if s.count('\ndependencies:\n')!=1:raise ValueError('Dependencies marker missing')
+        s=s.replace('\ndependencies:\n','\ndependencies:\n  sqflite_common_ffi_web: 1.3.2\n',1)
     changed[pub]=s
     for p,s in changed.items():p.write_text(s,encoding='utf-8',newline='\n')
     print('ORIGINAL_WEB_QA_BOOT_ADAPTED; original root/login/splash kept; runtime pending')
