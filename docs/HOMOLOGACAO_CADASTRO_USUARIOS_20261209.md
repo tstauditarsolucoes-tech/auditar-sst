@@ -92,3 +92,18 @@ Evidências:
 - CI 48435724096: roteador e montagem/verificação dos métodos originais aprovados. A análise Flutter e regressão SQLite devem ser verificadas pelo resultado final desse run.
 - A conciliação mantém a proteção existente: se o banco local contém empresa fora do escopo autenticado, o login não libera aquele banco. Não substituir essa proteção por simples ocultação de linha, pois relatórios e consultas locais podem depender do vínculo. A ação de arquivamento de empresa na UI continua fechada até validação de isolamento de todos os leitores originais.
 - Não foram habilitados acesso global dinâmico de técnico, criação de novo ADM, convites reais nem publicação. O formulário oferece seleção explícita de empresas atuais, não equivalência ao allCompanies original. Nenhuma conta real ou configuração do host foi modificada.
+
+## Quinta rodada — solicitação de convite e hospedagem cadastral isolada (09/12/2026)
+
+- d6200cc / 6491c38: migração 097 e teste de solicitações pendentes com validade de sete dias, idempotência, cancelamento e conclusão restrita ao ADM solicitante com vínculos autorizados. Conclusão requer conta existente, verificada, não banida e credencial no Neon Auth; a identidade SST nasce inativa. Não cria conta no provedor, não envia OTP/e-mail e não armazena senha.
+- c843725 / f41c4ea: rotas administrativas de solicitação, listagem paginada e conclusão/cancelamento, protegidas pela flag de escrita e pelo perfil ADM.
+- f8416f5 / 62949a9 / 7bd75b6: cliente e interface Flutter originais para solicitações, com indicação explícita de que não houve entrega de e-mail e confirmação das ações.
+- 968a21c / bb25e3f / 7f33420: adaptador de hospedagem QA específico da branch e do compute de cadastro, exigindo TLS verificado, login Postgres restrito, origem HTTPS e flag explícita. Somente rotas de cadastro/login do original; sincronização, IA, CIPA, Painel e preparação por UUID bruto ficam fora do adaptador. Não foi montado nem publicado em host.
+
+Evidências:
+- Neon branch br-nameless-hat-beir83ow: migração 097 instalada, teste SQL de convites aprovado, zero registros de convites e inscrições após rollback.
+- CI 48435724096 anterior concluído com os três jobs aprovados. CI 48437964762 também aprovado em todos os jobs, incluindo regressão Flutter de convites.
+- Neon Auth na branch QA: cadastro público fechado, e-mail/senha com verificação OTP, provedor de e-mail compartilhado. Data API desabilitado. Roles auditar_sst_api e auditar_sst_native_login sem superusuário, bypass RLS ou privilégios de criação de roles/bancos; acesso direto à tabela de convites negado. Nenhum GRANT permanente novo concedido.
+- O adaptador de hospedagem não é um novo aplicativo; apenas um candidato a montagem temporária para validar o cadastro do original. Teste específico em CI incluído.
+
+Limitações: o provisionamento da conta do provedor e a entrega real de OTP/convite continuam pendentes. Não foi informado destinatário real de homologação nem foi validada credencial de login real; não se inventaram contas externas ou senhas. A confirmação de convite prepara um cadastro inativo e não comprova entrega de e-mail. Não houve deploy, merge, alteração de produção, Apps Script, IAs ou Painel do Cliente. Para a homologação operacional falta host isolado configurado, grants mínimos revisados, conta real de teste e instalação dos clientes nas três plataformas.
