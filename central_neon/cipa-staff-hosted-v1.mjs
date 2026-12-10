@@ -26,8 +26,8 @@ function route(path){
  if(m&&((m[2]==='work-actions'&&['create','review'].includes(m[4]))||(m[2]==='inspection-schedules'&&['create','cancel'].includes(m[4]))))return {company,tail,mandate:m[1],method:'PUT'};
  m=new RegExp('^meetings/('+uuid+')/(attendance|attendance-validator|minutes|minutes-publication(?:/signatures|/pdf)?)$').exec(tail);
  if(m)return {company,tail,meeting:m[1],method:'GET',alternate:m[2]==='attendance-validator'?'PUT':null};
- m=new RegExp('^observations/('+uuid+')/recommendation(?:/(review))?$').exec(tail);
- if(m)return {company,tail,observation:m[1],method:m[2]?'POST':'GET'};
+ m=new RegExp('^observations/('+uuid+')/recommendation(?:/(review|validate))?$').exec(tail);
+ if(m)return {company,tail:m[2]==='validate'?tail.replace(/validate$/,'review'):tail,observation:m[1],review:m[2],method:m[2]?'POST':'GET'};
  m=new RegExp('^observations/('+uuid+')/corrections/('+uuid+')/photos(?:/(before|after))?$').exec(tail);
  if(m)return {company,tail,observation:m[1],correction:m[2],method:'GET'};
  m=new RegExp('^observations/('+uuid+')/corrections/('+uuid+')/photos/(before|after)/content$').exec(tail);
@@ -49,6 +49,18 @@ export function createHostedCipaStaff({env,Pool,jose,preflight=checkNativeDataba
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let pool;
   try{
+   let validation=null,reviewBody=null;
+   if(r.review){
+    const raw=await request.text();if(raw.length>10000)return fail(400,'invalid_review');
+    try{reviewBody=JSON.parse(raw);}catch{return fail(400,'invalid_review');}
+    if(!reviewBody||typeof reviewBody!=='object'||Array.isArray(reviewBody))return fail(400,'invalid_review');
+    if(r.review==='validate'){
+     if(env.SST_CIPA_STAFF_PHOTO_VALIDATE_QA!=='true')return fail(503,'photo_validation_disabled');
+     const b=reviewBody,keys=['status','feedback','expectedReviewId','expectedEvidenceId','beforeSha256','afterSha256','confirmed'];
+     if(Object.keys(b).some(k=>!keys.includes(k))||b.status!=='Validado'||b.confirmed!==true||typeof b.feedback!=='string'||b.feedback.trim().length<8||b.feedback.trim().length>1600||!validId.test(b.expectedReviewId??'')||!validId.test(b.expectedEvidenceId??'')||b.expectedEvidenceId!==env.SST_CIPA_QA_CORRECTION||!(/^[a-f0-9]{64}$/).test(b.beforeSha256??'')||!(/^[a-f0-9]{64}$/).test(b.afterSha256??'')||b.beforeSha256===b.afterSha256)return fail(400,'invalid_photo_validation');
+     validation=b;reviewBody={status:b.status,feedback:b.feedback,expectedReviewId:b.expectedReviewId,expectedEvidenceId:b.expectedEvidenceId};
+    }else if(reviewBody.status==='Validado')return fail(400,'photo_validation_required');
+   }
    const auth=makeAuth({baseUrl:env.SST_AUTH_BASE_URL,jwksUrl:env.SST_AUTH_JWKS_URL,issuer:env.SST_AUTH_ISSUER,audience:env.SST_AUTH_AUDIENCE,algorithms:env.SST_AUTH_ALGORITHMS?.split(',').map(x=>x.trim()),origin:env.SST_AUTH_ORIGIN,jose});
    let subject;
    try{subject=await auth.verify(token);if(typeof subject!=='string'||!subject.trim()||subject.length>512||subject.includes('\0'))throw Error();}catch{return fail(401,'authentication_required');}
@@ -60,11 +72,18 @@ export function createHostedCipaStaff({env,Pool,jose,preflight=checkNativeDataba
     // Authoritative staff scope in the SAME transaction; no role from client.
     const allowed=(await q('SELECT auditar_sst.cipa_staff_overview_v1($1::uuid) AS result',[r.company])).rows[0]?.result;
     if(allowed?.ok!==true)throw deny();
+    if(validation){
+     const b=validation;
+     const result=(await q('SELECT auditar_sst.cipa_correction_photos_v1($1::uuid,$2::uuid,$3::uuid,$4,$5::jsonb) AS result',[r.company,r.observation,b.expectedEvidenceId,'list',null])).rows[0]?.result;
+     const pair=result?.photos;
+     if(result?.ok!==true||result.reportId!==b.expectedEvidenceId||result.reviewId!==b.expectedReviewId||!Array.isArray(pair)||pair.length!==2||!['before','after'].every(phase=>pair.filter(p=>p.phase===phase&&p.sha256===b[phase+'Sha256']).length===1))throw Object.assign(Error('photo conflict'),{code:'23514'});
+    }
     return fn(q);
    });
    const translated=new URL(u);translated.pathname='/api/v1/companies/'+r.company+'/cipa/'+r.tail;
    const router=createCipaStaffRouter({verify:async t=>{if(t!==token)throw deny();return subject;},transaction:scoped});
-   const result=await router(new Request(translated,request));
+   const reviewHeaders=new Headers(request.headers);reviewHeaders.delete('content-length');
+   const result=await router(reviewBody===null?new Request(translated,request):new Request(translated,{method:request.method,headers:reviewHeaders,body:JSON.stringify(reviewBody)}));
    if(!result)return fail(404,'not_found');
    if(r.phase&&result.status===200){
     const mime=result.headers.get('content-type'),hash=result.headers.get('x-content-sha256'),length=Number(result.headers.get('content-length'));

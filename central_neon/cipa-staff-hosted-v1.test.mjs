@@ -6,12 +6,12 @@ const c='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',m='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbb
 const env={SST_CIPA_STAFF_HOST_QA:'true',SST_NATIVE_ENABLED:'true',SST_ENVIRONMENT:'homologacao',NEON_BRANCH_ID:'br-noisy-mode-bess53yc',SST_CIPA_QA_COMPANY:c,SST_CIPA_QA_MANDATE:m,SST_CIPA_QA_MEETING:meeting,SST_DATABASE_URL:'postgresql://auditar_sst_native_login:qa@ep-divine-butterfly-bea0o7k0.c-9.us-east-2.aws.neon.tech/neondb'};
 const path='/api/v1/cipa/staff/companies/'+c+'/';
 const req=(tail,method='GET',data,token='qa.qa.qa')=>new Request(origin+path+tail,{method,headers:{authorization:'Bearer '+token,...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
-function setup({settings=env,denied=false,photo=null}={}){
+function setup({settings=env,denied=false,photo=null,review=null}={}){
  let opened=0,closed=0;const operations=[];
  const h=createHostedCipaStaff({env:settings,Pool:class{constructor(){opened++;}async end(){closed++;}},preflight:async()=>({ok:true}),makeAuth:()=>({verify:async token=>{if(token!=='qa.qa.qa')throw Error();return 'qa-staff';}}),makeDatabase:()=>({transaction:async(s,fn)=>fn(async(sql,args)=>{
   assert.equal(s,'qa-staff');assert.equal(args[0],c);
   if(sql.includes('cipa_staff_overview_v1')){if(denied)throw Object.assign(Error(),{code:'42501'});return {rows:[{result:{ok:true,elections:[],mandateLinks:[]}}]};}
-  operations.push({sql,args});return {rows:[{result:photo&&sql.includes('cipa_correction_photos_v1')?photo:{ok:true,items:[]}}]};
+  operations.push({sql,args});return {rows:[{result:photo&&sql.includes('cipa_correction_photos_v1')?photo:review&&sql.includes('cipa_recommendation_v1')?review:{ok:true,items:[]}}]};
  })})});
  return {h,operations,counts:()=>({opened,closed})};
 }
@@ -53,4 +53,20 @@ test('staff photo content is scoped and integrity checked',async()=>{
  const r=await a.h(req('observations/'+meeting+'/corrections/'+member+'/photos/before/content'));
  assert.equal(r.status,200);assert.equal((await r.json()).sha256,photo.sha256);assert.equal(r.headers.get('cache-control'),'private, no-store');
  assert.equal((await a.h(req('observations/'+member+'/corrections/'+member+'/photos/before/content'))).status,403);
+});
+
+test('final photo validation closed by default and binds hashes before review',async()=>{
+ const before='a'.repeat(64),after='b'.repeat(64);
+ const settings={...env,SST_CIPA_STAFF_WRITE_QA:'true',SST_CIPA_QA_OBSERVATION:meeting,SST_CIPA_QA_CORRECTION:member};
+ const body={status:'Validado',feedback:'Conferência QA',expectedReviewId:m,expectedEvidenceId:member,beforeSha256:before,afterSha256:after,confirmed:true};
+ const tail='observations/'+meeting+'/recommendation/';
+ const photo={ok:true,reportId:member,reviewId:m,photos:[{phase:'before',sha256:before},{phase:'after',sha256:after}]};
+ const disabled=setup({settings,photo});assert.equal((await disabled.h(req(tail+'validate','POST',body))).status,503);
+ const a=setup({settings:{...settings,SST_CIPA_STAFF_PHOTO_VALIDATE_QA:'true'},photo,review:{ok:true,id:meeting,status:'Validado',reviewId:c}});
+ assert.equal((await a.h(req(tail+'review','POST',body))).status,400);
+ assert.equal((await a.h(req(tail+'validate','POST',{...body,confirmed:false}))).status,400);
+ assert.equal((await a.h(req(tail+'validate','POST',{...body,afterSha256:'c'.repeat(64)}))).status,409);
+ assert.equal(a.operations.filter(x=>x.sql.includes('cipa_recommendation_v1')).length,0);
+ assert.equal((await a.h(req(tail+'validate','POST',body))).status,200);
+ const op=a.operations.find(x=>x.sql.includes('cipa_recommendation_v1'));assert.ok(op);assert.equal(JSON.parse(op.args[3]).expectedEvidenceId,member);
 });
