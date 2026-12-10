@@ -6,7 +6,7 @@ import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const root=path.resolve(process.argv[2]||'.qa_web_full'),out=path.resolve('.qa_web_diagnostic');
-const api=[],served=[];
+const api=[],served=[],workerRequests=[];
 const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.ttf':'font/ttf','.otf':'font/otf','.css':'text/css','.bin':'application/octet-stream'};
 await mkdir(out,{recursive:true});
 const server=createServer(async (req,res)=>{
@@ -20,7 +20,7 @@ const server=createServer(async (req,res)=>{
     const rel=decodeURIComponent(url.pathname.slice(1))||'index.html';
     const file=path.resolve(root,rel);
     if(!file.startsWith(root+path.sep)||!(await stat(file)).isFile()){res.writeHead(404);return res.end();}
-    const body=await readFile(file);served.push(rel);
+    const body=await readFile(file);served.push(rel);if(/sqlite|sqflite/i.test(rel))workerRequests.push({file:rel,size:body.length,type:types[path.extname(file)]});
     res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(body);
   }catch{res.writeHead(404);res.end();}
 });
@@ -51,7 +51,7 @@ try{
  });
  const page=await context.newPage();
  page.on('pageerror',e=>errors.push((e.stack||e.message).slice(0,2500)));
- page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,400));if(m.text().includes('ORIGINAL_WEB_'))boot.push(m.text().slice(0,200));});
+ page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,400));if(m.text().includes('ORIGINAL_WEB_'))boot.push(m.text().slice(0,3500));});
  await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
  for(let i=0;i<60&&!boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_'));i++)await page.waitForTimeout(1000);
  const placeholder=page.locator('flt-semantics-placeholder');
@@ -65,7 +65,7 @@ try{
   text:(document.body.innerText||'').slice(0,2000)
  }));
  const combined=[dom.text,...dom.semantics].join(' ');
- report={...dom,boot,sqliteReopen:boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_OK')),served:[...new Set(served)].filter(x=>/sqlite|sqflite/i.test(x)),loginVisible:/entrar|acessar|senha|usu.rio|e-mail/i.test(combined),errors:errors.slice(0,40),blocked:[...new Set(blocked)].slice(0,40),bundled:[...new Set(bundled)],api};
+ report={...dom,boot,workerRequests,sqliteReopen:boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_OK')),served:[...new Set(served)].filter(x=>/sqlite|sqflite/i.test(x)),loginVisible:/entrar|acessar|senha|usu.rio|e-mail/i.test(combined),errors:errors.slice(0,40),blocked:[...new Set(blocked)].slice(0,40),bundled:[...new Set(bundled)],api};
  await writeFile(path.join(out,'report.json'),JSON.stringify(report,null,2));
  console.log('SST_ORIGINAL_WEB_RUNTIME',JSON.stringify(report));
  assert.equal(dom.flutterView,true,'Flutter original did not mount');
