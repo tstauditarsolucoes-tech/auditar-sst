@@ -168,6 +168,42 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
     }catch(_){_message('Operação não confirmada. Verifique o provedor e os vínculos antes de tentar novamente.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> _companies()async{
+    final auth=NeonOriginalSession.auth;
+    if(!originalRegistrationWriteQa||busy||auth==null||auth.profile?.globalAdmin!=true)return;
+    setState(()=>busy=true);
+    var page=0;
+    try{
+      while(mounted&&identical(auth,NeonOriginalSession.auth)&&auth.profile?.globalAdmin==true){
+        final items=await auth.originalCompanyDirectory(limit:pageSize,offset:page);
+        if(!mounted||!identical(auth,NeonOriginalSession.auth)||auth.profile?.globalAdmin!=true)return;
+        final choice=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+          title:const Text('Situação das empresas'),
+          content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Consulta na Central Neon. O arquivamento e a restauração ainda não estão liberados nesta tela. Nenhum dado local será excluído.'),
+            const SizedBox(height:12),
+            if(items.isEmpty)const Text('Nenhuma empresa nesta página.'),
+            for(final company in items) ListTile(
+              contentPadding:EdgeInsets.zero,
+              leading:Icon(company['active']==true?Icons.business:Icons.archive_outlined),
+              title:Text(company['name'] as String),
+              subtitle:Text([if(company['cnpj']!=null)company['cnpj'],if(company['city']!=null)company['city'],if(company['uf']!=null)company['uf']].join(' • ')),
+              trailing:Text(company['active']==true?'Ativa':'Arquivada'),
+            ),
+            Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+              TextButton(onPressed:page>0?()=>Navigator.pop(ctx,'previous'):null,child:const Text('Anterior')),
+              Text('Página '+(page~/pageSize+1).toString()),
+              TextButton(onPressed:items.length==pageSize&&page<100000?()=>Navigator.pop(ctx,'next'):null,child:const Text('Próxima')),
+            ])
+          ]))),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
+        if(choice=='previous'){page-=pageSize;continue;}
+        if(choice=='next'){page+=pageSize;continue;}
+        return;
+      }
+    }catch(_){_message('Consulta indisponível. Confira a sessão administrativa e a Central.');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
   void _message(String message){
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
   }
@@ -178,6 +214,7 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
     return Scaffold(appBar:AppBar(title:const Text('Usuários e acessos'),actions:[
       if(originalRegistrationWriteQa)IconButton(onPressed:busy||!permitted?null:()=>_manage(),icon:const Icon(Icons.person_add_alt_1),tooltip:'Novo técnico'),
       if(originalRegistrationWriteQa)IconButton(onPressed:busy||!permitted?null:()=>_invitations(),icon:const Icon(Icons.mail_outline),tooltip:'Solicitações de convite'),
+      if(originalRegistrationWriteQa)IconButton(onPressed:busy||!permitted?null:()=>_companies(),icon:const Icon(Icons.business_outlined),tooltip:'Situação das empresas'),
       IconButton(onPressed:busy||!permitted?null:()=>_load(offset),icon:const Icon(Icons.refresh),tooltip:'Atualizar')
     ]),body:!permitted?const Center(child:Text('Acesso restrito à administração.')):
       busy?const Center(child:CircularProgressIndicator()):
