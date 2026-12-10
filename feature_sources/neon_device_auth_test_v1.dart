@@ -167,6 +167,26 @@ Future<void> main()async{
  check(scheduleWrites==2,'calendar writes acknowledged');
  await fails(()async{await calendar.cipaCancelInspection('legacy-a',mandateId:other,scheduleId:c,baseVersion:1,confirmed:true);},'operation_conflict');
  check(scheduleWrites==2,'missing cancellation blocked');
+ var reviewWrites=0,actionStatus='review_requested';
+ final reviewer=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+  if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+  check(bearer==t,'review bearer');
+  if(method=='GET'&&uri.path.endsWith('work-actions'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':c,'revision':2,'status':actionStatus}]}));
+  if(method=='GET'&&uri.path.endsWith('inspection-schedules'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':c,'observation_id':c,'status':'submitted'}]}));
+  if(method=='GET'&&uri.path.endsWith('recommendation'))return CentralResponse(200,jsonEncode({'ok':true,'observation':{'id':c,'company_id':c,'mandate_id':other,'status':'Recebido','review_id':null},'reports':[],'history':[],'canReview':true}));
+  reviewWrites++;final d=jsonDecode(body!) as Map;
+  if(method=='PUT')return CentralResponse(200,jsonEncode({'ok':true,'item':{'id':c,'mandate_id':other,'revision':3,'status':'verified','review_note':d['reviewNote']}}));
+  return CentralResponse(200,jsonEncode({'ok':true,'id':c,'status':d['status'],'reviewId':other}));
+ });
+ await reviewer.login('qa@example.com','qa-password');
+ Future<void> review({bool confirmed=true})async{await reviewer.cipaReviewAction('legacy-a',mandateId:other,actionId:c,baseVersion:2,decision:'verify',reviewNote:'QA review',confirmed:confirmed);}
+ await fails(()=>review(confirmed:false),'invalid_request');
+ actionStatus='open';await fails(review,'operation_conflict');
+ actionStatus='review_requested';await review();
+ await fails(()async{await reviewer.cipaOrientObservation('legacy-a',mandateId:other,observationId:c,expectedReviewId:null,status:'Validado',feedback:'QA review',confirmed:true);},'invalid_request');
+ await reviewer.cipaOrientObservation('legacy-a',mandateId:other,observationId:c,expectedReviewId:null,status:'Orientado',feedback:'QA review',confirmed:true);
+ check(reviewWrites==2,'technical reviews and guidance only');
+
 
 
  final payload=<String,dynamic>{'mode':'checklist_photo','images':['qa-image']};
