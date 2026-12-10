@@ -35,3 +35,8 @@ Manter SST_NEON_ORIGINAL_QA=true, SST_NEON_ORIGINAL_SAVE_QA=true, SST_NEON_ORIGI
 - Web 48437538483: preflight aprovado; montagem completa 48434273684 ainda em andamento na consulta. Não equivale à homologação de três clientes com Neon real.
 - Novo teste original com quatro tabelas operacionais (vistoria, respostas, não conformidades, plano) em três bancos de arquivo; servidor simulado; reinício, perda da resposta, conflito e decisão explícita. Resultado pendente.
 - Atenção à integração: `tools/patch_neon_original_entry_qa_v1.py` é arquivo compartilhado com outras branches; preservar os patches de cadastro e Web e incorporar os dois hooks de sincronização (gate foreground e botão de conflito). Nenhum merge direto realizado.
+
+## Integração desacoplada — 10/12
+- A execução 48439052974 confirmou o cenário original nos dois sistemas e os sete grupos. PR 102 aberto, sem merge.
+- Para reduzir conflito com cinco outras branches, a sincronização agora usa um pós-patch independente `tools/patch_neon_sync_integration_v1.py`. Conservar o bloco original do coordenador no script compartilhado, e chamar `bind_sync_integration(root,sources)` após os demais arquivos serem gravados. O pós-patch falha se a base de sync ou a tela inicial forem desconhecidas; não substitui o arquivo inteiro do cadastro/CIPA/Web/e-mail. Teste de montagem sem credenciais incluído na CI.
+- Candidatos nativos 48520049770 aprovados, mas ainda sem RECEIVE_QA. Web ainda sem flags completas. Integração e teste real continuam necessários.
