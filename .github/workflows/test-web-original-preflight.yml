@@ -22,6 +22,7 @@ jobs:
         run: |
           python3 -m py_compile tools/patch_neon_original_entry_qa_v1.py tools/patch_neon_original_web_boot_v1.py tools/package_original_web_v1.py
           node --check tools/test_original_web_runtime_v1.mjs
+          python3 tools/patch_neon_original_web_boot_v1.py --self-test
       - name: Test original user directory and separate editor
         run: |
           PYTHONPATH=tools python3 -c 'from patch_neon_original_entry_qa_v1 import self_test_users_screen; self_test_users_screen()'
