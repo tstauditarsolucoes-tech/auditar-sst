@@ -20,9 +20,9 @@ const path='/api/v1/companies/'+company+'/media/'+kind+'/'+record+'/'+asset+'?ep
 const rows=result=>({rows:[{result}]});
 
 test('full Worker adapter: signed JWT, private local R2, idempotency, fallback and revoked authorization',async t=>{
- const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("local only")}}',compatibilityDate:'2026-12-08',r2Buckets:['SST_MEDIA']});
+ const mf=new Miniflare({workers:[{name:'sst-local-qa',modules:true,script:'export default {fetch(){return new Response("local only")}}',compatibilityDate:'2026-12-08',r2Buckets:['SST_MEDIA']}]});
  t.after(async()=>mf.dispose());
- const bucket=await mf.getR2Bucket('SST_MEDIA');
+ const bucket=await mf.getR2Bucket('SST_MEDIA','sst-local-qa');
  const {privateKey,publicKey}=await jose.generateKeyPair('ES256',{extractable:true});
  const wrong=await jose.generateKeyPair('ES256');
  const jwk={...await jose.exportJWK(publicKey),kid:'local-qa-key',alg:'ES256',use:'sig'};
