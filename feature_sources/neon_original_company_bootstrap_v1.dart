@@ -20,7 +20,7 @@ Future<void> seedOriginalQaCompanies(Database db,DeviceProfile profile,
     final id=company.legacyId;
     if(id==null||id.trim().isEmpty||id.length>200||
         company.name.trim().isEmpty||
-        !const ['technician','auditar_admin'].contains(company.role)||
+        company.role!=(profile.globalAdmin?'auditar_admin':'technician')||
         !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(company.id)||
         !centralIds.add(company.id.toLowerCase())||companies.containsKey(id)){
       throw StateError('Vínculo de empresa inválido.');
@@ -45,11 +45,28 @@ Future<void> seedOriginalQaCompanies(Database db,DeviceProfile profile,
     // field is preserved unless it equals the last confirmed central value.
     // No report, draft, queue or company identity is removed by reconciliation.
     await tx.execute('CREATE TABLE IF NOT EXISTS neon_company_profile_baseline_v1 (company_id TEXT PRIMARY KEY, snapshot TEXT NOT NULL)');
+    // A legacy identifier must never be silently reassigned to another
+    // central company, even when its display name or CNPJ is identical.
+    await tx.execute('CREATE TABLE IF NOT EXISTS neon_company_identity_binding_v1 (company_id TEXT PRIMARY KEY, central_id TEXT NOT NULL UNIQUE)');
+    final bindings=await tx.query('neon_company_identity_binding_v1');
+    final bound={for(final row in bindings)row['company_id']:row['central_id']};
+    for(final entry in companies.entries){
+      final previous=bound[entry.key];
+      if(previous!=null&&previous!=entry.value.id.toLowerCase()){
+        throw StateError('Identidade central da empresa alterada.');
+      }
+      if(bound.entries.any((b)=>b.key!=entry.key&&b.value==entry.value.id.toLowerCase())){
+        throw StateError('Identidade central da empresa duplicada.');
+      }
+    }
     final present={for(final row in existing)row['id']:row};
     for(final entry in companies.entries){
       verify();
       final central=<String,Object?>{'name':entry.value.name,'cnpj':entry.value.cnpj,
         'city':entry.value.city,'uf':entry.value.uf};
+      if(!bound.containsKey(entry.key)){
+        await tx.insert('neon_company_identity_binding_v1',{'company_id':entry.key,'central_id':entry.value.id.toLowerCase()});
+      }
       final local=present[entry.key];
       final next=<String,Object?>{};
       if(local==null){
