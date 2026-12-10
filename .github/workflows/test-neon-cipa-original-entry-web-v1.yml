@@ -4,6 +4,7 @@ on:
     branches: ['feature/sst-minha-cipa', 'feature/neon-central-integracao-20261207']
     paths:
       - 'tools/*neon_original_cipa_member_v1.py'
+      - 'tools/stage_neon_original_cipa_web_test_v1.py'
       - 'feature_sources/neon_cipa_*.dart'
       - 'feature_sources/cipa_member_*.dart'
       - '.github/workflows/test-neon-cipa-original-entry-web-v1.yml'

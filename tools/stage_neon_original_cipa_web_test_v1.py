@@ -46,7 +46,7 @@ void main(){
   expect(find.text('Login técnico original — fixture'),findsOneWidget);
   expect(member,findsOneWidget);
   await tester.tap(find.text('Simular operação técnica'));await tester.pump();
-  expect(tester.widget<OutlinedButton>(find.ancestor(of:member,matching:find.byType(OutlinedButton))).onPressed,isNull);
+  expect(tester.widget<OutlinedButton>(find.ancestor(of:member,matching:find.byWidgetPredicate((w)=>w is OutlinedButton))).onPressed,isNull);
   await tester.tap(find.text('Simular operação técnica'));await tester.pump();
   await tester.tap(member);await tester.pumpAndSettle();
   expect(find.text('Minha CIPA • Auditar'),findsOneWidget);
