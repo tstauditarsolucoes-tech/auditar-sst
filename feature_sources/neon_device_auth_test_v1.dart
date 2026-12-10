@@ -112,6 +112,83 @@ Future<void> main()async{
    if(aiMode=='pending')return aiPending.future;
    return CentralResponse(200,jsonEncode({'ok':true,'result':{'description':'QA'},'model':'qa'}));
   });
+ // CIPA uses the original company mapping and never exposes the bearer to UI.
+ var cipaCalls=0;
+ final cipa=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,
+ sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+   cipaCalls++;
+   check(method=='GET'&&bearer==t&&body==null&&uri.path=='/api/v1/cipa/staff/companies/'+c+'/mandates','CIPA staff scope');
+   return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':other,'title':'QA'}]}));
+ });
+ await cipa.login('qa@example.com','qa-password');
+ await fails(()async{await cipa.cipaStaffList(other,'mandates');},'forbidden');
+ await fails(()async{await cipa.cipaStaffList('legacy-a','../private');},'invalid_request');
+ check(cipaCalls==0,'invalid CIPA scopes do not reach server');
+ check((await cipa.cipaStaffList('legacy-a','mandates')).single['id']==other,'CIPA mandate list');
+ cipa.logout();
+ await fails(()async{await cipa.cipaStaffList('legacy-a','mandates');},'authentication_required');
+ var profileWrites=0,profileRevision=1;
+ final profileAuth=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+   if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+   final expected='/api/v1/cipa/staff/companies/'+c+'/mandates/'+other+'/member-profiles';
+   check(bearer==t,'member profile bearer');
+   if(method=='GET'){check(uri.path==expected,'member profile read');return CentralResponse(200,jsonEncode({'ok':true,'items':[{'member_id':c,'active':true,'cipa_role':'Titular','worker_id':'worker-a','revision':profileRevision}]}));}
+   check(method=='PUT'&&uri.path==expected+'/'+c,'member profile route');
+   check(jsonDecode(body!)['baseVersion']==1&&jsonDecode(body)['confirmed']==true,'member profile revision');
+   profileWrites++;
+   return CentralResponse(200,jsonEncode({'ok':true,'item':{'member_id':c,'mandate_id':other,'worker_id':'worker-a','representation':'Empregados','job_title':'QA','revision':2}}));
+ });
+ await profileAuth.login('qa@example.com','qa-password');
+ Future<void> saveProfile({String worker='worker-a',bool confirm=true,int revision=1})async{await profileAuth.cipaSaveMemberProfile('legacy-a',mandateId:other,memberId:c,baseVersion:revision,workerId:worker,representation:'Empregados',jobTitle:'QA',confirmed:confirm);}
+ await fails(()=>saveProfile(confirm:false),'invalid_request');
+ await fails(()=>saveProfile(worker:'wrong-worker'),'operation_conflict');
+ await fails(()=>saveProfile(revision:0),'operation_conflict');
+ check(profileWrites==0,'unconfirmed and conflicting profile not sent');
+ await saveProfile();check(profileWrites==1,'confirmed profile saved');
+ profileRevision=2;await fails(saveProfile,'operation_conflict');
+ profileAuth.logout();await fails(saveProfile,'authentication_required');
+ var scheduleWrites=0;
+ final calendar=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+  if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+  check(bearer==t,'calendar bearer');
+  if(method=='GET')return CentralResponse(200,jsonEncode({'ok':true,'items':uri.path.endsWith('member-profiles')?[{'member_id':c,'active':true,'profile_ready':true}]:[]}));
+  scheduleWrites++;
+  final d=jsonDecode(body!) as Map;
+  check(method=='PUT'&&d['baseVersion']==0,'calendar creation');
+  final meeting=uri.path.contains('/meetings/');
+  return CentralResponse(200,jsonEncode({'ok':true,'item':{'id':c,'mandate_id':other,'revision':1,'status':'scheduled',if(meeting)...{'title':d['title'],'kind':d['kind'],'format':d['format'],'location':d['location'],'meet_url':d['meetUrl'],'agenda':d['agenda'],'starts_at':d['startsAt'],'ends_at':d['endsAt']}else...{'member_id':d['memberId'],'sector':d['sector'],'due_on':d['dueOn'],'note':d['note']}}}));
+ });
+ await calendar.login('qa@example.com','qa-password');
+ Future<void> schedule({bool confirmed=true})async{await calendar.cipaScheduleInspection('legacy-a',mandateId:other,scheduleId:c,memberId:c,sector:'Panificação',dueOn:'2027-01-02',note:'QA',confirmed:confirmed);}
+ await fails(()=>schedule(confirmed:false),'invalid_request');
+ await schedule();
+ await calendar.cipaSaveMeeting('legacy-a',mandateId:other,meetingId:c,baseVersion:0,title:'QA',startsAt:'2027-01-02T10:00:00-03:00',endsAt:'2027-01-02T11:00:00-03:00',kind:'ordinary',format:'in_person',location:'QA',meetUrl:'',agenda:'QA',confirmed:true);
+ check(scheduleWrites==2,'calendar writes acknowledged');
+ await fails(()async{await calendar.cipaCancelInspection('legacy-a',mandateId:other,scheduleId:c,baseVersion:1,confirmed:true);},'operation_conflict');
+ check(scheduleWrites==2,'missing cancellation blocked');
+ var reviewWrites=0,actionStatus='review_requested';
+ final reviewer=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+  if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+  check(bearer==t,'review bearer');
+  if(method=='GET'&&uri.path.endsWith('work-actions'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':c,'revision':2,'status':actionStatus}]}));
+  if(method=='GET'&&uri.path.endsWith('inspection-schedules'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':c,'observation_id':c,'status':'submitted'}]}));
+  if(method=='GET'&&uri.path.endsWith('recommendation'))return CentralResponse(200,jsonEncode({'ok':true,'observation':{'id':c,'company_id':c,'mandate_id':other,'status':'Recebido','review_id':null},'reports':[],'history':[],'canReview':true}));
+  reviewWrites++;final d=jsonDecode(body!) as Map;
+  if(method=='PUT')return CentralResponse(200,jsonEncode({'ok':true,'item':{'id':c,'mandate_id':other,'revision':3,'status':'verified','review_note':d['reviewNote']}}));
+  return CentralResponse(200,jsonEncode({'ok':true,'id':c,'status':d['status'],'reviewId':other}));
+ });
+ await reviewer.login('qa@example.com','qa-password');
+ Future<void> review({bool confirmed=true})async{await reviewer.cipaReviewAction('legacy-a',mandateId:other,actionId:c,baseVersion:2,decision:'verify',reviewNote:'QA review',confirmed:confirmed);}
+ await fails(()=>review(confirmed:false),'invalid_request');
+ actionStatus='open';await fails(review,'operation_conflict');
+ actionStatus='review_requested';await review();
+ await fails(()async{await reviewer.cipaOrientObservation('legacy-a',mandateId:other,observationId:c,expectedReviewId:null,status:'Validado',feedback:'QA review',confirmed:true);},'invalid_request');
+ await reviewer.cipaOrientObservation('legacy-a',mandateId:other,observationId:c,expectedReviewId:null,status:'Orientado',feedback:'QA review',confirmed:true);
+ check(reviewWrites==2,'technical reviews and guidance only');
+
+
+
  final payload=<String,dynamic>{'mode':'checklist_photo','images':['qa-image']};
  await fails(()async{await ai.originalAi('legacy-a',payload);},'authentication_required');
  await ai.login('qa@example.com','qa-password');

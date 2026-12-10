@@ -134,16 +134,27 @@ class NeonCipaMemberApi {
  String get _company=>'/api/v1/companies/'+_profile!.companyId+'/cipa';
  String get _mandate=>_company+'/mandates/'+_profile!.mandateId;
  int _rev(Map<String,dynamic> r){final v=r['revision'];if(v is! int||v<1||v>9007199254740990)_fail('Versão inválida.');return v;}
- Future<void> observeScheduled(String id,String place,String detail)async{
+ int get sessionGeneration=>_generation;
+ ({String key,int revision}) workDraftContext(String id,{required bool inspection}){
+  final section=inspection?'scheduledInspections':'actions';
+  final r=_row(section+'/'+id);
+  if(inspection?r['status']!='Programada':!['open','in_progress'].contains(r['status']))_fail('Registro indisponível.');
+  final p=_profile!,kind=inspection?'inspection':'progress';
+  final tuple=jsonEncode([_origin!.origin,p.userId,p.companyId,p.mandateId,p.memberId,kind+'-v1',id]);
+  return (key:'cipa.'+kind+'.v1.'+crypto.sha256.convert(utf8.encode(tuple)).toString(),revision:_rev(r));
+ }
+ Future<void> observeScheduled(String id,String place,String detail,{int? expectedRevision})async{
   final r=_row('scheduledInspections/'+id);
   if(r['status']!='Programada')_fail('Vistoria não está programada.');
+  if(expectedRevision!=null&&_rev(r)!=expectedRevision)_fail('Versão da vistoria alterada.');
   await _call('PUT',_mandate+'/inspection-schedules/'+id+'/submit',token:_token,
    data:{'baseVersion':_rev(r),'location':place.trim(),'detail':detail.trim()});
   _rows={};
  }
- Future<void> progress(String id,String note)async{
+ Future<void> progress(String id,String note,{int? expectedRevision})async{
   final r=_row('actions/'+id);
   if(!['open','in_progress'].contains(r['status']))_fail('Ação não está disponível para edição.');
+  if(expectedRevision!=null&&_rev(r)!=expectedRevision)_fail('Versão da ação alterada.');
   await _call('PUT',_mandate+'/work-actions/'+id+'/progress',token:_token,
    data:{'baseVersion':_rev(r),'status':'in_progress','evidenceNote':note.trim()});
   _rows={};
@@ -159,6 +170,19 @@ class NeonCipaMemberApi {
   final r=_row('meetings/'+id);
   if(r['canValidate']!=true||!_uuid.hasMatch(id))_fail('Somente o membro designado pode validar esta reunião.');
   return _company+'/meetings/'+id;
+ }
+ /// Private storage namespace derived only from the verified assignment.
+ String minutesDraftKey(String id){
+  _meetingPath(id);
+  final p=_profile!;
+  final tuple=jsonEncode([_origin!.origin,p.userId,p.companyId,p.mandateId,p.memberId,'minutes-v1',id]);
+  return 'cipa.minutes.v1.'+crypto.sha256.convert(utf8.encode(tuple)).toString();
+ }
+ String attendanceDraftKey(String id){
+  _meetingPath(id);
+  final p=_profile!;
+  final tuple=jsonEncode([_origin!.origin,p.userId,p.companyId,p.mandateId,p.memberId,'attendance-v1',id]);
+  return 'cipa.attendance.v1.'+crypto.sha256.convert(utf8.encode(tuple)).toString();
  }
  Future<Map<String,dynamic>> meetingAttendance(String id)async{
   final r=await _call('GET',_meetingPath(id)+'/attendance',token:_token);
@@ -257,6 +281,12 @@ class NeonCipaMemberApi {
   final r=_row('observations/'+id);
   if(r['hasScheduledRecommendation']!=true||!_uuid.hasMatch(id))_fail('Recomendação não disponível.');
   return _company+'/observations/'+id;
+ }
+ String correctionDraftKey(String id){
+  _recommendationPath(id);
+  final p=_profile!;
+  final tuple=jsonEncode([_origin!.origin,p.userId,p.companyId,p.mandateId,p.memberId,'correction-v1',id]);
+  return 'cipa.correction.v1.'+crypto.sha256.convert(utf8.encode(tuple)).toString();
  }
  Future<Map<String,dynamic>> readRecommendation(String id)async{
   final r=await _call('GET',_recommendationPath(id)+'/recommendation',token:_token);

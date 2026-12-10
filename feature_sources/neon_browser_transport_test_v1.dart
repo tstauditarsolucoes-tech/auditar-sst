@@ -52,6 +52,17 @@ void main(){
   await expectLater(b.request('GET',Uri.parse('$root/api/v1/device/session'),null,null),throwsA(isA<CentralSyncException>()));
   expect(calls,0);
  });
+ test('only scoped CIPA JSON PUT permitted',()async{
+  var calls=0;final jwt=token;
+  final b=NeonBrowserTransport(documentUri:Uri.parse(root),client:()=>MockClient((r)async{
+   calls++;expect(r.method,'PUT');expect(r.followRedirects,false);expect(r.headers['authorization'],'Bearer $jwt');return http.Response('{"ok":true}',200,headers:{'content-type':'application/json'});
+  }));
+  final uri=Uri.parse('$root/api/v1/cipa/staff/companies/$company/mandates/$company/member-profiles/$company');
+  await b.request('PUT',uri,jwt,'{}');
+  await expectLater(b.request('PUT',Uri.parse('$root/api/v1/device/session'),token,'{}'),throwsA(isA<CentralSyncException>()));
+  await expectLater(b.request('PUT',uri.replace(query:'x=y'),token,'{}'),throwsA(isA<CentralSyncException>()));
+  expect(calls,1);
+ });
  test('private JPEG integrity',()async{
   final photo=Uint8List.fromList([255,216,255,...List.filled(16,0),255,217]);var valid=true;
   final b=NeonBrowserTransport(documentUri:Uri.parse(root),client:()=>MockClient((r)async=>http.Response.bytes(photo,200,headers:{'content-type':'application/octet-stream','content-length':photo.length.toString(),'x-content-sha256':valid?sha256.convert(photo).toString():List.filled(64,'0').join()})));

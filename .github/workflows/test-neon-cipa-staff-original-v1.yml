@@ -1,0 +1,56 @@
+name: SST - Minha CIPA consulta original QA
+on:
+  push:
+    branches: ['feature/sst-minha-cipa', 'feature/neon-central-integracao-20261207']
+    paths:
+      - 'feature_sources/neon_cipa_staff_consultation_v1.dart'
+      - 'feature_sources/neon_device_auth*_v1.dart'
+      - 'tools/patch_neon_original_cipa_staff_v1.py'
+      - '.github/workflows/test-neon-cipa-staff-original-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  consultation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          cache: false
+      - name: Prepare actual CIPA source and apply isolated patch
+        run: |
+          mkdir -p .qa_cipa_staff/lib/screens .qa_cipa_staff/lib/neon_pilot
+          cp feature_sources/cipa_management_screen_v329168.dart .qa_cipa_staff/lib/screens/cipa_management_screen.dart
+          python -c "from pathlib import Path; from tools.patch_neon_original_cipa_staff_v1 import apply; apply(Path('.qa_cipa_staff'),Path('feature_sources'))"
+          python -c "from pathlib import Path; p=Path('.qa_cipa_staff/lib/screens/cipa_management_screen.dart'); s=p.read_text(); assert s.count('NeonCipaStaffConsultation(companyId: widget.companyId)')==1; p.unlink()"
+          cp feature_sources/neon_{device_auth,device_auth_test,sync_transport,original_session,original_auth_native,original_auth_web,browser_transport,browser_transport_test}_v1.dart .qa_cipa_staff/lib/neon_pilot/
+          mkdir -p .qa_cipa_staff/test
+          mv .qa_cipa_staff/lib/neon_pilot/neon_browser_transport_test_v1.dart .qa_cipa_staff/test/browser_transport_test.dart
+          sed -i "s#import 'neon_browser_transport_v1.dart';#import 'package:cipa_staff_qa/neon_pilot/neon_browser_transport_v1.dart';#;s#import 'neon_sync_transport_v1.dart';#import 'package:cipa_staff_qa/neon_pilot/neon_sync_transport_v1.dart';#" .qa_cipa_staff/test/browser_transport_test.dart
+          cat > .qa_cipa_staff/pubspec.yaml <<'EOF'
+          name: cipa_staff_qa
+          publish_to: none
+          environment:
+            sdk: '>=3.7.0 <4.0.0'
+          dependencies:
+            flutter:
+              sdk: flutter
+            crypto: 3.0.6
+            http: ^1.3.0
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+          EOF
+      - run: flutter pub get
+        working-directory: .qa_cipa_staff
+      - run: dart run lib/neon_pilot/neon_device_auth_test_v1.dart
+        working-directory: .qa_cipa_staff
+      - run: flutter test --platform chrome test/browser_transport_test.dart
+        working-directory: .qa_cipa_staff
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        working-directory: .qa_cipa_staff

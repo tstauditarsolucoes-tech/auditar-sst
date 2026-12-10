@@ -1,0 +1,296 @@
+import 'dart:math';
+import 'package:flutter/material.dart';
+import '../neon_pilot/neon_original_session_v1.dart';
+import '../neon_pilot/neon_device_auth_v1.dart';
+
+/// Consultation opened from the existing company CIPA screen. No local records
+/// are imported, no legacy ID is treated as a Neon mandate or member ID.
+class NeonCipaStaffConsultation extends StatefulWidget{
+ const NeonCipaStaffConsultation({super.key,required this.companyId});
+ final String companyId;
+ @override State<NeonCipaStaffConsultation> createState()=>_NeonCipaStaffConsultationState();
+}
+class _NeonCipaStaffConsultationState extends State<NeonCipaStaffConsultation> with WidgetsBindingObserver{
+ NeonDeviceAuth? auth;
+ String? account,mandate;
+ int generation=0;
+ bool busy=false,foreground=true;
+ String error='',notice='';
+ Map<String,dynamic>? editing;
+ final worker=TextEditingController(),job=TextEditingController();
+ String representation='Empregados';
+ bool confirmed=false;
+ String? calendarType,calendarId,calendarMember;
+ Map<String,dynamic>? calendarRow;
+ final calendarTitle=TextEditingController(),calendarStart=TextEditingController(),calendarEnd=TextEditingController(),calendarLocation=TextEditingController(),calendarLink=TextEditingController(),calendarNote=TextEditingController();
+ String calendarKind='ordinary',calendarFormat='in_person',calendarSector='Organização e circulação';
+ bool calendarConfirmed=false,calendarUncertain=false;
+ String newId(){
+  final random=Random.secure(),bytes=List<int>.generate(16,(_)=>random.nextInt(256));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  final h=bytes.map((b)=>b.toRadixString(16).padLeft(2,'0')).join();
+  return [h.substring(0,8),h.substring(8,12),h.substring(12,16),h.substring(16,20),h.substring(20)].join('-');
+ }
+ void clearCalendar(){
+  calendarType=null;calendarId=null;calendarMember=null;calendarRow=null;calendarConfirmed=false;calendarUncertain=false;
+  for(final c in [calendarTitle,calendarStart,calendarEnd,calendarLocation,calendarLink,calendarNote]){c.clear();}
+ }
+ String? reviewType,reviewDecision;
+ Map<String,dynamic>? reviewRow,recommendation;
+ final reviewNote=TextEditingController();
+ bool reviewConfirmed=false;
+ void clearReview(){reviewType=null;reviewRow=null;recommendation=null;reviewDecision=null;reviewNote.clear();reviewConfirmed=false;}
+ void clearEditor(){editing=null;worker.clear();job.clear();confirmed=false;clearCalendar();clearReview();}
+ List<Map<String,dynamic>> mandates=[];
+ Map<String,List<Map<String,dynamic>>> records={};
+ static const sections={'member-profiles':'Integrantes','meetings':'Reuniões','work-actions':'Plano de ação','inspection-schedules':'Vistorias programadas'};
+ bool get allowed=>mounted&&foreground&&neonOriginalQa&&auth!=null&&identical(auth,NeonOriginalSession.auth)&&account!=null&&auth?.profile?.account==account&&NeonOriginalSession.canAccess(widget.companyId);
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);auth=NeonOriginalSession.auth;account=auth?.profile?.account;}
+ @override void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);worker.dispose();job.dispose();reviewNote.dispose();for(final c in [calendarTitle,calendarStart,calendarEnd,calendarLocation,calendarLink,calendarNote]){c.dispose();}super.dispose();}
+ @override void didChangeAppLifecycleState(AppLifecycleState state){
+  if(!mounted)return;
+  generation++;
+  setState((){foreground=state==AppLifecycleState.resumed;busy=false;mandates=[];records={};mandate=null;error='';notice='';clearEditor();});
+ }
+ Future<void> load({String? selected})async{
+  if(busy||!allowed)return;
+  final current=++generation;
+  setState((){busy=true;error='';notice='';clearEditor();records={};if(selected==null){mandates=[];mandate=null;}else{mandate=selected;}});
+  try{
+   final session=auth!;
+   if(selected==null){
+    final result=await session.cipaStaffList(widget.companyId,'mandates');
+    if(allowed&&generation==current)setState(()=>mandates=result);
+   }else{
+    final result=<String,List<Map<String,dynamic>>>{};
+    for(final section in sections.keys){
+     if(!allowed||generation!=current)return;
+     result[section]=await session.cipaStaffList(widget.companyId,section,mandateId:selected);
+    }
+    if(allowed&&generation==current)setState(()=>records=result);
+   }
+  }catch(_){if(mounted&&generation==current)setState((){records={};error='Consulta não disponível ou vínculo não autorizado. Nenhum registro foi alterado.';});}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ void editMember(Map<String,dynamic> row){
+  if(!allowed||busy||mandate==null||row['active']!=true||row['revision'] is! int)return;
+  final role=row['cipa_role'];
+  if(!const ['Presidente','Vice-presidente','Titular','Suplente','Secretário','Membro designado'].contains(role))return;
+  setState((){
+   clearCalendar();clearReview();editing=row;worker.text=text(row,'worker_id');job.text=text(row,'job_title');
+   representation=role=='Membro designado'?'Designado':row['representation']=='Empregador'?'Empregador':'Empregados';
+   confirmed=false;error='';notice='';
+  });
+ }
+ Future<void> saveMember()async{
+  final row=editing,selected=mandate;
+  if(!allowed||busy||!confirmed||row==null||selected==null)return;
+  final current=++generation,session=auth!;
+  final id=row['member_id'] as String,revision=row['revision'] as int;
+  final wid=worker.text.trim(),role=representation,title=job.text.trim();
+  setState((){busy=true;error='';notice='';});
+  try{
+   await session.cipaSaveMemberProfile(widget.companyId,mandateId:selected,memberId:id,baseVersion:revision,workerId:wid,representation:role,jobTitle:title,confirmed:true);
+   if(!allowed||generation!=current)return;
+   clearEditor();
+   setState(()=>notice='Vínculo confirmado pelo servidor.');
+   final updated=await session.cipaStaffList(widget.companyId,'member-profiles',mandateId:selected);
+   if(allowed&&generation==current)setState(()=>records={...records,'member-profiles':updated});
+  }catch(_){
+   if(mounted&&generation==current)setState((){confirmed=false;error='Não foi possível confirmar a atualização. Consulte os registros antes de tentar novamente.';});
+  }finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Widget memberEditor(){
+  final row=editing!;
+  final fixed=row['worker_id']!=null;
+  return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Text('Vínculo de '+text(row,'name'),style:const TextStyle(fontWeight:FontWeight.bold)),
+   const Text('Use o identificador exato do trabalhador já cadastrado nesta empresa. A Central verificará o vínculo. Não cria conta nem altera senha.'),
+   TextField(controller:worker,readOnly:fixed||busy,maxLength:200,onChanged:(_)=>setState(()=>confirmed=false),decoration:const InputDecoration(labelText:'Identificador do trabalhador')),
+   DropdownButtonFormField<String>(value:representation,items:[for(final r in (row['cipa_role']=='Membro designado'?['Designado']:['Empregador','Empregados']))DropdownMenuItem(value:r,child:Text(r))],onChanged:busy?null:(v)=>setState((){if(v!=null)representation=v;confirmed=false;}),decoration:const InputDecoration(labelText:'Representação')),
+   TextField(controller:job,enabled:!busy,maxLength:160,onChanged:(_)=>setState(()=>confirmed=false),decoration:const InputDecoration(labelText:'Cargo ou função')),
+   CheckboxListTile(value:confirmed,onChanged:busy?null:(v)=>setState(()=>confirmed=v==true),title:const Text('Conferi o integrante, o trabalhador, a empresa e o mandato.')),
+   FilledButton(onPressed:busy||!confirmed||worker.text.trim().isEmpty?null:saveMember,child:const Text('Confirmar vínculo')),
+   TextButton(onPressed:busy?null:()=>setState(clearEditor),child:const Text('Cancelar')),
+  ])));
+ }
+ List<Map<String,dynamic>> get eligibleMembers=>(records['member-profiles']??[]).where((r)=>r['active']==true&&r['profile_ready']==true).toList();
+ String formatTime(Object? raw){
+  final dt=DateTime.tryParse(raw?.toString()??'');
+  if(dt==null)return '';
+  final br=dt.toUtc().subtract(const Duration(hours:3));
+  return br.toIso8601String().substring(0,16).replaceFirst('T',' ');
+ }
+ String timestamp(String input){
+  final value=input.trim();
+  if(!RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$').hasMatch(value))throw StateError('Data e hora inválidas.');
+  final dt=DateTime.tryParse(value.replaceFirst(' ','T')+':00-03:00');
+  if(dt==null||formatTime(dt.toIso8601String())!=value)throw StateError('Data e hora inválidas.');
+  return value.replaceFirst(' ','T')+':00-03:00';
+ }
+ void openCalendar(String type,[Map<String,dynamic>? row]){
+  if(!allowed||busy||mandate==null||calendarUncertain||row!=null&&(row['status']!='scheduled'||row['revision'] is! int))return;
+  setState((){
+   clearEditor();calendarType=type;calendarRow=row;calendarId=row==null?newId():row['id'] as String;
+   calendarTitle.text=row==null?'Reunião ordinária da CIPA':text(row,'title');
+   calendarStart.text=row==null?'':formatTime(row['starts_at']);
+   calendarEnd.text=row==null?'':formatTime(row['ends_at']);
+   calendarKind=row?['kind']=='extraordinary'?'extraordinary':'ordinary';
+   calendarFormat=const ['in_person','online','hybrid'].contains(row?['format'])?row!['format'] as String:'in_person';
+   calendarLocation.text=row==null?'':text(row,'location');calendarLink.text=row==null?'':text(row,'meet_url');
+   calendarNote.text=row==null?'':text(row,'agenda');
+   calendarSector='Organização e circulação';error='';notice='';
+  });
+ }
+ Future<void> saveCalendar({bool cancel=false})async{
+  final selected=mandate,type=calendarType,id=calendarId,row=calendarRow;
+  if(!allowed||busy||!calendarConfirmed||selected==null||type==null||id==null||calendarUncertain)return;
+  final current=++generation,session=auth!;
+  setState((){busy=true;error='';notice='';});
+  var attempted=false;
+  try{
+   if(type=='meetings'){
+    final start=timestamp(calendarStart.text),end=timestamp(calendarEnd.text);
+    attempted=true;
+    await session.cipaSaveMeeting(widget.companyId,mandateId:selected,meetingId:id,baseVersion:row?['revision'] as int? ??0,title:calendarTitle.text,startsAt:start,endsAt:end,kind:calendarKind,format:calendarFormat,location:calendarLocation.text,meetUrl:calendarFormat=='in_person'?'':calendarLink.text.trim(),agenda:calendarNote.text,confirmed:true,cancel:cancel);
+   }else if(cancel){
+    attempted=true;
+    await session.cipaCancelInspection(widget.companyId,mandateId:selected,scheduleId:id,baseVersion:row!['revision'] as int,confirmed:true);
+   }else{
+    final member=calendarMember;
+    if(member==null)throw StateError('Selecione o integrante.');
+    attempted=true;
+    await session.cipaScheduleInspection(widget.companyId,mandateId:selected,scheduleId:id,memberId:member,sector:calendarSector,dueOn:calendarStart.text.trim(),note:calendarNote.text,confirmed:true);
+   }
+   if(!allowed||generation!=current)return;
+   setState((){clearCalendar();notice='Operação confirmada pelo servidor.';});
+   final updated=await session.cipaStaffList(widget.companyId,type,mandateId:selected);
+   if(allowed&&generation==current)setState(()=>records={...records,type:updated});
+  }catch(e){
+   if(mounted&&generation==current)setState((){
+    calendarConfirmed=false;
+    if(attempted&&calendarType!=null)calendarUncertain=true;
+    error=attempted?'Operação não confirmada. Atualize o mandato e confira o registro antes de criar novamente.':'Confira os campos de data e integrante.';
+   });
+  }finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Widget calendarField(TextEditingController c,String label,{int? maxLength,int lines=1})=>TextField(controller:c,enabled:!busy&&!calendarUncertain,maxLength:maxLength,maxLines:lines,onChanged:(_)=>setState(()=>calendarConfirmed=false),decoration:InputDecoration(labelText:label));
+ Widget calendarSelect(String label,String value,Map<String,String> options,void Function(String) change)=>DropdownButtonFormField<String>(value:value,items:[for(final e in options.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||calendarUncertain?null:(v){if(v!=null)setState((){change(v);calendarConfirmed=false;});},decoration:InputDecoration(labelText:label));
+ Widget calendarEditor(){
+  final meeting=calendarType=='meetings',existing=calendarRow!=null;
+  return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Text(meeting?'Reunião da CIPA':existing?'Cancelar vistoria':'Programar vistoria',style:const TextStyle(fontWeight:FontWeight.bold)),
+   if(meeting)...[
+    calendarField(calendarTitle,'Título',maxLength:300),
+    const Text('Informe horário de Brasília: AAAA-MM-DD HH:MM.'),
+    calendarField(calendarStart,'Início'),calendarField(calendarEnd,'Término'),
+    calendarSelect('Tipo',calendarKind,{'ordinary':'Ordinária','extraordinary':'Extraordinária'},(v)=>calendarKind=v),
+    calendarSelect('Formato',calendarFormat,{'in_person':'Presencial','online':'Online','hybrid':'Híbrida'},(v)=>calendarFormat=v),
+    if(calendarFormat!='online')calendarField(calendarLocation,'Local',maxLength:500),
+    if(calendarFormat!='in_person')calendarField(calendarLink,'Link Google Meet'),
+    calendarField(calendarNote,'Pauta',maxLength:12000,lines:3),
+   ]else if(existing)...[
+    Text(text(calendarRow!,'sector')+' — '+text(calendarRow!,'due_on')),
+   ]else...[
+    DropdownButtonFormField<String>(value:calendarMember,items:[for(final r in eligibleMembers)DropdownMenuItem(value:r['member_id'] as String,child:Text(text(r,'name')))],onChanged:busy||calendarUncertain?null:(v)=>setState((){calendarMember=v;calendarConfirmed=false;}),decoration:const InputDecoration(labelText:'Integrante confirmado')),
+    calendarSelect('Setor',calendarSector,{for(final v in NeonDeviceAuth.cipaSectors)v:v},(v)=>calendarSector=v),
+    calendarField(calendarStart,'Prazo (AAAA-MM-DD)'),
+    calendarField(calendarNote,'Orientação',maxLength:180,lines:2),
+   ],
+   CheckboxListTile(value:calendarConfirmed,onChanged:busy||calendarUncertain?null:(v)=>setState(()=>calendarConfirmed=v==true),title:const Text('Conferi os dados e autorizo esta operação.')),
+   if(meeting||!existing)FilledButton(onPressed:busy||!calendarConfirmed||calendarUncertain?null:()=>saveCalendar(),child:const Text('Salvar agendamento')),
+   if(existing)OutlinedButton(onPressed:busy||!calendarConfirmed||calendarUncertain?null:()=>saveCalendar(cancel:true),child:const Text('Cancelar agendamento')),
+   TextButton(onPressed:busy?null:calendarUncertain?()=>load(selected:mandate):()=>setState(clearCalendar),child:Text(calendarUncertain?'Consultar registros':'Fechar')),
+  ])));
+ }
+ Future<void> openReview(String type,Map<String,dynamic> row)async{
+  if(!allowed||busy||mandate==null||calendarUncertain)return;
+  final selected=mandate!,current=++generation;
+  setState((){
+   clearEditor();reviewType=type;reviewRow=row;error='';notice='';
+   reviewDecision=type=='work-actions'?(row['status']=='review_requested'?'return':'cancel'):null;
+   busy=type!='work-actions';
+  });
+  if(type=='work-actions')return;
+  try{
+   final result=await auth!.cipaReadRecommendation(widget.companyId,mandateId:selected,observationId:row['observation_id'] as String);
+   if(!allowed||generation!=current)return;
+   setState((){
+    recommendation=result;
+    final o=result['observation'] as Map;
+    reviewDecision=o['status']=='Recebido'?'Em análise':o['status']=='Validado'?null:'Orientado';
+   });
+  }catch(_){if(mounted&&generation==current)setState((){clearReview();error='Não foi possível consultar a recomendação.';});}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Future<void> saveReview()async{
+  final selected=mandate,type=reviewType,row=reviewRow,decision=reviewDecision;
+  if(!allowed||busy||selected==null||type==null||row==null||decision==null||!reviewConfirmed)return;
+  final current=++generation,session=auth!,note=reviewNote.text.trim();
+  setState((){busy=true;error='';notice='';});
+  try{
+   if(type=='work-actions'){
+    await session.cipaReviewAction(widget.companyId,mandateId:selected,actionId:row['id'] as String,baseVersion:row['revision'] as int,decision:decision,reviewNote:note,confirmed:true);
+   }else{
+    final o=recommendation!['observation'] as Map;
+    await session.cipaOrientObservation(widget.companyId,mandateId:selected,observationId:o['id'] as String,expectedReviewId:o['review_id'] as String?,status:decision,feedback:note,confirmed:true);
+   }
+   if(!allowed||generation!=current)return;
+   setState((){clearReview();notice='Parecer registrado pelo servidor.';});
+   final updated=await session.cipaStaffList(widget.companyId,type,mandateId:selected);
+   if(allowed&&generation==current)setState(()=>records={...records,type:updated});
+  }catch(_){if(mounted&&generation==current)setState((){clearReview();error='Resultado não confirmado. Atualize o mandato antes de emitir novo parecer.';});}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Widget reviewEditor(){
+  final action=reviewType=='work-actions',row=reviewRow!;
+  final o=recommendation?['observation'] as Map?;
+  final options=action?(row['status']=='review_requested'?{'return':'Solicitar ajuste','verify':'Validar ação','cancel':'Cancelar ação'}:{'cancel':'Cancelar ação'}):(o?['status']=='Recebido'?{'Em análise':'Em análise','Orientado':'Emitir orientação'}:o?['status']=='Validado'?<String,String>{}:{'Orientado':'Emitir orientação'});
+  return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Text(action?'Revisão do plano de ação':'Recomendação técnica',style:const TextStyle(fontWeight:FontWeight.bold)),
+   if(action)...[
+    Text(text(row,'title')),Text(text(row,'description')),Text('Evidência do integrante: '+text(row,'evidence_note')),
+   ]else if(o!=null)...[
+    Text('Local: '+(o['location']??'').toString()),Text((o['detail']??'').toString()),Text('Situação: '+(o['status']??'').toString()),
+    if(o['feedback']!=null)Text('Orientação anterior: '+o['feedback'].toString()),
+    for(final report in (recommendation!['reports'] as List).whereType<Map>())...[
+     const Divider(),Text('Antes: '+(report['before_note']??'').toString()),Text('Depois: '+(report['after_note']??'').toString()),
+    ],
+    const Text('A validação final de correções fotográficas não está liberada nesta etapa.'),
+   ],
+   if(reviewDecision!=null&&options.containsKey(reviewDecision))...[
+    DropdownButtonFormField<String>(value:reviewDecision,items:[for(final e in options.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy?null:(v)=>setState((){reviewDecision=v;reviewConfirmed=false;}),decoration:const InputDecoration(labelText:'Decisão técnica')),
+    TextField(controller:reviewNote,enabled:!busy,maxLength:action?4000:1600,maxLines:3,onChanged:(_)=>setState(()=>reviewConfirmed=false),decoration:const InputDecoration(labelText:'Parecer e justificativa')),
+    CheckboxListTile(value:reviewConfirmed,onChanged:busy?null:(v)=>setState(()=>reviewConfirmed=v==true),title:const Text('Conferi a situação e confirmo meu parecer.')),
+    FilledButton(onPressed:busy||!reviewConfirmed||reviewNote.text.trim().length<(action?1:8)?null:saveReview,child:const Text('Registrar parecer')),
+   ],
+   TextButton(onPressed:busy?null:()=>setState(clearReview),child:const Text('Fechar')),
+  ])));
+ }
+ String text(Map<String,dynamic> row,String field)=>row[field]?.toString()??'';
+ Widget section(String key,List<Map<String,dynamic>> items)=>Card(child:ExpansionTile(
+  title:Text(sections[key]!),subtitle:Text('${items.length} registro(s)'),
+  children:[
+   if(key=='meetings'||key=='inspection-schedules')TextButton.icon(onPressed:busy||calendarUncertain||(key=='inspection-schedules'&&eligibleMembers.isEmpty)?null:()=>openCalendar(key),icon:const Icon(Icons.add),label:Text(key=='meetings'?'Nova reunião':'Programar vistoria')),
+   if(items.isEmpty)const ListTile(title:Text('Nenhum registro liberado.')),
+   for(final row in items)ListTile(
+    title:Text(key=='member-profiles'?text(row,'name'):key=='inspection-schedules'?text(row,'sector'):text(row,'title')),
+    trailing:key=='member-profiles'&&row['active']==true?IconButton(tooltip:'Editar vínculo',onPressed:busy||calendarUncertain?null:()=>editMember(row),icon:const Icon(Icons.edit_outlined)):const ['meetings','inspection-schedules'].contains(key)&&row['status']=='scheduled'?IconButton(tooltip:'Gerenciar agendamento',onPressed:busy||calendarUncertain?null:()=>openCalendar(key,row),icon:const Icon(Icons.edit_calendar_outlined)):key=='work-actions'&&const ['open','in_progress','review_requested'].contains(row['status'])||key=='inspection-schedules'&&row['status']=='submitted'&&row['observation_id'] is String?IconButton(tooltip:'Revisão técnica',onPressed:busy||calendarUncertain?null:()=>openReview(key,row),icon:const Icon(Icons.fact_check_outlined)):null,
+    subtitle:Text(key=='member-profiles'?[text(row,'cipa_role'),row['profile_ready']==true?'Perfil confirmado':'Perfil pendente'].join(' • '):[text(row,'status'),text(row,'due_on'),text(row,'starts_at')].where((s)=>s.isNotEmpty).join(' • ')),
+   )]));
+ @override Widget build(BuildContext context)=>Scaffold(
+  appBar:AppBar(title:const Text('Minha CIPA — consulta Neon')),
+  body:!allowed?const Center(child:Text('Sessão técnica indisponível.')):
+   ListView(padding:const EdgeInsets.all(16),children:[
+    const Text('Consulta, vínculos e agendamentos em homologação. A presença e a validação da ata continuam com o integrante responsável.'),
+    OutlinedButton.icon(onPressed:busy?null:()=>load(),icon:const Icon(Icons.refresh),label:const Text('Consultar mandatos')),
+    if(busy)const LinearProgressIndicator(),
+    if(error.isNotEmpty)Text(error),
+    if(notice.isNotEmpty)Text(notice),
+    if(editing!=null)memberEditor(),
+    if(calendarType!=null)calendarEditor(),
+    if(reviewType!=null)reviewEditor(),
+    for(final row in mandates)RadioListTile<String>(value:row['id'] as String,groupValue:mandate,onChanged:busy?null:(id){if(id!=null)load(selected:id);},title:Text(text(row,'title')),subtitle:Text([text(row,'starts_on'),text(row,'ends_on'),text(row,'status')].join(' • '))),
+    for(final e in records.entries)section(e.key,e.value),
+   ]));
+}

@@ -1,0 +1,3 @@
+# Integração Minha CIPA — QA
+
+Origem 9aa68e331045c704ad9e379dd4f88113917dc4ab (consulta original QA run 48571444627 aprovado), base fb534932f90be2ab886d69162872521da6cd949a. Foram incorporados 37 arquivos relativos aos membros, reuniões, atas, vistorias, ações, rascunhos e pareceres técnicos. Quatro arquivos compartilhados mesclados por ancestral comum; preservados cadastro e CIPA na autorização de transporte, sem tornar PUT genérico; demais guardas preservadas. Testes integrados ainda necessários. Sem alteração de produção, Painel Cliente, IA, Apps Script ou SQL. Não declarar homologação definitiva. Pendências: contas reais, visualizador técnico, validação de fotos e demais itens na entrega CIPA.
