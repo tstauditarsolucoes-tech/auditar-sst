@@ -1,4 +1,5 @@
 // Separate administrative/technical QA namespace; never intercept member routes.
+import {createHash} from 'node:crypto';
 import {createCipaStaffRouter} from './cipa-staff-router.mjs';
 import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
 import {createSstDatabase} from './native-infrastructure.mjs';
@@ -29,6 +30,8 @@ function route(path){
  if(m)return {company,tail,observation:m[1],method:m[2]?'POST':'GET'};
  m=new RegExp('^observations/('+uuid+')/corrections/('+uuid+')/photos(?:/(before|after))?$').exec(tail);
  if(m)return {company,tail,observation:m[1],correction:m[2],method:'GET'};
+ m=new RegExp('^observations/('+uuid+')/corrections/('+uuid+')/photos/(before|after)/content$').exec(tail);
+ if(m)return {company,tail:tail.slice(0,-8),observation:m[1],correction:m[2],phase:m[3],method:'GET'};
  return null;
 }
 export function createHostedCipaStaff({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase}){
@@ -63,6 +66,13 @@ export function createHostedCipaStaff({env,Pool,jose,preflight=checkNativeDataba
    const router=createCipaStaffRouter({verify:async t=>{if(t!==token)throw deny();return subject;},transaction:scoped});
    const result=await router(new Request(translated,request));
    if(!result)return fail(404,'not_found');
+   if(r.phase&&result.status===200){
+    const mime=result.headers.get('content-type'),hash=result.headers.get('x-content-sha256'),length=Number(result.headers.get('content-length'));
+    if(!['image/jpeg','image/png'].includes(mime)||!Number.isSafeInteger(length)||length<16||length>1048576||!(/^[a-f0-9]{64}$/).test(hash??''))return fail(503,'invalid_stored_photo');
+    const bytes=Buffer.from(await result.arrayBuffer());
+    if(bytes.length!==length||createHash('sha256').update(bytes).digest('hex')!==hash)return fail(503,'invalid_stored_photo');
+    return Response.json({ok:true,reportId:r.correction,phase:r.phase,mime,sha256:hash,base64:bytes.toString('base64')},{status:200,headers});
+   }
    const safe=new Headers(result.headers);for(const [k,v] of Object.entries(headers))safe.set(k,v);
    return new Response(result.body,{status:result.status,headers:safe});
   }catch{return fail(503,'central_unavailable');}finally{if(pool)try{await pool.end();}catch{}}
