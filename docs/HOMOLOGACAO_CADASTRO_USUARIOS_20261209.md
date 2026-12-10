@@ -122,3 +122,11 @@ Host exclusivo: https://br-nameless-hat-beir83ow-cadastroqa.compute.c-9.us-east-
 Branch Neon: br-nameless-hat-beir83ow. As funções herdadas auditarsst e panelmail não foram alteradas.
 
 Pendência objetiva: configurar SST_DATABASE_URL diretamente na configuração protegida da função cadastroqa, com usuário auditar_sst_native_login e compute da branch exclusiva. Ativar apenas SST_REGISTRATION_DB_CHECK_QA para conferir dbConnected, mantendo escrita e login desativados. Somente após revisar resultado, configurar autenticação do provedor, conceder as dez funções revisadas exclusivamente no banco QA e validar acessos reais. Não usar DATABASE_URL do proprietário, não colar senha em chat e não aplicar à produção. Nenhum merge, mudança de IA, Apps Script, sincronização ou Painel do Cliente.
+
+## Sétima rodada — estabilidade do escopo local (09/12/2026)
+
+- 6ab0e98 / b91dd08: tabela SQLite de associação imutável entre ID legado e UUID central, por banco de conta/época. Rejeita reutilização indevida do ID local, UUID duplicado e papel de empresa incompatível com o perfil. Teste de regressão verifica preservação dos dados em falha. Não remove registros ou filas.
+- 0376439: revalidação da sessão original com reconciliação dos dados cadastrais e bloqueio de alteração de papel ou escopo. O mesmo identificador legado não é suficiente para reconhecer outra empresa.
+- 5387155: inventário de leitores originais e operações sobre empresas. CI 48440541261, job 148790726533, identificou 27 pontos candidatos na base montada v3.29.66, incluindo joins de inspeções com empresas, seletores com onlyActive:false, telas de SST, treinamentos, DDS, sincronização e mídia. Trata-se de inventário por padrões, não de prova de autorização de todas as consultas. Não liberar arquivamento pela interface enquanto o isolamento de leitores não estiver validado.
+- No mesmo run, smoke HTTPS e testes do roteador aprovados. Análise Flutter e regressão SQLite devem ser verificadas pelo resultado final do run.
+- Host cadastroqa permanece na implantação 3, bloqueado por padrão. A configuração protegida SST_DATABASE_URL continua pendente conforme sexta rodada; não se tentou contornar a restrição. Nenhuma alteração de banco, produção, IA, Apps Script, Painel do Cliente ou branch de integração nesta rodada.
