@@ -1,0 +1,26 @@
+-- Disposable CI database only. All identities are synthetic.
+CREATE SCHEMA auditar_sst;
+CREATE SCHEMA neon_auth;
+CREATE ROLE auditar_sst_api;
+CREATE TABLE auditar_sst.companies(id uuid PRIMARY KEY,active boolean NOT NULL);
+CREATE TABLE auditar_sst.identities(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),auth_subject text UNIQUE NOT NULL,display_name text NOT NULL,active boolean NOT NULL);
+CREATE TABLE auditar_sst.memberships(company_id uuid REFERENCES auditar_sst.companies,identity_id uuid REFERENCES auditar_sst.identities,role text NOT NULL,active boolean NOT NULL,PRIMARY KEY(company_id,identity_id));
+CREATE TABLE auditar_sst.legacy_user_access(identity_id uuid PRIMARY KEY REFERENCES auditar_sst.identities,legacy_role text,legacy_active boolean,all_companies boolean);
+CREATE TABLE auditar_sst.cipa_mandates_v1(company_id uuid REFERENCES auditar_sst.companies,id uuid,title text,starts_on date,ends_on date,status text,PRIMARY KEY(company_id,id));
+CREATE TABLE auditar_sst.cipa_member_links(id uuid PRIMARY KEY,company_id uuid REFERENCES auditar_sst.companies,identity_id uuid REFERENCES auditar_sst.identities,mandate_id uuid,mandate_title text,cipa_role text,starts_on date,ends_on date,active boolean,UNIQUE(company_id,mandate_id,id),UNIQUE(company_id,mandate_id,identity_id));
+CREATE TABLE auditar_sst.device_records(company_id uuid,table_name text,record_id text,payload jsonb,deleted boolean,PRIMARY KEY(company_id,table_name,record_id));
+CREATE TABLE auditar_sst.audit_events(company_id uuid,actor_id uuid,event_type text,entity_type text,entity_id uuid,metadata jsonb,FOREIGN KEY(company_id,actor_id) REFERENCES auditar_sst.memberships(company_id,identity_id));
+CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY,"emailVerified" boolean,banned boolean);
+CREATE TABLE neon_auth.account("userId" uuid,"providerId" text,password text);
+CREATE FUNCTION auditar_sst.actor_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT id FROM auditar_sst.identities WHERE auth_subject=current_setting('auditar.subject',true) AND active $$;
+CREATE FUNCTION auditar_sst.require_global_admin() RETURNS uuid LANGUAGE plpgsql STABLE AS $$ DECLARE a uuid:=auditar_sst.actor_id(); BEGIN IF NOT EXISTS(SELECT 1 FROM auditar_sst.legacy_user_access WHERE identity_id=a AND legacy_role='admin' AND legacy_active AND all_companies) THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF; RETURN a; END $$;
+CREATE FUNCTION auditar_sst.company_role(c uuid) RETURNS text LANGUAGE sql STABLE AS $$ SELECT role FROM auditar_sst.memberships WHERE company_id=c AND identity_id=auditar_sst.actor_id() AND active $$;
+CREATE FUNCTION auditar_sst.staff_access(a uuid,c uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT EXISTS(SELECT 1 FROM auditar_sst.memberships WHERE company_id=c AND identity_id=a AND active AND role IN ('technician','auditar_admin')) $$;
+INSERT INTO auditar_sst.companies VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true);
+INSERT INTO auditar_sst.identities VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','qa-adm','QA ADM',true);
+INSERT INTO auditar_sst.legacy_user_access VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','admin',true,true);
+INSERT INTO auditar_sst.memberships VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','auditar_admin',true);
+INSERT INTO auditar_sst.cipa_mandates_v1 VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','cccccccc-cccc-4ccc-8ccc-cccccccccccc','QA',current_date-5,current_date+365,'active');
+INSERT INTO auditar_sst.device_records VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','workers','qa-worker','{"name":"QA integrante"}',false);
+INSERT INTO neon_auth."user" VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd',true,false),('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',false,false);
+INSERT INTO neon_auth.account VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd','credential','synthetic-not-a-real-password'),('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','credential','synthetic-not-a-real-password');

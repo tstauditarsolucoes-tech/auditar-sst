@@ -17,6 +17,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(471902603);
  PERFORM 1 FROM auditar_sst.companies WHERE id=c AND active FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'company unavailable' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM auditar_sst.memberships WHERE company_id=c AND identity_id=a AND active AND role='auditar_admin') THEN RAISE EXCEPTION 'company administrator membership required' USING ERRCODE='42501'; END IF;
  SELECT * INTO md FROM auditar_sst.cipa_mandates_v1 WHERE company_id=c AND id=m AND status='active' AND today BETWEEN starts_on AND ends_on;
  IF NOT FOUND OR length(md.title)>200 THEN RAISE EXCEPTION 'mandate unavailable' USING ERRCODE='42501'; END IF;
  -- Name is taken from the actual worker, never inferred from provider email.
@@ -66,6 +67,7 @@ BEGIN
  IF confirmed IS DISTINCT FROM true OR c IS NULL OR m IS NULL OR member IS NULL OR reason IS NULL OR length(btrim(reason)) NOT BETWEEN 8 AND 500 THEN RAISE EXCEPTION 'invalid confirmation' USING ERRCODE='22023'; END IF;
  PERFORM pg_advisory_xact_lock(471902603);
  PERFORM 1 FROM auditar_sst.companies WHERE id=c FOR UPDATE;
+ IF NOT EXISTS(SELECT 1 FROM auditar_sst.memberships WHERE company_id=c AND identity_id=a AND active AND role='auditar_admin') THEN RAISE EXCEPTION 'company administrator membership required' USING ERRCODE='42501'; END IF;
  SELECT * INTO l FROM auditar_sst.cipa_member_links WHERE id=member AND company_id=c AND mandate_id=m FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'member unavailable' USING ERRCODE='42501'; END IF;
  IF l.active THEN
