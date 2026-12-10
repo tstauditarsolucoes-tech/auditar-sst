@@ -15,12 +15,13 @@ import 'screens/neon_cipa_minutes_publication.dart';
 
 /// Opt-in preview. The original email-code entry remains the default.
 class NeonCipaMemberEntry extends StatefulWidget {
- const NeonCipaMemberEntry({super.key});
+ const NeonCipaMemberEntry({super.key,this.endpoint=const String.fromEnvironment('AUDITAR_MEMBER_NEON_ORIGIN')});
+ final String endpoint;
  @override
  State<NeonCipaMemberEntry> createState()=>_NeonCipaMemberEntryState();
 }
 class _NeonCipaMemberEntryState extends State<NeonCipaMemberEntry> with WidgetsBindingObserver {
- late final api=NeonCipaMemberApi(endpoint:const String.fromEnvironment('AUDITAR_MEMBER_NEON_ORIGIN'),onSessionRevoked:(){if(mounted){setState(()=>view=null);}});
+ late final api=NeonCipaMemberApi(endpoint:widget.endpoint,onSessionRevoked:(){if(mounted){setState(()=>view=null);}});
  final email=TextEditingController(),password=TextEditingController();
  CipaMemberView? view;
  bool busy=false,foreground=true,picking=false;
