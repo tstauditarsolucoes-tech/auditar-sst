@@ -1,7 +1,7 @@
 name: SST - pacote Neon Functions homologacao
 on:
   push:
-    branches: ['feature/neon-central-integracao-20261207']
+    branches: ['feature/neon-central-integracao-20261207', 'feature/sst-coordenacao-integrada-20261210']
     paths:
       - 'central_neon/**'
       - 'feature_sources/panel-professional-v15.css'
