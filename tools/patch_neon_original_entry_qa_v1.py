@@ -159,11 +159,36 @@ def bind_original_inspection_finalization(source):
     replacement="NeonOriginalInspectionInsert.updateFinalData("+m['db']+", 'inspections',"
     return source[:offset]+body[:m.start()]+replacement+body[m.end():]+tail[end.start():]
 
+
+def bind_original_report_email(source):
+    # Preserve the original dialog and report generation; intercept only the
+    # report service before reading the legacy URL/key.
+    marker="    final db = AppDatabase.instance;"
+    if source.count(marker)!=1 or "class ReportEmailService" not in source:
+        raise ValueError('Unrecognized original report email service')
+    code="""    if (neonOriginalQa) {
+      final session = NeonOriginalSession.auth;
+      if (session == null) throw StateError('Entre novamente na sua conta Auditar.');
+      try {
+        final result = await session.originalReportEmail(companyId,
+          inspectionId: inspectionId, to: to, cc: cc, fileName: fileName, bytes: bytes);
+        if (result['historyPending'] == true) {
+          return 'PDF aceito pelo provedor; histórico pendente. Não repita o envio.';
+        }
+        return result['message'] as String;
+      } catch (_) {
+        throw StateError('Envio não confirmado. Confira o histórico antes de repetir. Não há reenvio automático.');
+      }
+    }
+"""
+    return IMPORT+'\n'+source.replace(marker,code+marker,1)
+
+
 def apply(root,sources):
     lib=root/'lib'; svc=lib/'services'; pilot=lib/'neon_pilot'
     if not (pilot/'neon_device_auth_v1.dart').exists(): raise ValueError('Prepare native sources first')
     files={n:(svc/n).read_text(encoding='utf-8') for n in (
-        'auth_service.dart','ai_assistant_service.dart','apps_script_http.dart',
+        'auth_service.dart','ai_assistant_service.dart','apps_script_http.dart','report_email_service.dart',
         'sync_coordinator.dart','web_service_config.dart','offline_knowledge_cloud_service.dart')}
     if any(IMPORT in s for s in files.values()): raise ValueError('Duplicate original QA patch')
     a=files['auth_service.dart']
@@ -279,6 +304,7 @@ def apply(root,sources):
 ''')
     a=inject(a,r'static Future<Map<String,\s*dynamic>> _post\([^;]*?\)\s*async\s*\{',"    if(neonOriginalQa)throw StateError('Rota antiga desabilitada durante a homologação.');")
     a=inject(a,r'static bool get isSignedIn\s*=>', "      neonOriginalQa ? (_currentUser != null && NeonOriginalSession.signedIn) :")
+    files['report_email_service.dart']=bind_original_report_email(files['report_email_service.dart'])
     files['auth_service.dart']=a
     a=files['ai_assistant_service.dart']
     a=IMPORT+'\n'+a

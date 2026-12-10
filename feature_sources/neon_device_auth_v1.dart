@@ -444,6 +444,203 @@ class NeonDeviceAuth {
     if(events.any((x)=>x is! Map||x['userName'] is! String||x['at'] is! String||!const ['record_sync','record_delete'].contains(x['action'])||x['entityType'] is! String))_denied('invalid_response');
     return d;
   }
+
+  // Original report dispatch, through the authenticated central only.
+  // Identical bytes/recipients/inspection produce the same request ID even
+  // after a restart or on another platform. No automatic retry or fallback.
+  Future<Map<String,dynamic>> originalReportEmail(String selectedCompanyId,{
+    required String inspectionId,required String to,required String cc,
+    required String fileName,required Uint8List bytes})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final matches=p.companies.where((c)=>(c.id==selectedCompanyId||c.legacyId==selectedCompanyId)&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(selectedCompanyId.isEmpty||matches.length!=1)_denied('forbidden');
+    final company=matches.single;
+    final recipient=to.trim().toLowerCase(),copy=cc.trim().toLowerCase();
+    final normalizedCopy=copy==recipient?'':copy;
+    final email=RegExp(r'^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+ resolve local company IDs against the
+  // current individual session. Never silently retry or use the old endpoint.
+  Future<Map<String,dynamic>> originalAi(String selectedCompanyId,Map<String,dynamic> payload)async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final matches=p.companies.where((c)=>c.id==selectedCompanyId||c.legacyId==selectedCompanyId).toList();
+    if(selectedCompanyId.trim().isEmpty||matches.length!=1)_denied('forbidden');
+    final company=matches.single;
+    if(payload.containsKey('companyId')&&(payload['companyId'] is! String||
+       (payload['companyId']!=selectedCompanyId&&payload['companyId']!=company.id&&payload['companyId']!=company.legacyId)))_denied('forbidden');
+    if(!const ['checklist_photo','safety_observation_photo','report_conclusion','report_review_chat','report_template_import','company_priorities','training_management','training_document_import','employee_pdf_import','medical_pdf_import','pgr_extract','pgr_question','checklist_builder','dds_suggestions','dds_generate','prevention_suggestions'].contains(payload['mode']))_denied('invalid_request');
+    if(payload.keys.any((k)=>const ['authToken','sessionToken','accessToken','syncKey','apiKey','password','authorization','token'].contains(k)))_denied('invalid_request');
+    _claims(t);
+    final encoded=jsonEncode({...payload,'companyId':company.id});
+    if(utf8.encode(encoded).length>18050000)_denied('invalid_request');
+    CentralResponse res;
+    try{res=await _aiSend('POST',origin.replace(path:'/api/v1/companies/'+company.id+'/ai/assistant'),t,encoded).timeout(const Duration(seconds:75));}
+    catch(_){_denied('connection_unavailable');}
+    if(g!=_generation||_profile?.account!=p.account||!(_profile?.companies.any((c)=>c.id==company.id)??false))_denied('session_closed');
+    _claims(t);
+    if(res.status==401){logout();_denied('authentication_required');}
+    if(res.status==403)_denied('forbidden');
+    if(res.status==429)_denied('ai_rate_limit');
+    if(res.status==503)_denied('central_not_ready');
+    if(res.status!=200)_denied('request_failed');
+    try{
+      final d=jsonDecode(res.body);
+      if(d is! Map<String,dynamic>||d['ok'] is! bool||
+         (d['ok']==true&&(d['result'] is! Map||d['model'] is! String))||
+         (d['ok']==false&&d['message'] is! String&&d['code'] is! String))_denied('invalid_response');
+      return d;
+    }on CentralSyncException{rethrow;}catch(_){_denied('invalid_response');}
+  }
+  static Future<CentralResponse> _httpsAi(String method,Uri uri,String? bearer,String? body)async{
+    final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
+    try{return await (()async{
+      final req=await client.openUrl(method,uri);
+      req.followRedirects=false;
+      req.headers.set(HttpHeaders.acceptHeader,'application/json');
+      req.headers.set(HttpHeaders.authorizationHeader,'Bearer $bearer');
+      req.headers.contentType=ContentType.json;
+      req.write(body);
+      final res=await req.close();
+      if(res.statusCode!=200)return CentralResponse(res.statusCode,'');
+      final bytes=<int>[];
+      await for(final chunk in res){
+        if(bytes.length+chunk.length>2000000)_denied('response_too_large');
+        bytes.addAll(chunk);
+      }
+      return CentralResponse(res.statusCode,utf8.decode(bytes));
+    })().timeout(const Duration(seconds:70));}
+    finally{client.close(force:true);}
+  }
+  // Same shared technical library used by the original field assistant.
+  // Read-only: never drains the legacy learning queue or imports its history.
+  // A verified server identity, not email or display name, binds the original cache.
+  Future<Map<String,dynamic>> knowledgeModelsForLegacyUser(String localUserId,{int cursor=0,int limit=80})async{
+    if(_profile?.matchesLegacyUser(localUserId)!=true)_denied('forbidden');
+    final g=_generation;
+    final data=await knowledgeModels(cursor:cursor,limit:limit);
+    if(g!=_generation||_profile?.matchesLegacyUser(localUserId)!=true)_denied('session_closed');
+    return data;
+  }
+  Future<Map<String,dynamic>> knowledgeModels({int cursor=0,int limit=80})async{
+    if(cursor<0||cursor>10000||limit<1||limit>80)_denied('invalid_request');
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('forbidden');
+    try{
+      _claims(t);
+      final r=await _request('GET','/api/v1/knowledge/models',t,null,external:true,
+        query:{'cursor':cursor.toString(),'limit':limit.toString()});
+      if(g!=_generation||_profile?.account!=p.account||
+        !const ['admin','tecnico'].contains(_profile?.role))_denied('session_closed');
+      final d=r['data'];
+      if(d is! Map<String,dynamic>||d['ok']!=true||d['items'] is! List||
+        (d['items'] as List).length>limit||d['accepted'] is! List||
+        (d['accepted'] as List).isNotEmpty||d['conflicts'] is! List||
+        (d['conflicts'] as List).isNotEmpty||
+        (d['nextCursor']!=null&&(d['nextCursor'] is! int||
+          (d['nextCursor'] as int)<=cursor||(d['nextCursor'] as int)>10000)))_denied('invalid_response');
+      final seen=<String>{};
+      for(final row in d['items'] as List){
+        if(row is! Map||row['id'] is! String||
+          !RegExp(r'^auto-[A-Za-z0-9_-]{10,180}$').hasMatch(row['id'] as String)||
+          !seen.add(row['id'] as String)||row['ruleId'] is! String||
+          row['version'] is! int||(row['version'] as int)<1||
+          !const ['Baixa','Média','Alta','Crítica'].contains(row['priority'])||
+          const ['title','description','risk','recommendation'].any((k)=>row[k] is! String||(row[k] as String).trim().isEmpty))_denied('invalid_response');
+      }
+      return d;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
+  Future<Map<String,dynamic>> _adminRead(String suffix,{Map<String,String>? query})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!p.globalAdmin||p.role!='admin')_denied('forbidden');
+    try{
+      _claims(t);
+      final r=await _request('GET','/api/v1/panels/admin/'+suffix,t,null,external:true,query:query);
+      if(g!=_generation||_profile?.account!=p.account||_profile?.globalAdmin!=true)_denied('session_closed');
+      final data=r['data'];
+      if(data is! Map<String,dynamic>)_denied('invalid_response');
+      return data;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
+  Future<Map<String,dynamic>> _companyRead(String companyId,String suffix,{Map<String,String>? query})async{
+    final t=_token,p=_profile,g=_generation;
+    bool allowed(DeviceProfile? x)=>x!=null&&const ['admin','tecnico'].contains(x.role)&&x.companies.any((c)=>c.id==companyId&&const ['technician','auditar_admin'].contains(c.role));
+    if(t==null||p==null||!_companyUuid.hasMatch(companyId)||!allowed(p))_denied('forbidden');
+    try{
+      _claims(t);
+      final r=await _request('GET','/api/v1/companies/'+companyId+suffix,t,null,external:true,query:query);
+      if(g!=_generation||_profile?.account!=p.account||!allowed(_profile))_denied('session_closed');
+      return r;
+    }on CentralSyncException catch(e){
+      if(g==_generation&&const ['authentication_required','forbidden'].contains(e.code))logout();
+      rethrow;
+    }
+  }
+  NeonSyncTransport transportFor(String companyId,{CentralSender? sender}){
+    final p=_profile,generation=_generation;
+    if(p==null||!p.companies.any((c)=>c.id==companyId))_denied('forbidden');
+    return NeonSyncTransport(origin:origin,expectedEpoch:epoch,expectedAccount:p.account,expectedCompany:companyId,sender:sender??_syncSend,
+      token:()async{
+        final t=_token,now=_profile;
+        if(generation!=_generation||t==null||now==null||
+           now.account!=p.account||!now.companies.any((c)=>c.id==companyId))return null;
+        _claims(t);return t;
+      });
+  }
+  static Future<CentralResponse> _https(String method,Uri uri,String? bearer,String? body)async{
+    final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
+    try{
+      return await (()async{
+        final req=await client.openUrl(method,uri);
+        req.followRedirects=false;
+        req.headers.set(HttpHeaders.acceptHeader,'application/json');
+        if(bearer!=null)req.headers.set(HttpHeaders.authorizationHeader,'Bearer $bearer');
+        if(body!=null){req.headers.contentType=ContentType.json;req.write(body);}
+        final res=await req.close();
+        if(res.statusCode!=200)return CentralResponse(res.statusCode,'');
+        final bytes=<int>[];
+        await for(final chunk in res){
+          if(bytes.length+chunk.length>2000000)_denied('response_too_large');
+          bytes.addAll(chunk);
+        }
+        return CentralResponse(res.statusCode,utf8.decode(bytes));
+      })().timeout(const Duration(seconds:25));
+    }finally{client.close(force:true);}
+  }
+}
+);
+    if(inspectionId.trim()!=inspectionId||inspectionId.isEmpty||inspectionId.length>120||
+       recipient.length>254||!email.hasMatch(recipient)||normalizedCopy.length>254||(normalizedCopy.isNotEmpty&&!email.hasMatch(normalizedCopy))||
+       fileName.trim()!=fileName||fileName.length>164||RegExp(r'[/\\\x00-\x1f\x7f]').hasMatch(fileName)||!fileName.toLowerCase().endsWith('.pdf')||
+       bytes.length<75||bytes.length>7500000||ascii.decode(bytes.sublist(0,5),allowInvalid:true)!='%PDF-')_denied('invalid_request');
+    _claims(t);
+    final frozen=Uint8List.fromList(bytes);
+    final requestId='report-'+sha256.convert(utf8.encode(jsonEncode([company.id,inspectionId,recipient,normalizedCopy,fileName,sha256.convert(frozen).toString()]))).toString();
+    final body=jsonEncode({'companyId':company.id,'inspectionId':inspectionId,'requestId':requestId,'to':recipient,'cc':normalizedCopy,'fileName':fileName,'pdfBase64':base64Encode(frozen)});
+    CentralResponse res;
+    // The existing extended-duration HTTPS sender is also suitable for a PDF.
+    // This does not change or call any AI operation.
+    try{res=await _aiSend('POST',origin.replace(path:'/api/v1/companies/'+company.id+'/reports/email'),t,body).timeout(const Duration(seconds:75));}
+    catch(_){_denied('email_unconfirmed_check_history');}
+    if(g!=_generation||_profile?.account!=p.account||!(_profile?.companies.any((c)=>c.id==company.id)??false))_denied('session_closed');
+    if(res.status==401){logout();_denied('authentication_required');}
+    if(res.status==403)_denied('forbidden');
+    if(res.status==400)_denied('invalid_request');
+    if(res.status==409||res.status>=500)_denied('email_unconfirmed_check_history');
+    if(res.status!=200)_denied('request_failed');
+    try{
+      final d=jsonDecode(res.body);
+      if(d is! Map<String,dynamic>||d['ok']!=true||d['message'] is! String||(d.containsKey('duplicate')&&d['duplicate'] is! bool)||(d.containsKey('historyPending')&&d['historyPending'] is! bool))_denied('email_unconfirmed_check_history');
+      return d;
+    }on CentralSyncException{rethrow;}catch(_){_denied('email_unconfirmed_check_history');}
+  }
+
   // Original GS AI: preserve its fields; resolve local company IDs against the
   // current individual session. Never silently retry or use the old endpoint.
   Future<Map<String,dynamic>> originalAi(String selectedCompanyId,Map<String,dynamic> payload)async{

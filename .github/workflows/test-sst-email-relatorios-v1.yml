@@ -16,3 +16,34 @@ jobs:
       - run: node --version
       - run: node --test central_neon/original-report-email*.test.mjs central_neon/neon-functions-adapter-v1.test.mjs
       - run: node --check central_neon/neon-functions-entry-v1.mjs
+
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - name: Testar transporte original Dart isolado
+        run: |
+          mkdir -p /tmp/sst-report-qa
+          cp feature_sources/neon_device_auth_v1.dart feature_sources/neon_sync_transport_v1.dart feature_sources/neon_original_report_email_test_v1.dart /tmp/sst-report-qa/
+          cd /tmp/sst-report-qa
+          printf 'name: sst_report_qa\nenvironment:\n  sdk: ">=3.0.0 <4.0.0"\ndependencies:\n  crypto: 3.0.6\n' > pubspec.yaml
+          dart pub get
+          dart run neon_original_report_email_test_v1.dart
+      - name: Testar adaptacao da tela original
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,'tools')
+          from patch_neon_original_entry_qa_v1 import bind_original_report_email
+          s='class ReportEmailService {\n    final db = AppDatabase.instance;\n}'
+          a=bind_original_report_email(s)
+          assert a.index('if (neonOriginalQa)') < a.index('final db = AppDatabase.instance;')
+          assert 'session.originalReportEmail(companyId' in a
+          try: bind_original_report_email('bad')
+          except ValueError: pass
+          else: raise AssertionError('unrecognized source accepted')
+          PY
