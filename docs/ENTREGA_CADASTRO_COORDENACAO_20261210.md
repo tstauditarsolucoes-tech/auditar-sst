@@ -75,3 +75,12 @@ A entrega é para revisão e integração controlada, não aceite de produção.
 - 32756b7: décima suíte SQL original-invite-atomic-scope-qa.sql aprovada. Rejeita conclusão e novos convites em empresa arquivada, cancela convite arquivado apenas com vínculo válido, permite nova solicitação após restauração e verifica que falhas não criam identidade nem concedem acesso. Fixtures revertidas, nenhum e-mail enviado.
 - Nove suítes anteriores executadas novamente após 099 e aprovadas. Não é teste de concorrência real de duas sessões.
 - Sequência lógica cadastral 092–099. Numeração final sob responsabilidade da coordenação. PR #104 permanece rascunho. Pendências de credencial protegida, login real, equivalência das permissões, arquivamento na interface e montagem integral permanecem; não houve mudança de produção.
+
+## Conferência final da entrega e bloqueio operacional
+
+- CI 48565913855, commit 13d66a5: quatro grupos concluídos com sucesso.
+- Consulta real ao banco exclusivo: zero registros nas tabelas de novos cadastros empresariais, técnicos e convites; 1 ADM ativo e zero técnicos ativos. Nenhum resíduo de fixtures nas três tabelas.
+- Consulta real de privilégios: as 10 funções cadastrais, o helper de bloqueio e a preparação direta por UUID não possuem EXECUTE para PUBLIC nem auditar_sst_api. As roles auditar_sst_api e auditar_sst_native_login não têm superuser, bypassrls, createrole ou createdb. A primeira não permite login. Isso confirma o estado fechado, não o acesso da aplicação ao banco.
+- Função cadastroqa: implantação ativa 3 concluída. Metadados não incluem SST_DATABASE_URL. Nenhuma tentativa de contornar a restrição de credenciais. Falta configurar o segredo no ambiente protegido da função e validar a conexão real antes de qualquer liberação de escrita/login.
+- PR #104: aberta, rascunho, não mesclada, mergeable com a base original no momento da consulta. A branch de coordenação ainda não contém as alterações cadastrais. A ausência de conflito com a base original não certifica compatibilidade com as demais frentes.
+- Não ampliar funcionalidades nem habilitar acessos por pressão de prazo. Os critérios de aceite pendentes acima devem ser cumpridos antes de declarar conclusão. Próxima ação indispensável: configuração autorizada e protegida da conexão do host QA; nenhuma senha em chat.
