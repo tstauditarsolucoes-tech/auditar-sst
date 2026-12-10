@@ -67,6 +67,23 @@ jobs:
               pass
           else:
               raise AssertionError('Unrecognized writer accepted')
+          from patch_neon_original_entry_qa_v1 import bind_original_company_delete_guard
+          deletion = """class AppDatabase {
+            Future<bool> deleteCompanyIfUnused(String companyId) async {
+              final db=await database;
+              await db.delete('companies',where:'id=?',whereArgs:[companyId]);
+              return true;
+            }
+          }"""
+          patched=bind_original_company_delete_guard(deletion)
+          assert patched.index('if(neonOriginalQa)return false')<patched.index('await db.delete')
+          try:
+              bind_original_company_delete_guard(deletion.replace("db.delete('companies'","db.delete('other'"))
+          except ValueError:
+              pass
+          else:
+              raise AssertionError('Unknown deletion accepted')
+          print('ORIGINAL_COMPANY_DELETE_BINDING_CONTRACT_OK')
           print('ORIGINAL_COMPANY_EDIT_BINDING_CONTRACT_OK')
           PY
   original-company-writer:
@@ -81,12 +98,16 @@ jobs:
           bash tools/assemble_android_v32966.sh app/Auditar_SST_v1_5_dashboard
           PYTHONPATH=tools python - <<'PY'
           from pathlib import Path
-          from patch_neon_original_entry_qa_v1 import bind_original_company_update,bind_original_company_insert
+          from patch_neon_original_entry_qa_v1 import bind_original_company_update,bind_original_company_insert,bind_original_company_delete_guard
           p=Path('app/Auditar_SST_v1_5_dashboard/lib/database.dart')
           source=p.read_text(encoding='utf-8')
-          result=bind_original_company_update(bind_original_company_insert(source))
+          result=bind_original_company_delete_guard(bind_original_company_update(bind_original_company_insert(source)))
           assert result.count('AuthService.editOriginalNeonCompany(')==1
           assert result.count('AuthService.registerOriginalNeonCompany(')==1
+          assert result.count('if(neonOriginalQa)return false; // Preserve all local records')==1
+          assert result.index('if(neonOriginalQa)return false; // Preserve all local records')<result.index('final inspectionCount',result.index('Future<bool> deleteCompanyIfUnused'))
+          assert "await txn.delete(" in result
+          print('ACTUAL_ORIGINAL_COMPANY_DELETE_GUARD_OK')
           print('ACTUAL_ORIGINAL_COMPANY_WRITERS_BOUND_OK')
           PY
       - name: Inventory actual company reads and deletions before enabling archive
