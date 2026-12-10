@@ -43,3 +43,40 @@ jobs:
           ./node_modules/.bin/wrangler deploy --dry-run --config wrangler.bundle-qa.json --outdir bundle-qa
           test -s bundle-qa/cloudflare-worker.js || test -s bundle-qa/cloudflare-worker.mjs
           ls -lh bundle-qa
+      - name: Smoke test in the local Workers runtime
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const c=JSON.parse(fs.readFileSync('wrangler.bundle-qa.json','utf8'));
+          // No remote DB, no credentials. All functional flags stay disabled.
+          delete c.hyperdrive;
+          c.name='auditar-sst-runtime-local-qa';
+          fs.writeFileSync('wrangler.runtime-qa.json',JSON.stringify(c));
+          JS
+          ./node_modules/.bin/wrangler dev --local --config wrangler.runtime-qa.json --ip 127.0.0.1 --port 8798 > runtime-qa.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat runtime-qa.log' EXIT
+          for i in $(seq 1 40); do
+            if curl --max-time 2 -fsS http://127.0.0.1:8798/api/health > health-qa.json; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const health=JSON.parse(fs.readFileSync('health-qa.json','utf8'));
+          assert.equal(health.ok,true);assert.equal(health.host,'cloudflare');assert.equal(health.pilotEnabled,false);
+          const base='http://127.0.0.1:8798';
+          for(const [path,status,method] of [
+            ['/api/v1/device/session',503,'GET'],
+            ['/api/v1/auth/device-login',503,'POST'],
+            ['/api/v1/panels/client/login',503,'POST'],
+            ['/api/v1/companies/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/media/photo/qa/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb?epoch=qa-epoch-1234567890',404,'GET'],
+            ['/api/v1/companies/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/external-reports/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/file',404,'GET'],
+            ['/',404,'GET']]){
+            const res=await fetch(base+path,{method,redirect:'manual',signal:AbortSignal.timeout(5000)});
+            assert.equal(res.status,status,path);
+            assert.match(res.headers.get('cache-control')??'',/no-store/);
+            console.log('PASS '+method+' '+path+' -> '+status);
+          }
+          JS
