@@ -2,7 +2,7 @@ name: SST - montagem integral com entrada Neon (homologacao sem credenciais)
 # Full original assembly. Private CI artifacts only; no release, deployment, or production installation.
 on:
   push:
-    branches: ['feature/neon-central-integracao-20261207']
+    branches: ['feature/neon-central-integracao-20261207', 'feature/sst-coordenacao-integrada-20261210']
     paths:
       - 'tools/ensure-windows-unzip-v1.sh'
       - '.github/workflows/test-neon-assembled-v1.yml'

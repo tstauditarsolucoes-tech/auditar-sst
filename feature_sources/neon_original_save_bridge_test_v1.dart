@@ -295,6 +295,53 @@ Future<void> main()async{
   incoming=[invalidRemote];
   await fails(()async{await bridge.receivePending(pull);},'invalid_signature_manifest');
   check((await db.query('neon_cursor_v1')).single['cursor']==14,'invalid manifest never advances cursor');
+  // Explicit resolution, with both original snapshots retained. The user
+  // reviews text only; the rejected signed remote page stays untouched.
+  for(final id in ['local-wins','remote-wins','tombstone']){
+   await bridge.save(table:'sectors',id:id,write:(tx)async{
+    await tx.insert('sectors',{'id':id,'company_id':old,'name':'local $id'});
+   });
+  }
+  final disputed=(await out.prepare())!;
+  final disputedRows=jsonDecode(disputed.body)['changes'] as List;
+  check(disputedRows.length==3,'only newly queued conflict fixtures');
+  await out.complete(disputed,{'ok':true,'processed':3,'accepted':0,'version':20,
+   'acceptedChanges':[],'conflicts':disputedRows.map((r)=>{
+    'table':r['table'],'id':r['id'],'localVersion':r['localVersion'],'serverVersion':20,
+    'deleted':r['id']=='tombstone','payload':r['id']=='tombstone'?null:
+     {'id':r['id'],'company_id':c,'name':'server ${r['id']}'}
+   }).toList()});
+  final conflicts=await bridge.listConflicts();
+  check(conflicts.length==3,'all disputed records listed');
+  Map<String,Object?> find(String id)=>conflicts.singleWhere((r)=>r['record_id']==id);
+  Future<void> decide(String id,bool keep,{String? remoteToken})async{
+   final r=find(id);
+   await bridge.resolveTextConflict(table:'sectors',id:id,
+    expectedLocal:r['change_json'] as String,
+    expectedRemote:remoteToken??r['conflict_json'] as String,keepLocal:keep);
+  }
+  await fails(()=>decide('local-wins',true,remoteToken:'{}'),'stale_conflict');
+  allowed=false;
+  await fails(()=>decide('local-wins',true),'session_closed');
+  allowed=true;
+  await fails(()=>decide('tombstone',true),'conflict_requires_review');
+  await decide('local-wins',true);
+  final rebased=(await out.pending()).singleWhere((r)=>r['record_id']=='local-wins');
+  check(rebased['base_version']==20&&rebased['local_version']==21&&rebased['conflict_json']==null,
+   'explicit local decision rebases without losing edit');
+  final frozenDecision=(await out.prepare())!;
+  await fails(()=>decide('remote-wins',false),'pending_batch');
+  await out.complete(frozenDecision,{'ok':true,'processed':1,'accepted':1,'version':21,
+   'acceptedChanges':[{'table':'sectors','id':'local-wins','localVersion':21,'serverVersion':21}],
+   'conflicts':[]});
+  await decide('remote-wins',false);
+  check((await db.query('sectors',where:'id=?',whereArgs:['local-wins'])).single['name']=='local local-wins','local winner intact');
+  check((await db.query('sectors',where:'id=?',whereArgs:['remote-wins'])).single['name']=='server remote-wins','remote winner applied');
+  check((await bridge.listConflicts()).single['record_id']=='tombstone','unsupported deletion preserved');
+  check((await db.query('neon_conflict_decisions_v1')).length==2,'both decisions audited');
+  await fails(()=>decide('remote-wins',false),'stale_conflict');
+  check((await db.query('neon_cursor_v1')).single['cursor']==14,'decisions never advance pull cursor');
+  check((await db.query('device_sync_changes')).single['id']=='old-queue','legacy queue untouched after resolution');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}
