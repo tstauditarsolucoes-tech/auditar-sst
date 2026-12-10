@@ -37,6 +37,7 @@ jobs:
           cp feature_sources/neon_sync_{transport,outbox,outbox_test,inbox,inbox_test}_v1.dart .qa_neon/bin/
           cp feature_sources/neon_operational_sync{,_test}_v1.dart .qa_neon/bin/
           cp feature_sources/neon_three_client_sync_test_v1.dart .qa_neon/bin/
+          cp feature_sources/neon_original_three_client_test_v1.dart .qa_neon/bin/
           cp feature_sources/neon_core_sqlite_adapter{,_test}_v1.dart .qa_neon/bin/
           cp feature_sources/neon_original_company_map{,_test}_v1.dart .qa_neon/bin/
           cp feature_sources/neon_original_ronda_codec_v1.dart .qa_neon/bin/
@@ -76,6 +77,9 @@ jobs:
       - name: Testar tres clientes persistentes em um servidor simulado
         working-directory: .qa_neon
         run: dart run bin/neon_three_client_sync_test_v1.dart
+      - name: Testar vistoria, respostas, achados e plano original entre tres clientes
+        working-directory: .qa_neon
+        run: dart run bin/neon_original_three_client_test_v1.dart
       - name: Testar mapeamento das tabelas-base SST
         working-directory: .qa_neon
         run: dart run bin/neon_core_sqlite_adapter_test_v1.dart

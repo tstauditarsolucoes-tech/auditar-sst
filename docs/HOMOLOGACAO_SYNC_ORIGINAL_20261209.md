@@ -28,3 +28,10 @@ Manter SST_NEON_ORIGINAL_QA=true, SST_NEON_ORIGINAL_SAVE_QA=true, SST_NEON_ORIGI
 - Execução 48435462509: seis de sete grupos aprovados; Chrome real passou as quatro fases de encerramento e reabertura de abas, SQLite Linux/Windows passou o cenário de três clientes. A falha de contrato Windows ocorreu na instalação Flutter por ausência de unzip, antes dos testes. Reexecução solicitada.
 - Novo gate de retomada: trava anterior à consulta de conectividade e abertura do banco; tentativa imediata no retorno da rede e ao retomar o aplicativo; espera progressiva de 5, 10, 20, 40 segundos entre falhas, sem alterar a fila. Reuso do fallback unzip existente para as duas matrizes Windows. Nova validação pendente.
 - A integração final exige montar APK, EXE e Web com as flags QA acordadas, validar acessos reais e fazer o teste cruzado autorizado. Não declarar homologação de produção baseada nestes testes isolados.
+
+## Entrega para coordenação — evidência verificada
+- Execução 48436398151: 7/7 grupos aprovados (contratos, SQLite Linux/Windows, Flutter de conflitos, Chrome e gate de retomada). Execução 48435462509 também aprovada após repetição do job Windows.
+- Execução nativa 48434285029: Android e Windows bloqueados pelo teste `original QA company selector uses authenticated profile only`, erro `Cadastro original de empresas incompatível` em `seedOriginalQaCompanies` linha 37. Sem artefatos nessa execução. Responsabilidade do cadastro e montagem, não corrigida nesta branch.
+- Web 48437538483: preflight aprovado; montagem completa 48434273684 ainda em andamento na consulta. Não equivale à homologação de três clientes com Neon real.
+- Novo teste original com quatro tabelas operacionais (vistoria, respostas, não conformidades, plano) em três bancos de arquivo; servidor simulado; reinício, perda da resposta, conflito e decisão explícita. Resultado pendente.
+- Atenção à integração: `tools/patch_neon_original_entry_qa_v1.py` é arquivo compartilhado com outras branches; preservar os patches de cadastro e Web e incorporar os dois hooks de sincronização (gate foreground e botão de conflito). Nenhum merge direto realizado.
