@@ -35,7 +35,7 @@ class NeonBrowserTransport {
   void _guard(String method,Uri uri,String? token,String? body){
     if(uri.scheme!='https'||uri.origin!=origin.origin||uri.userInfo.isNotEmpty||
        uri.hasFragment||!uri.path.startsWith('/api/v1/')||
-       (!const ['GET','POST'].contains(method)&&!(method=='PUT'&&token!=null&&body!=null&&!uri.hasQuery&&RegExp(r'^/api/v1/cipa/staff/companies/[a-f0-9-]{36}/mandates/[a-f0-9-]{36}/member-profiles/[a-f0-9-]{36}$').hasMatch(uri.path)))||
+       (!const ['GET','POST'].contains(method)&&!(method=='PUT'&&token!=null&&body!=null&&!uri.hasQuery&&RegExp(r'^/api/v1/cipa/staff/companies/[a-f0-9-]{36}/mandates/[a-f0-9-]{36}/(?:member-profiles/[a-f0-9-]{36}|meetings/[a-f0-9-]{36}|inspection-schedules/[a-f0-9-]{36}/(?:create|cancel))$').hasMatch(uri.path)))||
        (method=='GET'&&body!=null))_fail('invalid_request');
     if(token==null&&(method!='POST'||uri.path!='/api/v1/auth/device-login'))_fail('authentication_required');
     if(token!=null&&(token.length>8192||!RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(token)))_fail('authentication_required');

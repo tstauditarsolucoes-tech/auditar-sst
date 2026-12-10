@@ -148,6 +148,26 @@ Future<void> main()async{
  await saveProfile();check(profileWrites==1,'confirmed profile saved');
  profileRevision=2;await fails(saveProfile,'operation_conflict');
  profileAuth.logout();await fails(saveProfile,'authentication_required');
+ var scheduleWrites=0;
+ final calendar=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+  if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+  check(bearer==t,'calendar bearer');
+  if(method=='GET')return CentralResponse(200,jsonEncode({'ok':true,'items':uri.path.endsWith('member-profiles')?[{'member_id':c,'active':true,'profile_ready':true}]:[]}));
+  scheduleWrites++;
+  final d=jsonDecode(body!) as Map;
+  check(method=='PUT'&&d['baseVersion']==0,'calendar creation');
+  final meeting=uri.path.contains('/meetings/');
+  return CentralResponse(200,jsonEncode({'ok':true,'item':{'id':c,'mandate_id':other,'revision':1,'status':'scheduled',if(meeting)...{'title':d['title'],'kind':d['kind'],'format':d['format'],'location':d['location'],'meet_url':d['meetUrl'],'agenda':d['agenda'],'starts_at':d['startsAt'],'ends_at':d['endsAt']}else...{'member_id':d['memberId'],'sector':d['sector'],'due_on':d['dueOn'],'note':d['note']}}}));
+ });
+ await calendar.login('qa@example.com','qa-password');
+ Future<void> schedule({bool confirmed=true})async{await calendar.cipaScheduleInspection('legacy-a',mandateId:other,scheduleId:c,memberId:c,sector:'Panificação',dueOn:'2027-01-02',note:'QA',confirmed:confirmed);}
+ await fails(()=>schedule(confirmed:false),'invalid_request');
+ await schedule();
+ await calendar.cipaSaveMeeting('legacy-a',mandateId:other,meetingId:c,baseVersion:0,title:'QA',startsAt:'2027-01-02T10:00:00-03:00',endsAt:'2027-01-02T11:00:00-03:00',kind:'ordinary',format:'in_person',location:'QA',meetUrl:'',agenda:'QA',confirmed:true);
+ check(scheduleWrites==2,'calendar writes acknowledged');
+ await fails(()async{await calendar.cipaCancelInspection('legacy-a',mandateId:other,scheduleId:c,baseVersion:1,confirmed:true);},'operation_conflict');
+ check(scheduleWrites==2,'missing cancellation blocked');
+
 
  final payload=<String,dynamic>{'mode':'checklist_photo','images':['qa-image']};
  await fails(()async{await ai.originalAi('legacy-a',payload);},'authentication_required');
