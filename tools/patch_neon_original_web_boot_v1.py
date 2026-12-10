@@ -103,49 +103,25 @@ def self_test_guards():
 WEB_SQLITE_ADAPTER='1.3.2'
 
 def pin_web_adapter(s):
-    # Browser assembly only; this combination passed the isolated Chrome lab.
-    # Always enforce the validated adapter, including an existing stale pin.
-    if s.count('\ndependencies:\n')!=1:
-        raise ValueError('Dependencies marker missing')
-    start=s.index('\ndependencies:\n')+len('\ndependencies:\n')
-    end_match=re.search(r'(?m)^[^ \t#\n][^\n]*:',s[start:])
-    end=start+end_match.start() if end_match else len(s)
-    deps=s[start:end]
-    pattern=r'(?m)^  sqflite_common_ffi_web:[^\n]*
-    main=root/'lib/main.dart'
-    pub=root/'pubspec.yaml'
-    changed={}
-    for p in sorted((root/'lib').rglob('*.dart')):
-        if 'neon_pilot' in p.relative_to(root/'lib').parts:
-            continue
-        original=p.read_text(encoding='utf-8')
-        value=change_main(original) if p==main else original
-        # Only the original login and splash use Windows-style layout.
-        # Other predicates remain false on Web to avoid native execution.
-        ui=p.name in ('login_screen.dart','splash_screen.dart')
-        value=guard_platform(value,windows_layout=ui)
-        if value!=original:changed[p]=value
-    print('ORIGINAL_WEB_PLATFORM_ADAPTED_FILES',len(changed))
-    s=pub.read_text(encoding='utf-8')
-    s=pin_web_adapter(s)
-    changed[pub]=s
-    for p,s in changed.items():p.write_text(s,encoding='utf-8',newline='\n')
-    print('ORIGINAL_WEB_QA_BOOT_ADAPTED; original root/login/splash kept; runtime pending')
-
-if __name__=='__main__':
-    self_test_guards();self_test_web_adapter();p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
-
+    # Only the generated Web candidate is modified.
+    marker='\ndependencies:\n'
+    if s.count(marker)!=1:raise ValueError('Dependencies marker missing')
+    start=s.index(marker)+len(marker)
+    tail=s[start:]
+    end_match=re.search(r'(?m)^[^ \t#\n][^\n]*:',tail)
+    end=end_match.start() if end_match else len(tail)
+    deps=tail[:end]
+    pattern=r'(?m)^  sqflite_common_ffi_web:[^\n]*$'
     hits=list(re.finditer(pattern,deps))
     if len(hits)>1:raise ValueError('Duplicate SQLite Web adapter')
     line='  sqflite_common_ffi_web: '+WEB_SQLITE_ADAPTER
     if hits:
-        # Refuse multiline dependency specifications rather than corrupt YAML.
         if not hits[0].group(0).split(':',1)[1].strip():
             raise ValueError('Multiline SQLite Web adapter requires review')
         deps=re.sub(pattern,line,deps,count=1)
     else:
         deps=line+'\n'+deps
-    return s[:start]+deps+s[end:]
+    return s[:start]+deps+tail[end:]
 
 def self_test_web_adapter():
     sample="name: qa\n\ndependencies:\n  flutter:\n    sdk: flutter\n  sqflite_common_ffi: 2.4.7\n\ndev_dependencies:\n  test: any\n"
@@ -183,4 +159,4 @@ def apply(root):
     print('ORIGINAL_WEB_QA_BOOT_ADAPTED; original root/login/splash kept; runtime pending')
 
 if __name__=='__main__':
-    self_test_guards();p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
+    self_test_guards();self_test_web_adapter();p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
