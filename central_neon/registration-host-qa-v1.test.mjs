@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {registrationQaOptions,registrationQaRoute,createRegistrationQaHandler} from './registration-host-qa-v1.mjs';
+import {registrationQaOptions,registrationQaRoute,createRegistrationQaHandler,registrationQaPreflight} from './registration-host-qa-v1.mjs';
 const origin='https://registration.example';
 const env={NEON_BRANCH_ID:'br-nameless-hat-beir83ow',SST_ENVIRONMENT:'homologacao',SST_REGISTRATION_HOST_QA:'true',
  SST_DATABASE_URL:'postgresql://auditar_sst_native_login:synthetic@ep-ancient-wave-beqycn5y.c-9.us-east-2.aws.neon.tech/neondb',
@@ -28,4 +28,25 @@ test('host only routes registration and original login; unrelated writes are una
  assert.equal((await handler(req('/api/v1/device/session','POST'))).status,405);
  assert.equal((await handler(req('/api/v1/device/session','GET',{headers:{origin:'https://foreign.example'}}))).status,403);
  assert.equal(pools,0);
+});
+
+test('preflight connects only with the restricted isolated role and reads metadata',async()=>{
+ let queries=[],released=0,ended=0,connections=0;
+ class Pool{
+  constructor(options){assert.equal(options.user,'auditar_sst_native_login');assert.equal(options.ssl.rejectUnauthorized,true);}
+  async connect(){connections++;return {query:async sql=>{queries.push(sql);return {rows:[{restricted:true,granted:false}]};},release:()=>released++};}
+  async end(){ended++;}
+ }
+ const closed=await registrationQaPreflight({...env,SST_REGISTRATION_DB_CHECK_QA:'false'},Pool);
+ assert.deepEqual(closed,{connected:false,grantsReady:false});
+ assert.equal(connections,0);
+ const status=await registrationQaPreflight({...env,SST_REGISTRATION_HOST_QA:'false',SST_REGISTRATION_DB_CHECK_QA:'true'},Pool);
+ assert.deepEqual(status,{connected:true,grantsReady:false});
+ assert.equal(queries[0],'BEGIN READ ONLY');
+ assert.equal(queries[1],'SET LOCAL ROLE auditar_sst_api');
+ assert.ok(queries[3].includes('has_function_privilege'));
+ assert.equal(released,1);assert.equal(ended,1);
+ const wrong=await registrationQaPreflight({...env,NEON_BRANCH_ID:'br-solitary-poetry-be269aeb',SST_REGISTRATION_DB_CHECK_QA:'true'},Pool);
+ assert.deepEqual(wrong,{connected:false,grantsReady:false});
+ assert.equal(connections,1);
 });
