@@ -18,7 +18,7 @@ export function createExternalPhotoObjectBridge({transaction,storage,enabled=fal
   const reservation=await manifest('reserve',m.sha256,m.size);
   if(!same(reservation)||reservation.reserved!==true)throw Error('reservation failed');
   try{await storage.put({bucket,key,body:bytes,contentType:'image/jpeg',ifNoneMatch:'*'});}catch(e){if(e?.$metadata?.httpStatusCode!==412)throw e;}
-  const read=await storage.get({bucket,key,maxBytes:m.size});
+  const read=await storage.get({bucket,key,maxBytes:m.size,expectedContentType:'image/jpeg'});
   if(!Buffer.isBuffer(read)||read.length!==m.size||createHash('sha256').update(read).digest('hex')!==m.sha256)throw Error('object integrity error');
   const recorded=await manifest('record_verified',m.sha256,m.size);
   if(!same(recorded)||recorded.verified!==true)throw Error('manifest not verified');

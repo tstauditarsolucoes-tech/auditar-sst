@@ -16,10 +16,10 @@ export function createCloudflareAdapter({Pool,jose,makeRuntime=createNativeRunti
   const url=new URL(request.url);
   const enabled=env.SST_CLOUDFLARE_ENABLED==='true'&&env.SST_NATIVE_ENABLED==='true'&&env.SST_ENVIRONMENT==='homologacao'&&env.SST_HYPERDRIVE_CACHE_DISABLED_CONFIRMED==='true';
   if(url.pathname==='/api/health'&&request.method==='GET')return reply(200,{ok:true,service:'auditar-sst',environment:'homologacao',host:'cloudflare',pilotEnabled:enabled,scope:'authentication-pilot'});
-  const media=matchesR2QaMediaPath(url.pathname,env),external=matchesR2ExternalPath(url.pathname,env);
+  const media=matchesR2QaMediaPath(url.pathname,env),external=matchesR2ExternalPath(url.pathname,env,request.method);
   if(!routes.has(url.pathname)&&!media&&!external)return reply(404,{ok:false,error:'pilot_route_not_available'});
   if(!enabled)return reply(503,{ok:false,error:'homologation_disabled'});
-  if(media?!['GET','PUT'].includes(request.method):external?request.method!=='GET':routes.get(url.pathname)!==request.method)return reply(405,{ok:false,error:'method_not_allowed'});
+  if(media?!['GET','PUT'].includes(request.method):external?!['GET','PUT'].includes(request.method):routes.get(url.pathname)!==request.method)return reply(405,{ok:false,error:'method_not_allowed'});
   if((media||external)&&!validR2DatabaseConfig(env))return reply(503,{ok:false,error:'media_preflight_failed'});
   let pool;
   try{

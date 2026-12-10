@@ -17,7 +17,7 @@ import {createOperationsRouter} from './operations-router.mjs';
 import {createTreatmentRouter} from './treatment-router.mjs';
 import {createPanelRouter} from './panel-router.mjs';
 import {createNativeRouter} from './native-router.mjs';
-import {createR2ExternalReadRoute} from './cloudflare-r2-external-read-v1.mjs';
+import {createR2ExternalReadRoute,createR2ExternalWriteRoute} from './cloudflare-r2-external-read-v1.mjs';
 import {createR2PrivateMediaRoute} from './cloudflare-r2-private-route-v1.mjs';
 import {createOriginalReportEmailRouter} from './original-report-email-router-v1.mjs';
 import {createOriginalAiRouter} from './original-ai-router-v2.mjs';
@@ -44,6 +44,7 @@ export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,e
  const companyFollowup=createCompanyFollowupRouter({verify:auth.verify,transaction});
  const externalPhotos=createExternalPhotosRouter({verify:auth.verify,transaction});
  const externalReports=createExternalReportsRouter({verify:auth.verify,transaction,extractPdf});
+ const r2ExternalWrite=createR2ExternalWriteRoute({env,verify:auth.verify,transaction,reportRouter:externalReports,photoRouter:externalPhotos});
  const clientLogin=createClientLoginRouter({...auth,transaction,limitLogin});
  const managementCheck=createManagementSnapshotCheckRouter({verify:auth.verify,transaction,enabled:env.SST_MANAGEMENT_CHECK==='true',draftEnabled:env.SST_MANAGEMENT_DRAFT==='true'});
  const panels=createPanelRouter({verify:auth.verify,transaction});
@@ -55,5 +56,5 @@ export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,e
  const operationalDrafts=createOperationalDraftRouter({verify:auth.verify,transaction});
  const cipaStaff=createCipaStaffRouter({verify:auth.verify,transaction});
  const cipaMember=createCipaMemberRouter({...auth,transaction,limitLogin});
- return async request=>await originalEmailRoute(request)??await originalAiRoute(request)??await managementCheck(request)??await correctionEvidence(request)??await findingAction(request)??await companyFollowup(request)??await r2ExternalRead(request)??await externalPhotos(request)??await externalReports(request)??await clientLogin(request)??await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await r2PrivateMedia(request)??await native(request);
+ return async request=>await originalEmailRoute(request)??await originalAiRoute(request)??await managementCheck(request)??await correctionEvidence(request)??await findingAction(request)??await companyFollowup(request)??await r2ExternalRead(request)??await r2ExternalWrite(request)??await externalPhotos(request)??await externalReports(request)??await clientLogin(request)??await cipaMember(request)??await cipaStaff(request)??await operationalDrafts(request)??await portalMedia(request)??await notifications(request)??await knowledgeReports(request)??await operations(request)??await treatments(request)??await panels(request)??await r2PrivateMedia(request)??await native(request);
 }
