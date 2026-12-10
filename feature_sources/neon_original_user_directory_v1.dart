@@ -55,7 +55,19 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
         selected.addAll((detail['companyIds'] as List).cast<String>());
         active=detail['active']==true;
         if(!available.containsAll(selected)){
-          _message('Há vínculos fora da lista autorizada. Revise-os na Central antes de editar.');
+          // The server verifies the administrator's full scope. Do not allow
+          // editing or activation when a formerly assigned company is archived.
+          if(!active||selected.isEmpty){_message('Há vínculos indisponíveis. Revise-os na Central.');return;}
+          final revoke=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+            title:const Text('Desativar técnico?'),
+            content:const Text('Há empresas vinculadas indisponíveis. Você pode bloquear o acesso sem remover os vínculos nem apagar registros.'),
+            actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),
+              FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Desativar acesso'))]));
+          if(revoke==true&&mounted&&identical(auth,NeonOriginalSession.auth)&&auth.profile?.globalAdmin==true){
+            await auth.editOriginalTechnician(row['id'] as String,name.text,selected.toList()..sort(),false);
+            _message('Acesso desativado. Vínculos preservados.');
+            if(mounted&&identical(auth,NeonOriginalSession.auth))await _load(offset);
+          }
           return;
         }
       }
@@ -71,6 +83,10 @@ class _NeonOriginalUserDirectoryState extends State<NeonOriginalUserDirectory> {
               const Text('A conta deve existir e estar verificada no provedor. O cadastro será criado inativo, sem envio de senha.'),
             ],
             const SizedBox(height:12),const Text('Empresas autorizadas',style:TextStyle(fontWeight:FontWeight.bold)),
+            if(companies.length<=100)TextButton(onPressed:()=>update((){
+              if(selected.length==companies.length){selected.clear();}
+              else{selected..clear()..addAll(available);}
+            }),child:Text(selected.length==companies.length?'Limpar seleção':'Selecionar todas as empresas atuais')),
             for(final company in companies) CheckboxListTile(contentPadding:EdgeInsets.zero,title:Text(company.name),value:selected.contains(company.id),onChanged:(v)=>update((){if(v==true){selected.add(company.id);}else{selected.remove(company.id);}})),
             if(row!=null)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Conta ativa'),subtitle:const Text('Desativar bloqueia o acesso na Central.'),value:active,onChanged:(v)=>update(()=>active=v)),
             const Text('Perfil: técnico • somente as empresas selecionadas.'),
