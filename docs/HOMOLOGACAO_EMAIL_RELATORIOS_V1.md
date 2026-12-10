@@ -1,0 +1,34 @@
+# Envio original de PDF — homologação controlada
+
+A rota POST /api/v1/companies/{uuid}/reports/email passa a usar a autenticação e o registro durável 082-original-report-email-log.sql existentes. Não usa Apps Script nem altera o Painel do Cliente.
+
+Por segurança, o host está fechado por padrão e só aceita **um** envio previamente aprovado (mesmo usuário, empresa, vistoria, identificador persistente, destinatários, nome e SHA-256 do PDF). A reserva no banco, confirmada antes de chamar o provedor, impede repetição do identificador; erros ambíguos ficam UNKNOWN, sem reenvio automático. SENT significa aceitação pelo provedor, não recebimento na caixa.
+
+Configurar exclusivamente no ambiente privado de homologação: SST_ORIGINAL_REPORT_EMAIL_QA=true, SST_REPORT_MAIL_QA_COMPANY, SST_REPORT_MAIL_QA_SUBJECT (sub do JWT), SST_REPORT_MAIL_QA_REQUEST_ID, SST_REPORT_MAIL_QA_INSPECTION, SST_REPORT_MAIL_QA_TO, SST_REPORT_MAIL_QA_CC (opcional), SST_REPORT_MAIL_QA_FILENAME, SST_REPORT_MAIL_QA_PDF_SHA256. Reutiliza SST_PANEL_MAIL_PROVIDER (gmail ou resend, explícito), SST_PANEL_MAIL_FROM e SST_GMAIL_APP_PASSWORD ou RESEND_API_KEY. Não copiar segredos ao repositório. A existência de segredos em outro executor não implica disponibilidade no Neon; verificar conectividade SMTP 465 ou HTTPS conforme provedor. Não habilitar para empresas reais.
+
+Teste: node --test central_neon/original-report-email*.test.mjs central_neon/neon-functions-adapter-v1.test.mjs. Utiliza transporte simulado, sem rede real. Depois, em ambiente isolado e com autorização específica, usar PDF sintético válido, conferir SHA-256, enviar uma vez, verificar histórico SENT, repetir mesmo identificador e verificar ausência de novo envio. Confirmar manualmente recebimento e integridade do anexo. Desativar flag ao terminar.
+
+Pendências: homologar provedor real e confirmar recebimento, interface de histórico no app, identidade persistente entre plataformas e autorização de destinatários de produção. A política de envio único de QA não é política de produção. Não desativar Apps Script globalmente.
+
+## Integração da tela original
+
+O serviço ReportEmailService original é adaptado na montagem QA antes de consultar a URL/chave do Apps Script. A mesma tela, confirmação, destinatários cadastrados e gerador de PDF são preservados. O ID passa a ser report- + SHA-256 do JSON de [UUID da empresa, vistoria, destinatário normalizado, cópia normalizada, nome do PDF, SHA-256 dos bytes]. Configure esse ID no piloto. PDFs regenerados com bytes diferentes são novas versões e ainda exigem nova autorização; o controle atual é por usuário e solicitação, não entre usuários. O cliente não faz reenvio automático. Não confundir resposta do provedor com entrega. A inspeção de metadados de 09/12 não encontrou os segredos SMTP/Resend na função auditarsst; a função panelmail listou apenas SST_PANEL_MAIL_DATABASE_URL. Nenhum segredo foi lido ou copiado. A integração de código não equivale à ativação no Neon.
+
+## Histórico QA (migração adicional)
+
+A migração 092-original-report-email-history.sql é candidata, ainda não aplicada. Coordenador deve revisar a numeração junto às outras branches e aplicar após 082-original-report-email-log.sql. A leitura GET /api/v1/companies/{uuid}/reports/email/history usa flag independente SST_ORIGINAL_REPORT_EMAIL_HISTORY_QA, sem credenciais do remetente. Retorna até 50 envios próprios da empresa, nunca PDFs ou fingerprints. A tela original filtra a vistoria atual. SENT = aceito pelo provedor; UNKNOWN/SENDING não autorizam repetição. Sem consulta real até a migração e publicação coordenadas.
+
+## Evidências de homologação — 09/12/2026
+
+- GitHub Actions 48438867936: jobs client e email concluídos com sucesso (commit 42cac6e). Testes de integração host/router e transporte Dart isolado; não equivalem ao APK integral.
+- Neon projeto tst, branch br-noisy-mode-bess53yc: migração 092 executada temporariamente dentro de subtransação PostgreSQL, 52 envios de um técnico e 2 de outro, 2 empresas e 2 identidades sintéticas. Aprovados limite 50, ordem decrescente, estados UNKNOWN/SENDING, privacidade, isolamento entre atores da mesma empresa, negação de outra empresa e de identidade inexistente, EXECUTE para auditar_sst_api e ausência de EXECUTE público. A subtransação reverteu DDL e dados. Consulta posterior: função de histórico ausente, 0 logs e 0 usuários sintéticos. Nenhuma alteração persistente.
+- Incluídos testes específicos do cliente GET histórico, adaptação do botão e resolução/importação da versão SMTP com transporte MIME local (sem envio de e-mail).
+- A migração definitiva e publicação dependem da integração coordenada. O envio real segue bloqueado por falta de credenciais e escopo de piloto aprovado.
+
+## Evidência de 10/12/2026
+
+GitHub Actions 48440806831 (06f71c4): client, email e dependency concluídos com sucesso, incluindo npm install da versão exata do nodemailer 10.6.5 e MIME local com anexo, sem transmissão. Habilitado o workflow de montagem integral original também nesta branch exclusiva, sem deploy ou credenciais. A branch de integração não foi modificada. O coordenador pode remover a inclusão temporária desta branch na lista de triggers após homologação. O histórico SQL permanece validado por rollback; nenhuma migração definitiva ou envio real efetuado.
+
+## Correção de montagem integral — 10/12/2026
+
+A execução 48519776279 falhou no patch de histórico em Android e Windows: o botão de vistoria mudou em versões posteriores; Web ficou pulado. Testes isolados 48519776284 aprovados. Corrigido para reutilizar a Central de documentos e a aba de histórico original, sem adicionar botão de vistoria. Em QA, a central usa apenas o histórico autenticado Neon e a rota individual por destinatário, sem UUID local aleatório; mantém a lista original de até 10 destinatários, interrompendo o lote na primeira resposta incerta. O histórico indisponível mostra aviso; não implica ausência de envios. O piloto ainda permite somente o envelope previamente autorizado. Reexecução integral solicitada pelo push. Sem alteração no Painel do Cliente, IA ou main.

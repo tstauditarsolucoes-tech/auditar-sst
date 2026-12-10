@@ -194,3 +194,19 @@ test('hosted Ronda photo route requires independent scope, flag, epoch and token
  assert.equal((await h(req(path))).status,403);
  assert.deepEqual([touched,closed,dbCalls],[1,1,1]);
 });
+
+test('hosted email history has separate opt-in, no provider, and scoped read',async()=>{
+ const c='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',path='/api/v1/companies/'+c+'/reports/email/history';
+ let queried=0,closed=0;
+ const opts={makeAuth,Pool:class{async end(){closed++;}},preflight:async()=>({ok:true}),makeDatabase:()=>({transaction:async(subject,fn)=>fn(async(sql,args)=>{
+  if(sql.includes('device_session'))return {rows:[{result:{ok:true,account:subject,role:'tecnico',companies:[{id:c,role:'technician'}]}}]};
+  assert.match(sql,/original_report_email_history_v1/);assert.deepEqual(args,[c]);queried++;
+  return {rows:[{result:{ok:true,companyId:c,items:[]}}]};
+ })})};
+ assert.equal((await createNeonFunctionsHandler({...opts,env})(req(path))).status,503);
+ const h=createNeonFunctionsHandler({...opts,env:{...env,SST_ORIGINAL_REPORT_EMAIL_HISTORY_QA:'true'}});
+ assert.equal((await h(req(path,'invalid'))).status,401);
+ assert.equal((await h(req(path+'?extra=1'))).status,404);
+ assert.equal((await h(req(path))).status,200);
+ assert.deepEqual([queried,closed],[1,1]);
+});
