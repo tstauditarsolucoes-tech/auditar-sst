@@ -15,6 +15,51 @@ jobs:
           persist-credentials: false
       - run: node --check central_neon/native-router.mjs
       - run: node --test central_neon/native-router.test.mjs central_neon/registration-host-qa-v1.test.mjs central_neon/registration-central-qa-v1.test.mjs central_neon/neon-functions-adapter-v1.test.mjs
+  central-coordination-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: cadastro
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 24facfa2cba5c0a043cc65cedbd83168ab31041e
+          persist-credentials: false
+          path: coordenacao
+      - name: Rehearse minimal central registration integration
+        run: |
+          set -euo pipefail
+          cp cadastro/central_neon/registration-central-qa-v1.mjs cadastro/central_neon/registration-central-qa-v1.test.mjs coordenacao/central_neon/
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('coordenacao/central_neon/neon-functions-adapter-v1.mjs')
+          s=p.read_text(encoding='utf-8')
+          changes=[
+            ("import {createNativeRuntimeCore} from './native-runtime-core.mjs';",
+             "import {createNativeRuntimeCore} from './native-runtime-core.mjs';\nimport {createCentralRegistrationHandler} from './registration-central-qa-v1.mjs';"),
+            (" let auth;\n return async request=>{",
+             " let auth;\n const registration=createCentralRegistrationHandler({env,Pool,jose,preflight,makeAuth,makeDatabase});\n return async request=>{"),
+            ("  if(u.origin!==origin)return reply(403,{ok:false,error:'invalid_origin'});",
+             "  if(u.origin!==origin)return reply(403,{ok:false,error:'invalid_origin'});\n  const registrationResponse=await registration(request);\n  if(registrationResponse)return registrationResponse;")
+          ]
+          for a,b in changes:
+              assert s.count(a)==1, 'Central anchor changed; manual review required'
+              s=s.replace(a,b,1)
+          p.write_text(s,encoding='utf-8')
+          # Reverse the exact hooks: every other byte of the central source must survive.
+          for a,b in reversed(changes):
+              assert s.count(b)==1
+              s=s.replace(b,a,1)
+          import subprocess
+          original=subprocess.check_output(['git','-C','coordenacao','show','HEAD:central_neon/neon-functions-adapter-v1.mjs'],text=True)
+          assert s==original
+          print('CENTRAL_COORDINATION_HOOKS_PRESERVED')
+          PY
+          cd coordenacao
+          node --check central_neon/neon-functions-adapter-v1.mjs
+          node --test central_neon/registration-central-qa-v1.test.mjs central_neon/neon-functions-adapter-v1.test.mjs central_neon/native-router.test.mjs
   flutter-registration:
     runs-on: ubuntu-latest
     timeout-minutes: 20
