@@ -1,4 +1,4 @@
-name: SST - Bundle Hyperdrive diagnostic only
+name: SST - Bundle Cloudflare homologation (no deploy)
 on:
   push:
     branches: ['feature/sst-cloudflare-midia']
@@ -26,12 +26,12 @@ jobs:
           import fs from 'node:fs';
           const c=JSON.parse(fs.readFileSync('wrangler.cloudflare.example.json','utf8'));
           c.name='auditar-sst-homologacao';
-          c.main='cloudflare-hyperdrive-correction-qa-v1.mjs';
+          c.main='cloudflare-worker.mjs';
           c.hyperdrive[0].id='00000000000000000000000000000000';
           fs.writeFileSync('wrangler.hyperdrive-qa-build.json',JSON.stringify(c));
           JS
           ./node_modules/.bin/wrangler deploy --dry-run --minify --config wrangler.hyperdrive-qa-build.json --outdir hyperdrive-qa-bundle
-      - name: Export non-secret diagnostic bundle for authorized API deployment
+      - name: Export non-secret application bundle for authorized QA deployment
         run: |
           node --input-type=module <<'JS'
           import fs from 'node:fs';
