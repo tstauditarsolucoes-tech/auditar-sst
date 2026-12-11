@@ -242,6 +242,7 @@ class NeonDeviceAuth {
       if(!active())_denied('session_closed');
       final item=r['item'];
       if(item is! Map<String,dynamic>||item['id']!=id||item['mandate_id']!=mandateId||item['status']!=status||item['revision'] is! int||!(item['revision']==base||item['revision']==base+1)||item['revision']==0)_denied('invalid_response');
+      if(section=='work-actions'&&suffix=='/create'&&(item['meeting_id']!=data['meetingId']||item['minutes_revision']!=data['minutesRevision']||item['title']!=data['title']||item['description']!=data['description']||item['responsible']!=data['responsible']||item['due_on']!=data['dueOn']||item['priority']!=data['priority']))_denied('invalid_response');
       if(suffix=='/review'&&item['review_note']!=data['reviewNote'])_denied('invalid_response');
       if(section=='inspection-schedules'&&suffix=='/create'&&(item['member_id']!=data['memberId']||item['sector']!=data['sector']||item['due_on']!=data['dueOn']||item['note']!=data['note']))_denied('invalid_response');
       if(section=='meetings'&&(item['title']!=data['title']||item['kind']!=data['kind']||item['format']!=data['format']||item['location']!=data['location']||item['meet_url']!=data['meetUrl']||item['agenda']!=data['agenda']||DateTime.tryParse(item['starts_at']?.toString()??'')!=DateTime.parse(data['startsAt'] as String)||DateTime.tryParse(item['ends_at']?.toString()??'')!=DateTime.parse(data['endsAt'] as String)))_denied('invalid_response');
@@ -250,6 +251,136 @@ class NeonDeviceAuth {
       if(g==_generation&&e.code=='authentication_required')logout();
       rethrow;
     }
+  }
+  Future<Map<String,dynamic>> _cipaStaffScopedRead(String originalCompany,String tail)async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final companies=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(companies.length!=1)_denied('forbidden');
+    final company=companies.single.id;
+    _claims(t);
+    try{
+      final r=await _request('GET','/api/v1/cipa/staff/companies/'+company+'/'+tail,t,null,external:true);
+      if(g!=_generation||_profile?.account!=p.account||!(_profile?.companies.any((c)=>c.id==company&&const ['technician','auditar_admin'].contains(c.role))??false))_denied('session_closed');
+      return r;
+    }on CentralSyncException catch(e){if(g==_generation&&e.code=='authentication_required')logout();rethrow;}
+  }
+  Future<Map<String,dynamic>> cipaReadAttendanceValidator(String company,{required String mandateId,required String meetingId})async{
+    if(!_companyUuid.hasMatch(meetingId))_denied('invalid_request');
+    final g=_generation,meetings=await cipaStaffList(company,'meetings',mandateId:mandateId);
+    if(g!=_generation)_denied('session_closed');
+    final meeting=meetings.where((r)=>r['id']==meetingId).toList();
+    if(meeting.length!=1||meeting.single['status']!='scheduled')_denied('operation_conflict');
+    final r=await _cipaStaffScopedRead(company,'meetings/'+meetingId+'/attendance-validator');
+    if(g!=_generation)_denied('session_closed');
+    final rev=r['revision'],member=r['memberId'];
+    if(r['meetingId']!=meetingId||r['meetingStatus']!='scheduled'||rev is! int||rev<0||rev>9007199254740990||(rev==0?member!=null:member is! String||!_companyUuid.hasMatch(member)))_denied('invalid_response');
+    return Map.unmodifiable(r);
+  }
+  Future<Map<String,dynamic>> cipaAssignAttendanceValidator(String originalCompany,{required String mandateId,required String meetingId,required String memberId,required int baseVersion,required bool confirmed})async{
+    if(!confirmed||!_companyUuid.hasMatch(memberId)||baseVersion<0||baseVersion>9007199254740990)_denied('invalid_request');
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final companies=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(companies.length!=1)_denied('forbidden');
+    final company=companies.single.id;
+    _claims(t);
+    try{
+      final members=await cipaStaffList(originalCompany,'member-profiles',mandateId:mandateId);
+      if(g!=_generation)_denied('session_closed');
+      if(members.where((r)=>r['member_id']==memberId&&r['active']==true&&r['profile_ready']==true).length!=1)_denied('forbidden');
+      final prior=await cipaReadAttendanceValidator(originalCompany,mandateId:mandateId,meetingId:meetingId);
+      if(g!=_generation||_profile?.account!=p.account)_denied('session_closed');
+      if(prior['revision']!=baseVersion)_denied('operation_conflict');
+      final r=await _request('PUT','/api/v1/cipa/staff/companies/'+company+'/meetings/'+meetingId+'/attendance-validator',t,jsonEncode({'baseVersion':baseVersion,'memberId':memberId}),external:true);
+      if(g!=_generation||_profile?.account!=p.account)_denied('session_closed');
+      if(r['meetingId']!=meetingId||r['memberId']!=memberId||r['revision']!=(prior['memberId']==memberId?baseVersion:baseVersion+1)||r['revision']==0)_denied('invalid_response');
+      return Map.unmodifiable(r);
+    }on CentralSyncException catch(e){if(g==_generation&&e.code=='authentication_required')logout();rethrow;}
+  }
+  Future<Map<String,dynamic>> cipaReadValidatedMinutes(String company,{required String mandateId,required String meetingId})async{
+    if(!_companyUuid.hasMatch(meetingId))_denied('invalid_request');
+    final g=_generation,meetings=await cipaStaffList(company,'meetings',mandateId:mandateId);
+    if(g!=_generation)_denied('session_closed');
+    if(meetings.where((r)=>r['id']==meetingId&&r['status']=='held').length!=1)_denied('forbidden');
+    final r=await _cipaStaffScopedRead(company,'meetings/'+meetingId+'/minutes');
+    if(g!=_generation)_denied('session_closed');
+    final item=r['item'];
+    if(r['meetingId']!=meetingId||item is! Map<String,dynamic>||item['status']!='validated'||item['meeting_id']!=meetingId||item['revision'] is! int||item['revision']!=r['revision']||(item['revision'] as int)<1||item['content'] is! String||(item['content'] as String).length>20000)_denied('operation_conflict');
+    return Map.unmodifiable(item);
+  }
+  Future<Map<String,dynamic>> cipaCreateAction(String company,{required String mandateId,required String actionId,required String meetingId,required int minutesRevision,required String title,required String description,required String responsible,required String dueOn,required String priority,required bool confirmed})async{
+    final date=DateTime.tryParse(dueOn);
+    if(!confirmed||minutesRevision<1||minutesRevision>9007199254740990||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(dueOn)||date==null||date.toIso8601String().substring(0,10)!=dueOn||title.trim().isEmpty||title.length>300||description.trim().isEmpty||description.length>6000||responsible.trim().isEmpty||responsible.length>200||!const ['low','medium','high','urgent'].contains(priority))_denied('invalid_request');
+    final g=_generation,minutes=await cipaReadValidatedMinutes(company,mandateId:mandateId,meetingId:meetingId);
+    if(g!=_generation)_denied('session_closed');
+    if(minutes['revision']!=minutesRevision)_denied('operation_conflict');
+    return _cipaStaffWrite(company,mandateId,'work-actions',actionId,'/create',{'baseVersion':0,'meetingId':meetingId,'minutesRevision':minutesRevision,'title':title.trim(),'description':description.trim(),'responsible':responsible.trim(),'dueOn':dueOn,'priority':priority},'open');
+  }
+  Future<Map<String,Uint8List>> cipaCorrectionPhotoPair(String company,{required String mandateId,required String observationId,required String reportId})async{
+    if(!_companyUuid.hasMatch(reportId))_denied('invalid_request');
+    final g=_generation,rec=await cipaReadRecommendation(company,mandateId:mandateId,observationId:observationId);
+    if(g!=_generation)_denied('session_closed');
+    final reports=(rec['reports'] as List).whereType<Map>().where((r)=>r['id']==reportId).toList();
+    if(reports.length!=1)_denied('forbidden');
+    final path='observations/'+observationId+'/corrections/'+reportId+'/photos';
+    final meta=await _cipaStaffScopedRead(company,path);
+    if(g!=_generation)_denied('session_closed');
+    final photos=meta['photos'];
+    if(meta['reportId']!=reportId||meta['reviewId']!=reports.single['review_id']||photos is! List||photos.length!=2)_denied('invalid_response');
+    final out=<String,Uint8List>{},hashes=<String>{};
+    for(final phase in ['before','after']){
+      final matches=photos.whereType<Map>().where((x)=>x['phase']==phase).toList();
+      if(matches.length!=1)_denied('invalid_response');
+      final m=matches.single,hash=m['sha256'],size=m['bytes'],mime=m['mime'];
+      if(hash is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(hash)||!hashes.add(hash)||size is! int||size<16||size>1048576||!const ['image/jpeg','image/png'].contains(mime))_denied('invalid_response');
+      final r=await _cipaStaffScopedRead(company,path+'/'+phase+'/content');
+      if(g!=_generation)_denied('session_closed');
+      final encoded=r['base64'];
+      if(r['reportId']!=reportId||r['phase']!=phase||r['mime']!=mime||r['sha256']!=hash||encoded is! String||encoded.length>1398104)_denied('invalid_response');
+      Uint8List bytes;
+      try{bytes=base64Decode(encoded);}catch(_){_denied('invalid_response');}
+      if(bytes.length!=size||sha256.convert(bytes).toString()!=hash)_denied('invalid_response');
+      if(mime=='image/jpeg'?(bytes[0]!=255||bytes[1]!=216||bytes[2]!=255||bytes[bytes.length-2]!=255||bytes.last!=217):base64Encode(bytes.sublist(0,8))!='iVBORw0KGgo=')_denied('invalid_response');
+      out[phase]=bytes;
+    }
+    return Map.unmodifiable(out);
+  }
+  Future<Map<String,dynamic>> cipaValidateCorrection(String originalCompany,{required String mandateId,required String observationId,required String reviewId,required String reportId,required Map<String,Uint8List> viewedPhotos,required String feedback,required bool confirmed})async{
+    final note=feedback.trim();
+    if(!confirmed||note.length<8||note.length>1600||!_companyUuid.hasMatch(reviewId)||!_companyUuid.hasMatch(reportId)||viewedPhotos.length!=2||!viewedPhotos.containsKey('before')||!viewedPhotos.containsKey('after'))_denied('invalid_request');
+    final hashes={for(final phase in ['before','after'])phase:sha256.convert(viewedPhotos[phase]!).toString()};
+    if(hashes['before']==hashes['after'])_denied('invalid_request');
+    final g=_generation;
+    final fresh=await cipaCorrectionPhotoPair(originalCompany,mandateId:mandateId,observationId:observationId,reportId:reportId);
+    if(g!=_generation)_denied('session_closed');
+    if(fresh.entries.any((e)=>sha256.convert(e.value).toString()!=hashes[e.key]))_denied('operation_conflict');
+    return _cipaRecommendation(originalCompany,mandateId,observationId,data:{'status':'Validado','feedback':note,'expectedReviewId':reviewId,'expectedEvidenceId':reportId,'beforeSha256':hashes['before'],'afterSha256':hashes['after'],'confirmed':true},validate:true);
+  }
+  Future<Map<String,dynamic>> cipaActivateMemberAccess(String originalCompany,{required String mandateId,required String memberId,required String subject,required String workerId,required String role,required String representation,required String jobTitle,required bool confirmed})async{
+    if(!confirmed||!_companyUuid.hasMatch(subject)||workerId.isEmpty||workerId.length>200||workerId.trim()!=workerId||!const ['Presidente','Vice-presidente','Titular','Suplente','Secretário','Membro designado'].contains(role)||!const ['Empregador','Empregados','Designado'].contains(representation)||(role=='Membro designado')!=(representation=='Designado')||jobTitle.length>160)_denied('invalid_request');
+    return _cipaMemberAccess(originalCompany,mandateId,memberId,true,{'subject':subject,'workerId':workerId,'role':role,'representation':representation,'jobTitle':jobTitle.trim(),'confirmed':true});
+  }
+  Future<Map<String,dynamic>> cipaRevokeMemberAccess(String originalCompany,{required String mandateId,required String memberId,required String reason,required bool confirmed})async{
+    final note=reason.trim();
+    if(!confirmed||note.length<8||note.length>500)_denied('invalid_request');
+    return _cipaMemberAccess(originalCompany,mandateId,memberId,false,{'reason':note,'confirmed':true});
+  }
+  Future<Map<String,dynamic>> _cipaMemberAccess(String originalCompany,String mandateId,String memberId,bool activate,Map<String,dynamic> data)async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null)_denied('authentication_required');
+    if(p.globalAdmin!=true)_denied('forbidden');
+    final matches=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&c.role=='auditar_admin').toList();
+    if(matches.length!=1)_denied('forbidden');
+    if(!_companyUuid.hasMatch(mandateId)||!_companyUuid.hasMatch(memberId))_denied('invalid_request');
+    final company=matches.single.id;
+    _claims(t);
+    try{
+      final r=await _request('POST','/api/v1/cipa/staff/companies/'+company+'/mandates/'+mandateId+'/member-access/'+memberId+(activate?'/activate':'/revoke'),t,jsonEncode(data),external:true);
+      if(g!=_generation||_profile?.account!=p.account||_profile?.globalAdmin!=true)_denied('session_closed');
+      if(r['companyId']!=company||r['mandateId']!=mandateId||r['memberId']!=memberId||r['active']!=activate)_denied('invalid_response');
+      return Map.unmodifiable(r);
+    }on CentralSyncException catch(e){if(g==_generation&&e.code=='authentication_required')logout();rethrow;}
   }
   // Staff review cannot impersonate a member or alter the validated minutes.
   Future<Map<String,dynamic>> cipaReviewAction(String originalCompany,{required String mandateId,required String actionId,required int baseVersion,required String decision,required String reviewNote,required bool confirmed})async{
@@ -267,7 +398,7 @@ class NeonDeviceAuth {
     if(!confirmed||!const ['Em análise','Orientado'].contains(status)||note.length<8||note.length>1600||(expectedReviewId!=null&&!_companyUuid.hasMatch(expectedReviewId)))_denied('invalid_request');
     return _cipaRecommendation(originalCompany,mandateId,observationId,data:{'status':status,'feedback':note,'expectedReviewId':expectedReviewId});
   }
-  Future<Map<String,dynamic>> _cipaRecommendation(String originalCompany,String mandateId,String observationId,{Map<String,dynamic>? data})async{
+  Future<Map<String,dynamic>> _cipaRecommendation(String originalCompany,String mandateId,String observationId,{Map<String,dynamic>? data,bool validate=false})async{
     final t=_token,p=_profile,g=_generation;
     if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
     final companies=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&const ['technician','auditar_admin'].contains(c.role)).toList();
@@ -286,8 +417,11 @@ class NeonDeviceAuth {
       final o=result['observation'],reports=result['reports'],history=result['history'];
       if(o is! Map<String,dynamic>||o['id']!=observationId||o['company_id']!=company||o['mandate_id']!=mandateId||!const ['Recebido','Em análise','Orientado','Validado'].contains(o['status'])||result['canReview']!=true||reports is! List||reports.length>200||history is! List||history.length>200||(o['review_id']!=null&&(o['review_id'] is! String||!_companyUuid.hasMatch(o['review_id'] as String))))_denied('invalid_response');
       if(data==null)return result;
-      if(o['review_id']!=data['expectedReviewId']||!(o['status']=='Recebido'||(const ['Em análise','Orientado'].contains(o['status'])&&data['status']=='Orientado')))_denied('operation_conflict');
-      final saved=await _request('POST',path+'/review',t,jsonEncode(data),external:true);
+      if(o['review_id']!=data['expectedReviewId'])_denied('operation_conflict');
+      if(validate){
+        if(o['status']!='Orientado'||reports.whereType<Map>().where((r)=>r['id']==data['expectedEvidenceId']&&r['review_id']==o['review_id']).length!=1)_denied('operation_conflict');
+      }else if(!(o['status']=='Recebido'||(const ['Em análise','Orientado'].contains(o['status'])&&data['status']=='Orientado')))_denied('operation_conflict');
+      final saved=await _request('POST',path+(validate?'/validate':'/review'),t,jsonEncode(data),external:true);
       if(!active())_denied('session_closed');
       if(saved['id']!=observationId||saved['status']!=data['status']||saved['reviewId'] is! String||!_companyUuid.hasMatch(saved['reviewId'] as String)||saved['reviewId']==data['expectedReviewId'])_denied('invalid_response');
       return saved;

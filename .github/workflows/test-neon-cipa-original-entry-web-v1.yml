@@ -1,0 +1,32 @@
+name: SST - Minha CIPA entrada Web QA
+on:
+  push:
+    branches: ['feature/sst-minha-cipa', 'feature/neon-central-integracao-20261207']
+    paths:
+      - 'tools/*neon_original_cipa_member_v1.py'
+      - 'tools/stage_neon_original_cipa_web_test_v1.py'
+      - 'feature_sources/neon_cipa_*.dart'
+      - 'feature_sources/cipa_member_*.dart'
+      - '.github/workflows/test-neon-cipa-original-entry-web-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-original-login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+      - run: flutter create --platforms=web --project-name auditar_cipa_entry_qa .qa_cipa_web
+      - run: python tools/stage_neon_original_cipa_web_test_v1.py .qa_cipa_web
+      - run: flutter pub get
+        working-directory: .qa_cipa_web
+      - run: flutter test --platform chrome --dart-define=SST_CIPA_MEMBER_ORIGINAL_QA=true
+        working-directory: .qa_cipa_web
+      - run: flutter build web --no-pub --dart-define=SST_CIPA_MEMBER_ORIGINAL_QA=true
+        working-directory: .qa_cipa_web

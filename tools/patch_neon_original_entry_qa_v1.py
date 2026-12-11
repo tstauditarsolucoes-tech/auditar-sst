@@ -586,6 +586,8 @@ def apply(root,sources):
     from patch_neon_original_cipa_staff_v1 import apply as bind_cipa_staff
     bind_cipa_staff(root,sources)
     email_screen.write_text(email_screen_source,encoding='utf-8',newline='\n')
+    from patch_neon_original_cipa_member_v1 import apply as bind_cipa_member
+    bind_cipa_member(root,sources)
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')

@@ -1,0 +1,4 @@
+# Correção da montagem integral — 11/12/2026
+Execuções 48596020421, 48596615319 e 48596909245 falharam no mesmo ponto em Android/Windows: inject() encontrou múltiplos initState na tela de usuários. A fonte original contém _UsersScreenState e _UserEditorDialogState. A correção compartilhada 587416d limita a injeção QA ao primeiro State, preservando integralmente o diálogo; não altera cadastro, autenticação nem regras de negócio. Coordenador deve preservar esta correção ao integrar cadastro de usuários. Regressão acrescentada usando a fonte original versionada.
+Transporte seguro anteriormente não publicado incorporado via commits be8a440 e ec06ef4. Testes novamente solicitados.
+Evidências anteriores: módulo integrante Linux/Windows 48597515340 e entrada Web isolada 48597582186 aprovados. Montagem integral precisa de nova execução completa; Web integral anterior foi pulada. Sem merge ou publicação.

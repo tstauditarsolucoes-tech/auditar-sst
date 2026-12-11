@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:crypto/crypto.dart' as crypto;
 import 'cipa_member_identity.dart';
@@ -8,9 +9,10 @@ import 'cipa_member_portal_policy.dart';
 /// Separate opt-in member session. No technical credentials or legacy token.
 class NeonCipaMemberApi {
  NeonCipaMemberApi({required String endpoint,http.Client? client,this.onSessionRevoked})
-  :_origin=Uri.tryParse(endpoint.trim()),_client=client??http.Client();
+  :_origin=Uri.tryParse(endpoint.trim()),_client=client??http.Client(),_enforceBrowserOrigin=client==null&&kIsWeb;
  final Uri? _origin;
  final http.Client _client;
+ final bool _enforceBrowserOrigin;
  final void Function()? onSessionRevoked;
  String? _token;
  CipaMemberAccessProfile? _profile;
@@ -20,7 +22,8 @@ class NeonCipaMemberApi {
  bool get configured{
   final origin=_origin;
   return origin!=null&&origin.scheme=='https'&&origin.host.isNotEmpty&&origin.userInfo.isEmpty&&
-   !origin.hasQuery&&!origin.hasFragment&&(origin.path.isEmpty||origin.path=='/');
+   !origin.hasQuery&&!origin.hasFragment&&(origin.path.isEmpty||origin.path=='/')&&
+   (!_enforceBrowserOrigin||(Uri.base.scheme=='https'&&Uri.base.origin==origin.origin));
  }
  bool get hasSession=>_token!=null&&_profile!=null;
  void logout(){_generation++;_token=null;_profile=null;_rows={};}
@@ -248,6 +251,7 @@ class NeonCipaMemberApi {
    ..headers['Authorization']='Bearer '+token
    ..headers['Accept']='application/pdf';
   final res=await _client.send(req).timeout(const Duration(seconds:25));
+  if(generation!=_generation||!hasSession)_fail('Sessão encerrada.');
   if(res.statusCode==401||res.statusCode==403){logout();onSessionRevoked?.call();_fail('Acesso revogado.');}
   if(res.statusCode!=200||res.headers['content-type']?.split(';').first!='application/pdf')_fail('PDF não disponível.');
   final bytes=<int>[];

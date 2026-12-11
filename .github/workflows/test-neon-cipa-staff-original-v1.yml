@@ -6,6 +6,10 @@ on:
       - 'feature_sources/neon_cipa_staff_consultation_v1.dart'
       - 'feature_sources/neon_device_auth*_v1.dart'
       - 'tools/patch_neon_original_cipa_staff_v1.py'
+      - 'tools/patch_neon_original_entry_qa_v1.py'
+      - 'tools/test_neon_original_cipa_users_boundary_v1.py'
+      - 'tools/*neon_original_cipa_member_v1.py'
+      - 'feature_sources/neon_cipa_member_entry_v1.dart'
       - '.github/workflows/test-neon-cipa-staff-original-v1.yml'
   workflow_dispatch:
 permissions:
@@ -22,6 +26,8 @@ jobs:
         with:
           flutter-version: '3.29.3'
           cache: false
+      - run: python tools/test_neon_original_cipa_member_v1.py
+      - run: python tools/test_neon_original_cipa_users_boundary_v1.py
       - name: Prepare actual CIPA source and apply isolated patch
         run: |
           mkdir -p .qa_cipa_staff/lib/screens .qa_cipa_staff/lib/neon_pilot

@@ -186,6 +186,19 @@ Future<void> main()async{
  await fails(()async{await reviewer.cipaOrientObservation('legacy-a',mandateId:other,observationId:c,expectedReviewId:null,status:'Validado',feedback:'QA review',confirmed:true);},'invalid_request');
  await reviewer.cipaOrientObservation('legacy-a',mandateId:other,observationId:c,expectedReviewId:null,status:'Orientado',feedback:'QA review',confirmed:true);
  check(reviewWrites==2,'technical reviews and guidance only');
+ var actionWrites=0,minutesStatus='draft';
+ final creator=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+  if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+  if(method=='GET'&&uri.path.endsWith('/meetings'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':c,'status':'held'}]}));
+  if(method=='GET'&&uri.path.endsWith('/minutes'))return CentralResponse(200,jsonEncode({'ok':true,'meetingId':c,'revision':2,'item':{'meeting_id':c,'status':minutesStatus,'revision':2,'content':'QA'}}));
+  if(method=='GET')return CentralResponse(200,'{"ok":true,"items":[]}');
+  actionWrites++;final d=jsonDecode(body!) as Map;
+  return CentralResponse(200,jsonEncode({'ok':true,'item':{'id':c,'mandate_id':other,'revision':1,'status':'open','meeting_id':c,'minutes_revision':2,'title':d['title'],'description':d['description'],'responsible':d['responsible'],'due_on':d['dueOn'],'priority':d['priority']}}));
+ });
+ await creator.login('qa@example.com','qa-password');
+ Future<void> createAction()async{await creator.cipaCreateAction('legacy-a',mandateId:other,actionId:c,meetingId:c,minutesRevision:2,title:'QA',description:'QA',responsible:'QA',dueOn:'2027-01-02',priority:'medium',confirmed:true);}
+ await fails(createAction,'operation_conflict');minutesStatus='validated';await createAction();check(actionWrites==1,'only validated minutes create action');
+
 
 
 
@@ -411,4 +424,18 @@ Future<void> main()async{
  await fails(()async{await invitation.finishTechnicianInvitation(other,'complete');},'forbidden');
  check(inviteCalls==6,'closed session cannot conclude invite');
  print('NEON_DEVICE_AUTH_TEST_OK');
+ var delegationWrites=0,delegationVersion=0;
+ final delegator=NeonDeviceAuth(origin:Uri.parse('https://central.example'),epoch:epoch,sender:(method,uri,bearer,body)async{
+  if(uri.path=='/api/v1/auth/device-login')return aiProfile;
+  if(method=='GET'&&uri.path.endsWith('/meetings'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'id':c,'status':'scheduled'}]}));
+  if(method=='GET'&&uri.path.endsWith('/member-profiles'))return CentralResponse(200,jsonEncode({'ok':true,'items':[{'member_id':c,'active':true,'profile_ready':true}]}));
+  if(method=='GET'&&uri.path.endsWith('/attendance-validator'))return CentralResponse(200,jsonEncode({'ok':true,'meetingId':c,'meetingStatus':'scheduled','revision':delegationVersion,'memberId':delegationVersion==0?null:c}));
+  delegationWrites++;delegationVersion=1;
+  return CentralResponse(200,jsonEncode({'ok':true,'meetingId':c,'memberId':c,'revision':1}));
+ });
+ await delegator.login('qa@example.com','qa-password');
+ Future<void> assign(int version,{bool confirmed=true})async{await delegator.cipaAssignAttendanceValidator('legacy-a',mandateId:other,meetingId:c,memberId:c,baseVersion:version,confirmed:confirmed);}
+ await fails(()=>assign(0,confirmed:false),'invalid_request');
+ await assign(0);await fails(()=>assign(0),'operation_conflict');check(delegationWrites==1,'validator assigned only with current revision');
+
 }

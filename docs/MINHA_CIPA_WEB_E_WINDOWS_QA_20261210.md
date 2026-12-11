@@ -1,0 +1,2 @@
+# Testes de entrada e infraestrutura
+A execução 48596615215 falhou no Windows antes de compilar: setup.sh linha 54, unzip não encontrado (127). Linux aprovado. Reutilizado helper original ensure-windows-unzip-v1.sh antes do Flutter. Novo CI Web isolado aplica o patch de login a uma fixture e compila o módulo real de integrante; testa navegação, bloqueio durante operação técnica e ocultação com sessão técnica. Não equivale ao teste do login real ou de conta Neon. Sem credenciais e sem publicação. A montagem integral continua em execução separada.

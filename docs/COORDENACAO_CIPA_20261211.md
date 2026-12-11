@@ -1,0 +1,3 @@
+# Minha CIPA — atualização integrada
+
+Incorporados 18 commits até 757e2acc035b7ceb60a1954af6a82875fd9f87d7 sobre 9ee19ababca5095b9487329de4cd0a3dacfa26da. Oito arquivos compartilhados conciliados por ancestral comum. Preservado o escopo PUT do cadastro e acrescentadas rotas CIPA da branch; mantido o patch restrito da tela de usuários e a gravação de e-mail antes do novo bind CIPA; fixture de banco inclui rejeição sem UF. Novos SQLs ficam em central_neon/candidates, não aplicados. Triggers de testes combinados preservados. Exige novos testes de montagem e contratos. Nenhuma publicação, alteração de produção ou ativação de flags.
