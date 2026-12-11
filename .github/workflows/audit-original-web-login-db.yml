@@ -1,0 +1,45 @@
+name: SST - Inspect original Web login database source
+on:
+  push:
+    branches: ['feature/sst-web-original']
+    paths:
+      - '.github/workflows/audit-original-web-login-db.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: b708b7a22d57734f5ec64451bf7d4ea9fb35d0ae
+          persist-credentials: false
+      - name: Reconstruct original base without Flutter build
+        run: |
+          python3 tools/assemble_windows_v3309_mobile_parity.py app/Auditar_SST_v1_5_dashboard
+      - name: Inspect database lifecycle and original login settings
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path('app/Auditar_SST_v1_5_dashboard/lib')
+          for name,patterns in {
+              'database.dart':[r'\b(?:static\s+)?Future<[^\n]+>\s+(?:activateUser|deactivateUser|_initDB|_initDb|_openDatabase|_closeDatabase|_onCreate|_onUpgrade|_onOpen)\s*\(',r'\bFuture<Database>\s+get\s+database\b',r'\bFuture<String>\s+get\s+databaseFilePath\b'],
+              'services/auth_service.dart':[r'\bFuture<void>\s+_writeIdentitySettings\s*\(']
+          }.items():
+              s=(root/name).read_text(encoding='utf-8')
+              for pattern in patterns:
+                  for m in re.finditer(pattern,s):
+                      start=s.rfind('\n',0,m.start())+1
+                      following=re.search(r'(?m)^  (?:static\s+)?(?:Future[< ]|void |String |Database |bool |int |Map[< ]|List[< ])',s[m.end():])
+                      end=m.end()+following.start() if following else min(len(s),m.start()+12000)
+                      body=s[start:end]
+                      # Only method structure and calls; no string literals,
+                      # account identifiers, endpoints, or embedded credentials.
+                      print('METHOD',name,s.count('\n',0,m.start())+1,m.group(0))
+                      for n,line in enumerate(body.splitlines(),s.count('\n',0,start)+1):
+                          if re.search(r'\b(await|transaction|onCreate|onUpgrade|onOpen|openDatabase|databaseFactory|_database|Completer|synchronized|Directory|File|Platform)\b',line):
+                              clean=re.sub(r"""(['"])(?:\\.|(?!\1).)*\1""",'[literal]',line)
+                              print(n,clean[:300])
+          PY
