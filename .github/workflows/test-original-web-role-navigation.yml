@@ -6,8 +6,70 @@ on:
       - '.github/workflows/test-original-web-role-navigation.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SOURCE_RUN: '48805713924'
+      SOURCE_SHA: 'b708b7a22d57734f5ec64451bf7d4ea9fb35d0ae'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Obtain exact instrumented build once compilation and diagnostic pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 80); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > source-run.json
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > source-jobs.json
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?per_page=100" > source-artifacts.json
+            python3 - <<'PY'
+          import os,json
+          r=json.load(open('source-run.json'))
+          assert r['head_sha']==os.environ['SOURCE_SHA'] and r['head_branch']=='feature/sst-web-original'
+          jobs={j['name']:j for j in json.load(open('source-jobs.json'))['jobs']}
+          for n in ['windows','web-runtime']:
+              if n in jobs and jobs[n]['status']=='completed':
+                  assert jobs[n]['conclusion']=='success', n+' failed'
+          if all(n in jobs and jobs[n]['conclusion']=='success' for n in ['windows','web-runtime']):
+              artifacts=[a for a in json.load(open('source-artifacts.json'))['artifacts'] if a['name']=='web-original-candidate-UNVERIFIED' and not a['expired']]
+              if len(artifacts)==1:
+                  a=artifacts[0]
+                  assert a['digest'].startswith('sha256:')
+                  open('source-asset.txt','w').write(str(a['id'])+' '+a['digest'][7:]+'\n')
+          PY
+            if test -s source-asset.txt; then break; fi
+            sleep 30
+          done
+          test -s source-asset.txt
+          read -r id digest < source-asset.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > candidate.zip
+          echo "$digest  candidate.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,stat
+          from pathlib import PurePosixPath
+          with zipfile.ZipFile('candidate.zip') as z:
+              for i in z.infolist():
+                  p=PurePosixPath(i.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in i.filename
+                  assert not stat.S_ISLNK(i.external_attr>>16)
+              z.extractall('raw-candidate')
+          PY
+          python3 tools/package_original_web_v1.py --source raw-candidate --destination instrumented-static --commit "$SOURCE_SHA" > instrumented-manifest.json
+          python3 tools/package_original_web_v1.py --verify instrumented-static --manifest instrumented-manifest.json --commit "$SOURCE_SHA"
+          grep -q ORIGINAL_WEB_LOGIN_STAGE_ACTIVATE instrumented-static/main.dart.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-web-role-fixture
+          path: instrumented-static/
+          retention-days: 3
+          if-no-files-found: error
   role:
+    needs: candidate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -17,11 +79,10 @@ jobs:
     env:
       QA_ROLE: ${{ matrix.role }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
         with:
-          ref: 1206c475125407d34cf62c3bc65ffdbe4b9d5fd2
+          name: instrumented-web-role-fixture
           path: approved-static
-          persist-credentials: false
       - name: Test original login with intercepted synthetic API only
         run: |
           npm install --no-save --package-lock=false playwright-core@1.51.1
@@ -43,7 +104,7 @@ jobs:
           const token=['e30',Buffer.from(JSON.stringify({sub:account,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'synthetic'].join('.');
           const response={ok:true,protocol:'sst-sync-v1',epoch:'sst-homologacao-20261208-v1',profile,token};
           const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.otf':'font/otf','.bin':'application/octet-stream'};
-          const events=[],errors=[],assets=[];
+          const events=[],errors=[],assets=[],stages=[];
           const {createServer}=await import('node:https');
           const server=createServer({key:await readFile('qa-key.pem'),cert:await readFile('qa-cert.pem')},async(req,res)=>{
             const url=new URL(req.url,origin);
@@ -94,7 +155,11 @@ jobs:
               if(url.origin===origin)failedRequests.push({path:url.pathname,error:req.failure()?.errorText});
             });
             ctx.on('weberror',e=>errors.push(e.error().message.slice(0,500)));
-            page.on('console',m=>{if(/sqlite|sqflite|DatabaseException/i.test(m.text()))console.log('SQLITE_BROWSER_MESSAGE',m.type(),m.text().slice(0,300));});
+            page.on('console',m=>{
+              const stage=m.text().match(/^ORIGINAL_WEB_LOGIN_STAGE_[A-Z_]+$/)?.[0];
+              if(stage){stages.push(stage);console.log('WEB_LOGIN_TRACE',role,stage);}
+              if(/sqlite|sqflite|DatabaseException/i.test(m.text()))console.log('SQLITE_BROWSER_MESSAGE',m.type(),m.text().slice(0,300));
+            });
             const collect=()=>page.evaluate(()=>{
               const all=[];
               function scan(root){for(const e of root.querySelectorAll('*')){all.push(e);if(e.shadowRoot)scan(e.shadowRoot);}}
@@ -154,15 +219,16 @@ jobs:
             assert.ok(events.some(e=>e.path==='/api/v1/auth/device-login'),'Original login did not call synthetic endpoint');
             assert.doesNotMatch(words,/Entrar no Auditar SST/i,'Original login screen remained visible');
             assert.match(words,/empresas|vistorias|biblioteca|painel|in.cio/i,'Original home not visible');
+            assert.ok(stages.includes('ORIGINAL_WEB_LOGIN_STAGE_READY'),'Original login did not finish all instrumented stages');
             assert.equal(errors.length,0);
             console.log('SYNTHETIC_ROLE_HOME_OK',role);
           }finally{
             if(page){
               await page.screenshot({path:'role-evidence/home.png'}).catch(()=>{});
               // Do not record typed input values, JWTs, or response bodies.
-              await writeFile('role-evidence/report.json',JSON.stringify({role,events,assets,errors,...report},null,2));
+              await writeFile('role-evidence/report.json',JSON.stringify({role,events,assets,stages,errors,...report},null,2));
             }
-            console.log('SYNTHETIC_ROLE_DIAGNOSTIC',JSON.stringify({role,events,assets,errors}));
+            console.log('SYNTHETIC_ROLE_DIAGNOSTIC',JSON.stringify({role,events,assets,stages,errors}));
             await browser.close();
             await new Promise(resolve=>server.close(resolve));
           }
