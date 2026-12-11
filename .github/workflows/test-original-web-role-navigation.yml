@@ -12,8 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      SOURCE_RUN: '48805713924'
-      SOURCE_SHA: 'b708b7a22d57734f5ec64451bf7d4ea9fb35d0ae'
+      SOURCE_RUN: '48813343109'
+      SOURCE_SHA: 'ea82e072ddf8ca4dc15005ad99d0ad89bf714713'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -62,6 +62,7 @@ jobs:
           python3 tools/package_original_web_v1.py --source raw-candidate --destination instrumented-static --commit "$SOURCE_SHA" > instrumented-manifest.json
           python3 tools/package_original_web_v1.py --verify instrumented-static --manifest instrumented-manifest.json --commit "$SOURCE_SHA"
           grep -q ORIGINAL_WEB_LOGIN_STAGE_ACTIVATE instrumented-static/main.dart.js
+          grep -q ORIGINAL_WEB_DB_STAGE_ONCREATE instrumented-static/main.dart.js
       - uses: actions/upload-artifact@v4
         with:
           name: instrumented-web-role-fixture
@@ -156,7 +157,7 @@ jobs:
             });
             ctx.on('weberror',e=>errors.push(e.error().message.slice(0,500)));
             page.on('console',m=>{
-              const stage=m.text().match(/^ORIGINAL_WEB_LOGIN_STAGE_[A-Z_]+$/)?.[0];
+              const stage=m.text().match(/^ORIGINAL_WEB_(?:LOGIN|DB)_STAGE_[A-Z_]+$/)?.[0];
               if(stage){stages.push(stage);console.log('WEB_LOGIN_TRACE',role,stage);}
               if(/sqlite|sqflite|DatabaseException/i.test(m.text()))console.log('SQLITE_BROWSER_MESSAGE',m.type(),m.text().slice(0,300));
             });
@@ -210,7 +211,7 @@ jobs:
                 const dbState=await page.evaluate(async()=>{
                   try{return (await indexedDB.databases()).map(d=>({syntheticNamespace:typeof d.name==='string'&&/sqflite|sst-neon-qa/.test(d.name),version:d.version}));}catch{return [];}
                 });
-                console.log('ROLE_BOOT_STAGE',JSON.stringify({role,elapsedSeconds:i,requests:events.length,sqliteAssets:assets.length,entering:/Entrando/i.test(joined),loginVisible:/Entrar no Auditar SST/i.test(joined),dbState}));
+                console.log('ROLE_BOOT_STAGE',JSON.stringify({role,elapsedSeconds:i,requests:events.length,sqliteAssets:assets.length,lastStage:stages.at(-1)||null,entering:/Entrando/i.test(joined),loginVisible:/Entrar no Auditar SST/i.test(joined),dbState}));
               }
               if(events.some(e=>e.path==='/api/v1/auth/device-login')&&!/Entrar no Auditar SST/i.test(joined)&&/empresas|vistorias|biblioteca|painel|in.cio/i.test(joined))break;
               await page.waitForTimeout(1000);
