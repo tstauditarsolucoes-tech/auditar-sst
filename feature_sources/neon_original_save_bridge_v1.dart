@@ -576,7 +576,19 @@ class NeonOriginalSaveBridge {
     if(existing!=null){
      final known=await tx.query('neon_known_v1',where:'scope=? AND table_name=? AND record_id=?',
       whereArgs:[outbox.scope,table,remote['id']],limit:1);
-     if(known.isEmpty)_fail('historical_record_requires_review');
+     if(known.isEmpty){
+      // Login seeds the authorized company before the first operational pull.
+      // Only recognize its exact matching snapshot; never overwrite local
+      // cadastral data or enroll any historical operational record.
+      final payload=original['payload'] as Map<String,dynamic>;
+      final exactCompany=table=='companies'&&id==mapping.localCompanyId&&
+       remote['id']==mapping.centralCompanyId&&payload['name'] is String&&
+       (payload['name'] as String).trim().isNotEmpty&&
+       payload.entries.every((e)=>existing.containsKey(e.key)&&existing[e.key]==e.value);
+      if(!exactCompany)_fail('historical_record_requires_review');
+      _check();
+      return; // Inbox commits only the confirmed mirror/version/cursor.
+     }
     }
     if(table=='inspections'){
      final payload=Map<String,dynamic>.from(original['payload'] as Map);
