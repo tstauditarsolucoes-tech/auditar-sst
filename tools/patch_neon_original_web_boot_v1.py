@@ -226,6 +226,69 @@ def self_test_database_trace():
     assert "await db.execute('PRAGMA foreign_keys = ON');" in out
     print('ORIGINAL_WEB_DB_TRACE_SELF_TEST_OK')
 
+def batch_web_ready_library(s):
+    # Preserve every original model, ID, conflict rule, update predicate and
+    # version marker. Replace only unconsumed sequential write awaits with
+    # one ordered SQLite batch, reducing worker round trips in browser.
+    m=re.search(r'(?m)^  static Future<void>\s+_seedReadyChecklistLibrary\s*\(\s*Database\s+db\s*\)\s*async\s*\{',s)
+    if not m:
+        raise ValueError('Ready library seed signature requires review')
+    tail=s[m.end():]
+    end=re.search(r'(?m)^  \}',tail)
+    if not end:
+        raise ValueError('Ready library seed end requires review')
+    body=tail[:end.start()]
+    writes=list(re.finditer(r'(?m)^([ \t]*)await\s+db\.(insert|update)\s*\(',body))
+    if len(writes)<2:
+        raise ValueError('Ready library seed write shape requires review')
+    before,after=body[:writes[0].start()],body[writes[0].start():]
+    # Only the version query may precede writes. Do not batch if any later
+    # read/control flow could observe uncommitted writes or return prematurely.
+    if not re.search(r'\bawait\s+db\.query\s*\(',before):
+        raise ValueError('Ready library version read requires review')
+    if re.search(r'\breturn\b|\bcontinue\b|\bbreak\b',after):
+        # Continue/break may safely control original loops, but require audit
+        # rather than silently changing unfamiliar control flow.
+        raise ValueError('Ready library control flow requires review')
+    rewritten=re.sub(r'(?m)^([ \t]*)await\s+db\.(insert|update)\s*\(',r'\1webLibraryBatch.\2(',body)
+    if re.search(r'\bdb\.',rewritten[writes[0].start():]):
+        raise ValueError('Ready library interleaved database access requires review')
+    if len(re.findall(r'\bwebLibraryBatch\.(?:insert|update)\(',rewritten))!=len(writes):
+        raise ValueError('Ready library write count changed')
+    # Instantiate outside loops, preserve version-check early return, and
+    # commit once including the original version marker. Sqflite callback
+    # transaction remains the owner of atomicity; no nested transaction.
+    rewritten="\n    final webLibraryBatch = db.batch();"+rewritten
+    rewritten+="    await webLibraryBatch.commit(noResult: true);\n"
+    print('ORIGINAL_WEB_READY_LIBRARY_BATCH_BOUND',len(writes))
+    return s[:m.end()]+rewritten+tail[end.start():]
+
+def self_test_ready_library_batch():
+    sample="""class AppDatabase {
+  static Future<void> _seedReadyChecklistLibrary(Database db) async {
+    final rows=await db.query('settings');
+    if(rows.isNotEmpty)return;
+    for(final model in models){
+      await db.insert('templates', model);
+      await db.update('templates', model);
+    }
+    await db.insert('settings', {'value':'version'});
+  }
+}"""
+    out=batch_web_ready_library(sample)
+    assert out.count('webLibraryBatch.insert(')==2
+    assert out.count('webLibraryBatch.update(')==1
+    assert out.count('await webLibraryBatch.commit(noResult: true);')==1
+    assert out.index("await db.query")<out.index("webLibraryBatch.insert")
+    assert out.index("webLibraryBatch.insert('settings'")<out.index('await webLibraryBatch.commit')
+    try:
+        batch_web_ready_library(sample.replace("await db.update('templates', model);","await db.query('templates');"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Interleaved read accepted')
+    print('ORIGINAL_WEB_READY_LIBRARY_BATCH_SELF_TEST_OK')
+
 def apply(root):
     main=root/'lib/main.dart'
     pub=root/'pubspec.yaml'
@@ -238,7 +301,7 @@ def apply(root):
         if p.relative_to(root/'lib').as_posix()=='services/auth_service.dart':
             value=trace_web_login(value)
         if p.relative_to(root/'lib').as_posix()=='database.dart':
-            value=trace_web_database(value)
+            value=trace_web_database(batch_web_ready_library(value))
         ui=p.name in ('login_screen.dart','splash_screen.dart')
         value=guard_platform(value,windows_layout=ui)
         if value!=original:changed[p]=value
@@ -252,6 +315,7 @@ if __name__=='__main__':
     self_test_pin()
     self_test_login_trace()
     self_test_database_trace()
+    self_test_ready_library_batch()
     p=argparse.ArgumentParser()
     p.add_argument('app',type=Path,nargs='?')
     p.add_argument('--self-test',action='store_true')
