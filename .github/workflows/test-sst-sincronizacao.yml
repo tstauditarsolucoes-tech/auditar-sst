@@ -163,6 +163,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/patch_neon_sync_review_v1.py
+      - run: python3 tools/patch_neon_sync_integration_v1.py --self-test
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.29.3'

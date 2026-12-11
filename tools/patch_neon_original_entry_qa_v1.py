@@ -556,45 +556,18 @@ def apply(root,sources):
         coordinator=files['sync_coordinator.dart']
         guard="    if(neonOriginalQa)return; // Never drain existing queues."
         if coordinator.count(guard)!=1: raise ValueError('Original sync guard changed')
-        shutil.copyfile(sources/'neon_foreground_sync_gate_v1.dart',pilot/'neon_foreground_sync_gate_v1.dart')
-        coordinator= "import '../neon_pilot/neon_original_inspection_insert_v1.dart';\nimport '../neon_pilot/neon_foreground_sync_gate_v1.dart';\n"+coordinator.replace(guard,r'''
+        coordinator= "import '../neon_pilot/neon_original_inspection_insert_v1.dart';\n"+coordinator.replace(guard,r'''
     if(neonOriginalQa){
-      await _runNeonForeground();
+      if(!neonOriginalSaveQa||!NeonOriginalSession.signedIn)return;
+      try{
+        await NeonOriginalInspectionInsert.synchronize(await AppDatabase.instance.database);
+      }catch(_){
+        // Keep the durable queue for the next original foreground timer.
+        // Never fall back to Apps Script or acknowledge an uncertain write.
+      }
       return;
     }
 ''',1)
-        coordinator=inject(coordinator,r'void _handleConnectivity\(List<ConnectivityResult> results\)\s*\{',r'''
-    if(neonOriginalQa){
-      if(results.any((r)=>r!=ConnectivityResult.none))_runNeonForeground(reconnect:true);
-      return;
-    }
-''')
-        coordinator=inject(coordinator,r'void didChangeAppLifecycleState\(AppLifecycleState state\)\s*\{',r'''
-    if(neonOriginalQa){
-      if(state==AppLifecycleState.resumed)_runNeonForeground(reconnect:true);
-      return;
-    }
-''')
-        coordinator=inject(coordinator,r'void dispose\(\)\s*\{',r'''
-    _neonForegroundGate.dispose();
-''')
-        coordinator=inject(coordinator,r'with WidgetsBindingObserver\s*\{',r'''
-  final _neonForegroundGate=NeonForegroundSyncGate();
-  Future<void> _runNeonForeground({bool reconnect=false})async{
-    final auth=NeonOriginalSession.auth, profile=auth?.profile;
-    if(!mounted||!neonOriginalSaveQa||auth==null||profile==null)return;
-    bool current()=>mounted&&identical(auth,NeonOriginalSession.auth)&&identical(profile,auth.profile);
-    await _neonForegroundGate.run(session:auth,current:current,reconnect:reconnect,
-      online:()async{
-        final results=await Connectivity().checkConnectivity();
-        return results.any((r)=>r!=ConnectivityResult.none);
-      },
-      sync:()async{
-        final db=await AppDatabase.instance.database;
-        if(current())await NeonOriginalInspectionInsert.synchronize(db);
-      });
-  }
-''')
         files['sync_coordinator.dart']=coordinator
         print('ORIGINAL_INSPECTION_INSERT_BOUND_QA_ONLY')
         print('ORIGINAL_SYNC_COORDINATOR_BOUND_QA_ONLY')
@@ -620,8 +593,8 @@ def apply(root,sources):
     testdir.mkdir(exist_ok=True)
     shutil.copyfile(sources/'neon_original_qa_db_test_v1.dart',testdir/'neon_original_qa_db_test.dart')
     shutil.copyfile(sources/'neon_original_qa_schema_test_v1.dart',testdir/'neon_original_qa_schema_test.dart')
-    from patch_neon_sync_review_v1 import apply as bind_sync_review
-    bind_sync_review(root,sources)
+    from patch_neon_sync_integration_v1 import apply as bind_sync_integration
+    bind_sync_integration(root,sources)
     print('ORIGINAL_ENTRY_QA_PATCH_READY; full original screens; no release')
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('app',type=Path);a=p.parse_args()
