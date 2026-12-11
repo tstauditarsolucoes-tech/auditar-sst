@@ -137,6 +137,120 @@ def self_test_web_adapter():
         else:raise AssertionError('Ambiguous adapter must fail closed')
     print('ORIGINAL_WEB_SQLITE_ADAPTER_PIN_OK')
 
+def self_test_pin():
+    initial='name: test\ndependencies:\n  sqflite: any\n'
+    expected='name: test\ndependencies:\n  sqflite_common_ffi_web: 1.3.2\n  sqflite: any\n'
+    assert pin_web_adapter(initial)==expected
+    assert pin_web_adapter(expected.replace('1.3.2','1.0.0'))==expected
+    assert pin_web_adapter(expected)==expected
+    try:
+        pin_web_adapter(expected+'  sqflite_common_ffi_web: 1.0.0\n')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Duplicate adapter accepted')
+    print('ORIGINAL_WEB_ADAPTER_PIN_SELF_TEST_OK')
+
+def trace_web_login(s):
+    # Fixed, non-sensitive stages of the original QA login; no identifiers,
+    # passwords, database names, tokens or exception bodies in these markers.
+    stages=[
+        ('final p=await NeonOriginalSession.login(username.trim(),password);','auth'),
+        ('await AppDatabase.activateUser(user.id,migrateLegacy:false);','activate'),
+        ('await seedOriginalQaCompanies(await AppDatabase.instance.database,p,auth.epoch,','seed'),
+        ('_currentUser=user;','identity'),
+        ('await _writeIdentitySettings();','settings'),
+        ('NeonOriginalLibraryBinding.bind(NeonOriginalSession.auth!);','library'),
+    ]
+    start=s.index('final p=await NeonOriginalSession.login(username.trim(),password);')
+    end=s.index('return user;',start)
+    block=s[start:end]
+    for marker,phase in stages:
+        if block.count(marker)!=1:
+            raise ValueError('Web login trace anchor missing: '+phase)
+        block=block.replace(marker,"sstLoginTrace.debugPrint('ORIGINAL_WEB_LOGIN_STAGE_"+phase.upper()+"');\n        "+marker,1)
+    # Split the database getter from seeding so their waits are distinguishable.
+    marker='await seedOriginalQaCompanies(await AppDatabase.instance.database,p,auth.epoch,'
+    if block.count(marker)!=1:
+        raise ValueError('Original company seed anchor changed')
+    block=block.replace(marker,
+        "final webQaDb=await AppDatabase.instance.database;\n"
+        "        sstLoginTrace.debugPrint('ORIGINAL_WEB_LOGIN_STAGE_DB_OPEN');\n"
+        "        await seedOriginalQaCompanies(webQaDb,p,auth.epoch,",1)
+    block+="sstLoginTrace.debugPrint('ORIGINAL_WEB_LOGIN_STAGE_READY');\n        "
+    return "import 'package:flutter/foundation.dart' as sstLoginTrace;\n"+s[:start]+block+s[end:]
+
+def self_test_login_trace():
+    fixture="""final p=await NeonOriginalSession.login(username.trim(),password);
+        await AppDatabase.activateUser(user.id,migrateLegacy:false);
+        await seedOriginalQaCompanies(await AppDatabase.instance.database,p,auth.epoch,
+          authorized:()=>true);
+        _currentUser=user;
+        await _writeIdentitySettings();
+        NeonOriginalLibraryBinding.bind(NeonOriginalSession.auth!);
+        return user;"""
+    out=trace_web_login(fixture)
+    for phase in ['AUTH','ACTIVATE','SEED','DB_OPEN','IDENTITY','SETTINGS','LIBRARY','READY']:
+        assert out.count('ORIGINAL_WEB_LOGIN_STAGE_'+phase+"'")==1
+    assert 'seedOriginalQaCompanies(webQaDb,p,auth.epoch,' in out
+    print('ORIGINAL_WEB_LOGIN_TRACE_SELF_TEST_OK')
+
+def trace_web_database(s):
+    # Trace only the original database getter. Do not change schema,
+    # callbacks, data, or authentication. Every trace contains a fixed label.
+    m=re.search(r'Future<Database>\s+get\s+database\s+async\s*\{',s)
+    if not m:
+        raise ValueError('Original database getter missing')
+    end=re.search(r'(?m)^  \}',s[m.end():])
+    if not end:
+        raise ValueError('Original database getter end missing')
+    stop=m.end()+end.end()
+    block=s[m.start():stop]
+    phases=[]
+    def mark(match):
+        label=match.group(1).upper()
+        phases.append(label)
+        return match.group(0)+"\n        sstDbTrace.debugPrint('ORIGINAL_WEB_DB_STAGE_"+label+"');"
+    block=re.sub(r'\b(onConfigure|onCreate|onUpgrade|onOpen)\s*:\s*\([^)]*\)\s*async\s*\{',mark,block)
+    if not {'ONCONFIGURE','ONCREATE','ONOPEN'}.issubset(phases):
+        raise ValueError('Original database callback anchors missing')
+    names={'_createSchema','_upgradeSchema','_seedDefaultChecklist','_seedReadyChecklistLibrary',
+           '_seedDefaultSettings','_ensurePerformanceIndexes','_ensureTrainingAttendanceSchema'}
+    def around(match):
+        indent,call,name=match.group(1,2,3)
+        if name not in names:
+            return match.group(0)
+        phase=name[1:].upper()
+        return (indent+"sstDbTrace.debugPrint('ORIGINAL_WEB_DB_STAGE_BEFORE_"+phase+"');\n"+
+                indent+call+"\n"+indent+"sstDbTrace.debugPrint('ORIGINAL_WEB_DB_STAGE_AFTER_"+phase+"');")
+    block=re.sub(r'(?m)^([ \t]*)(await\s+(_\w+)\([^;\n]*\);)[ \t]*$',around,block)
+    return "import 'package:flutter/foundation.dart' as sstDbTrace;\n"+s[:m.start()]+block+s[stop:]
+
+def self_test_database_trace():
+    source="""class AppDatabase {
+  Future<Database> get database async {
+    _db = await openDatabase(path,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: (db, version) async {
+        await _createSchema(db);
+        await _seedDefaultChecklist(db);
+      },
+      onOpen: (db) async {
+        await _seedDefaultChecklist(db);
+      });
+    return _db!;
+  }
+}"""
+    out=trace_web_database(source)
+    assert 'ORIGINAL_WEB_DB_STAGE_ONCONFIGURE' in out
+    assert 'ORIGINAL_WEB_DB_STAGE_ONCREATE' in out
+    assert 'ORIGINAL_WEB_DB_STAGE_ONOPEN' in out
+    assert out.count('ORIGINAL_WEB_DB_STAGE_AFTER_SEEDDEFAULTCHECKLIST')==2
+    assert "await db.execute('PRAGMA foreign_keys = ON');" in out
+    print('ORIGINAL_WEB_DB_TRACE_SELF_TEST_OK')
+
 def apply(root):
     main=root/'lib/main.dart'
     pub=root/'pubspec.yaml'
@@ -146,17 +260,28 @@ def apply(root):
             continue
         original=p.read_text(encoding='utf-8')
         value=change_main(original) if p==main else original
-        # Only the original login and splash use Windows-style layout.
-        # Other predicates remain false on Web to avoid native execution.
+        if p.relative_to(root/'lib').as_posix()=='services/auth_service.dart':
+            value=trace_web_login(value)
+        if p.relative_to(root/'lib').as_posix()=='database.dart':
+            value=trace_web_database(value)
         ui=p.name in ('login_screen.dart','splash_screen.dart')
         value=guard_platform(value,windows_layout=ui)
         if value!=original:changed[p]=value
     print('ORIGINAL_WEB_PLATFORM_ADAPTED_FILES',len(changed))
-    s=pub.read_text(encoding='utf-8')
-    s=pin_web_adapter(s)
-    changed[pub]=s
+    changed[pub]=pin_web_adapter(pub.read_text(encoding='utf-8'))
     for p,s in changed.items():p.write_text(s,encoding='utf-8',newline='\n')
     print('ORIGINAL_WEB_QA_BOOT_ADAPTED; original root/login/splash kept; runtime pending')
 
 if __name__=='__main__':
-    self_test_guards();self_test_web_adapter();p=argparse.ArgumentParser();p.add_argument('app',type=Path);apply(p.parse_args().app)
+    self_test_guards()
+    self_test_pin()
+    self_test_web_adapter()
+    self_test_login_trace()
+    self_test_database_trace()
+    p=argparse.ArgumentParser()
+    p.add_argument('app',type=Path,nargs='?')
+    p.add_argument('--self-test',action='store_true')
+    args=p.parse_args()
+    if not args.self_test:
+        if args.app is None:p.error('app is required')
+        apply(args.app)

@@ -1,0 +1,95 @@
+name: SST - Recover verified Web candidate without recompiling
+on:
+  push:
+    branches: ['feature/sst-web-original']
+    paths:
+      - '.github/workflows/recover-web-original-candidate.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SOURCE_RUN: '48786049937'
+      SOURCE_SHA: '648045d3dc0e28e671b58b94d796caa1407e90d2'
+      SOURCE_ARTIFACT: '16526935608'
+      SOURCE_DIGEST: '59abb4364a483a450696892f5c535fe439bd5dde962e78dd3e923cbc84c5005a'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify exact build provenance and download original candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > source-jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT" > source-artifact.json
+          python3 - <<'PY'
+          import json,os
+          jobs=json.load(open('source-jobs.json'))['jobs']
+          assert all(any(j['name']==name and j['conclusion']=='success' for j in jobs) for name in ['windows','web-runtime'])
+          a=json.load(open('source-artifact.json'))
+          assert a['name']=='web-original-candidate-UNVERIFIED' and not a['expired']
+          assert a['workflow_run']['id']==int(os.environ['SOURCE_RUN'])
+          assert a['workflow_run']['head_sha']==os.environ['SOURCE_SHA']
+          assert a['workflow_run']['head_branch']=='feature/sst-web-original'
+          assert a['digest']=='sha256:'+os.environ['SOURCE_DIGEST']
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT/zip" > candidate.zip
+          echo "$SOURCE_DIGEST  candidate.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import PurePosixPath
+          import zipfile,stat
+          with zipfile.ZipFile('candidate.zip') as z:
+              for i in z.infolist():
+                  p=PurePosixPath(i.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in i.filename
+                  assert not stat.S_ISLNK(i.external_attr >> 16)
+              z.extractall('.qa_web_candidate')
+          PY
+      - name: Package and verify distribution without source maps
+        run: |
+          python3 tools/package_original_web_v1.py --self-test
+          python3 tools/package_original_web_v1.py --source .qa_web_candidate --destination web-release-staged --commit "$SOURCE_SHA" > web-package-manifest.json
+          python3 tools/package_original_web_v1.py --verify web-release-staged --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - name: Check exact staged candidate in isolated Chrome
+        run: |
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('tools/test_original_web_runtime_v1.mjs').read_text(encoding='utf-8')
+          wait=" for(let i=0;i<60&&!boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_'));i++)await page.waitForTimeout(1000);"
+          check=" assert.equal(report.sqliteReopen,true,'SQLite Web synthetic transaction/reopen failed');"
+          assert s.count(wait)==1 and s.count(check)==1
+          s=s.replace(wait," await page.waitForTimeout(3000);")
+          s=s.replace(check," assert.equal(boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_')),false,'Diagnostic build is not a candidate');")
+          s=s.replace('ORIGINAL_WEB_LOGIN_RUNTIME_OK — no real authentication or admin verification','WEB_CANDIDATE_LOGIN_UI_OK — no real authentication or admin verification')
+          Path('candidate-runner.mjs').write_text(s,encoding='utf-8')
+          PY
+          node candidate-runner.mjs web-release-staged
+          python3 tools/package_original_web_v1.py --verify web-release-staged --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - name: Verify visible export directory and all manifest files
+        run: |
+          test -s web-release-staged/index.html
+          python3 tools/package_original_web_v1.py --verify web-release-staged --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+          test -z "$(find web-release-staged -name '.*' -print)"
+          echo "WEB_VISIBLE_EXPORT_READY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-original-vercel-QA-CANDIDATE
+          path: web-release-staged/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-original-vercel-QA-evidence
+          include-hidden-files: true
+          path: |
+            web-package-manifest.json
+            .qa_web_diagnostic/report.json
+            .qa_web_diagnostic/original-web-chrome.png
+          if-no-files-found: warn
+          retention-days: 7

@@ -54,17 +54,33 @@ try{
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,400));if(m.text().includes('ORIGINAL_WEB_'))boot.push(m.text().slice(0,3500));});
  await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
  for(let i=0;i<60&&!boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_'));i++)await page.waitForTimeout(1000);
- const placeholder=page.locator('flt-semantics-placeholder');
- if(await placeholder.count()){try{await placeholder.first().click({force:true,timeout:3000});}catch{}}
- await page.waitForTimeout(2500);
+ // Flutter's accessibility tree is opt-in and can live in open shadow roots.
+ // Activate the placeholder via its DOM click event, then wait for actual
+ // semantics instead of treating the initial canvas as an absent login.
+ const placeholder=page.locator('flt-semantics-placeholder,[aria-label="Enable accessibility"]').first();
+ const collect=()=>page.evaluate(()=>{
+  const all=[];
+  function scan(root){for(const e of root.querySelectorAll('*')){all.push(e);if(e.shadowRoot)scan(e.shadowRoot);}}
+  scan(document);
+  const nodes=all.filter(e=>e.tagName.toLowerCase()==='flt-semantics'||e.hasAttribute('aria-label'));
+  const semantics=nodes.map(e=>[e.getAttribute('aria-label'),e.getAttribute('aria-placeholder'),e.getAttribute('placeholder'),e.textContent].filter(Boolean).join(' ').trim()).filter(Boolean).slice(0,100);
+  const text=(document.body.innerText||'').slice(0,2000);
+  return {title:document.title,flutterView:all.some(e=>['flutter-view','flt-glass-pane'].includes(e.tagName.toLowerCase())),semantics,text,semanticNodes:nodes.filter(e=>e.tagName.toLowerCase()==='flt-semantics').length};
+ });
+ let dom=await collect();
+ let accessibilityActivation='not-needed';
+ for(let i=0;i<30;i++){
+  if(await placeholder.count()&&dom.semanticNodes===0){
+   try{await placeholder.evaluate(e=>e.click());accessibilityActivation='dom-click';}
+   catch{accessibilityActivation='click-failed';}
+  }
+  await page.waitForTimeout(1000);
+  dom=await collect();
+  if(dom.semanticNodes>0&&/entrar|acessar|senha|usu.rio|e-mail/i.test([dom.text,...dom.semantics].join(' ')))break;
+ }
  await page.screenshot({path:path.join(out,'original-web-chrome.png'),fullPage:true});
- const dom=await page.evaluate(()=>({
-  title:document.title,
-  flutterView:!!document.querySelector('flutter-view,flt-glass-pane'),
-  semantics: Array.from(document.querySelectorAll('flt-semantics,[aria-label]')).map(e=>(e.getAttribute('aria-label')||e.textContent||'').trim()).filter(Boolean).slice(0,70),
-  text:(document.body.innerText||'').slice(0,2000)
- }));
  const combined=[dom.text,...dom.semantics].join(' ');
+ dom.accessibilityActivation=accessibilityActivation;
  report={...dom,boot,workerRequests,sqliteReopen:boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_OK')),served:[...new Set(served)].filter(x=>/sqlite|sqflite/i.test(x)),loginVisible:/entrar|acessar|senha|usu.rio|e-mail/i.test(combined),errors:errors.slice(0,40),blocked:[...new Set(blocked)].slice(0,40),bundled:[...new Set(bundled)],api};
  await writeFile(path.join(out,'report.json'),JSON.stringify(report,null,2));
  console.log('SST_ORIGINAL_WEB_RUNTIME',JSON.stringify(report));

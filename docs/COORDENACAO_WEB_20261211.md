@@ -1,0 +1,3 @@
+# Web — atualização integrada
+
+Incorporados 24 commits até ea82e072ddf8ca4dc15005ad99d0ad89bf714713 sobre 96d42d8547e45150f62dd30e9c9902679426b747. Três arquivos compartilhados conciliados, mantendo pin SQLite 1.3.2 validado, verificação das dependências e testes de rejeição de YAML ambíguo; incorporadas instrumentação de fases sem dados sensíveis e validação do login. Workflows de transferência/publicação e candidato específico seguem restritos à branch Web; não acionados pela coordenação. Nenhum deploy. Validar montagem e Chrome desta integração antes de liberar. 54 commits adicionais das sete frentes incorporados no total do snapshot revisado; nenhum SQL aplicado, IA e Apps Script preservados.

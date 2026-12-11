@@ -1,0 +1,243 @@
+name: SST - Web original synthetic role navigation
+on:
+  push:
+    branches: ['feature/sst-web-original']
+    paths:
+      - '.github/workflows/test-original-web-role-navigation.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SOURCE_RUN: '48805713924'
+      SOURCE_SHA: 'b708b7a22d57734f5ec64451bf7d4ea9fb35d0ae'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Obtain exact instrumented build once compilation and diagnostic pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 80); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > source-run.json
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > source-jobs.json
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?per_page=100" > source-artifacts.json
+            python3 - <<'PY'
+          import os,json
+          r=json.load(open('source-run.json'))
+          assert r['head_sha']==os.environ['SOURCE_SHA'] and r['head_branch']=='feature/sst-web-original'
+          jobs={j['name']:j for j in json.load(open('source-jobs.json'))['jobs']}
+          for n in ['windows','web-runtime']:
+              if n in jobs and jobs[n]['status']=='completed':
+                  assert jobs[n]['conclusion']=='success', n+' failed'
+          if all(n in jobs and jobs[n]['conclusion']=='success' for n in ['windows','web-runtime']):
+              artifacts=[a for a in json.load(open('source-artifacts.json'))['artifacts'] if a['name']=='web-original-candidate-UNVERIFIED' and not a['expired']]
+              if len(artifacts)==1:
+                  a=artifacts[0]
+                  assert a['digest'].startswith('sha256:')
+                  open('source-asset.txt','w').write(str(a['id'])+' '+a['digest'][7:]+'\n')
+          PY
+            if test -s source-asset.txt; then break; fi
+            sleep 30
+          done
+          test -s source-asset.txt
+          read -r id digest < source-asset.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > candidate.zip
+          echo "$digest  candidate.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,stat
+          from pathlib import PurePosixPath
+          with zipfile.ZipFile('candidate.zip') as z:
+              for i in z.infolist():
+                  p=PurePosixPath(i.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in i.filename
+                  assert not stat.S_ISLNK(i.external_attr>>16)
+              z.extractall('raw-candidate')
+          PY
+          python3 tools/package_original_web_v1.py --source raw-candidate --destination instrumented-static --commit "$SOURCE_SHA" > instrumented-manifest.json
+          python3 tools/package_original_web_v1.py --verify instrumented-static --manifest instrumented-manifest.json --commit "$SOURCE_SHA"
+          grep -q ORIGINAL_WEB_LOGIN_STAGE_ACTIVATE instrumented-static/main.dart.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-web-role-fixture
+          path: instrumented-static/
+          retention-days: 3
+          if-no-files-found: error
+  role:
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ['admin','tecnico']
+    env:
+      QA_ROLE: ${{ matrix.role }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: instrumented-web-role-fixture
+          path: approved-static
+      - name: Test original login with intercepted synthetic API only
+        run: |
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          mkdir -p role-evidence
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout qa-key.pem -out qa-cert.pem -days 1 -subj '/CN=auditar-sst-web.vercel.app' -addext 'subjectAltName=DNS:auditar-sst-web.vercel.app' 2>/dev/null
+          cat > role-test.mjs <<'JS'
+          import {chromium} from 'playwright-core';
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile} from 'node:fs/promises';
+          import path from 'node:path';
+          const origin='https://auditar-sst-web.vercel.app';
+          const root=path.resolve('approved-static');
+          const role=process.env.QA_ROLE;
+          assert.ok(['admin','tecnico'].includes(role));
+          const email='qa-'+role+'@example.invalid',password='SYNTHETIC-ONLY-123';
+          const account='qa-browser-'+role;
+          const profile={ok:true,account,name:'QA '+role,role,globalLegacyAccess:role==='admin',legacyUserId:'qa-'+role,requiresCompanyAssignment:false,companies:[{id:'00000000-0000-4000-8000-000000000001',name:'EMPRESA SINTETICA QA',legacyId:'qa-company',role:role==='admin'?'auditar_admin':'technician',cnpj:null,city:'Teste',uf:'PI'}]};
+          const token=['e30',Buffer.from(JSON.stringify({sub:account,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'synthetic'].join('.');
+          const response={ok:true,protocol:'sst-sync-v1',epoch:'sst-homologacao-20261208-v1',profile,token};
+          const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.otf':'font/otf','.bin':'application/octet-stream'};
+          const events=[],errors=[],assets=[],stages=[];
+          const {createServer}=await import('node:https');
+          const server=createServer({key:await readFile('qa-key.pem'),cert:await readFile('qa-cert.pem')},async(req,res)=>{
+            const url=new URL(req.url,origin);
+            const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
+            if(url.pathname.startsWith('/api/')){
+              const routePath=url.pathname,method=req.method;
+              const event={method,path:routePath};events.push(event);
+              if(routePath==='/api/v1/auth/device-login'&&method==='POST'){
+                let body;try{let chunks=[];for await(const c of req)chunks.push(c);body=JSON.parse(Buffer.concat(chunks));}catch{return json(400,{ok:false});}
+                event.emailMatched=body.email===email;
+                event.passwordMatched=body.password===password;
+                if(event.emailMatched&&event.passwordMatched)return json(200,response);
+                return json(401,{ok:false});
+              }
+              if(routePath==='/api/v1/device/session'&&method==='GET'&&req.headers.authorization==='Bearer '+token)return json(200,response);
+              return json(403,{ok:false,error:'synthetic_fixture_not_implemented'});
+            }
+            if(req.method!=='GET'){res.writeHead(405);return res.end();}
+            const rel=decodeURIComponent(url.pathname.slice(1))||'index.html';
+            const filename=path.resolve(root,rel);
+            if(!filename.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
+            try{
+              const body=await readFile(filename);
+              if(/sqlite|sqflite/.test(rel))assets.push({file:rel,size:body.length});
+              res.writeHead(200,{'Content-Type':types[path.extname(filename)]||'application/octet-stream','Cache-Control':'no-store'});res.end(body);
+            }catch{res.writeHead(404);res.end();}
+          });
+          await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(443,'127.0.0.1',resolve);});
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--ignore-certificate-errors','--host-resolver-rules=MAP auditar-sst-web.vercel.app 127.0.0.1, MAP * ~NOTFOUND','--disable-background-networking','--no-proxy-server']});
+          const ctx=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:'block',viewport:{width:1440,height:900}});
+          let page;
+          let report={};
+          try{
+            await ctx.route('**/*',async route=>{
+              const req=route.request(),url=new URL(req.url());
+              if(url.origin===origin)return route.continue();
+              if(req.method()==='GET'&&url.hostname==='www.gstatic.com'){
+                const suffix=url.pathname.match(/\/(?:flutter-canvaskit\/[a-f0-9]{40}|canvaskit)\/((?:chromium\/)?canvaskit\.(?:js|wasm))$/)?.[1];
+                if(suffix){try{return await route.fulfill({status:200,contentType:types[path.extname(suffix)],body:await readFile(path.resolve(root,'canvaskit',suffix)),headers:{'access-control-allow-origin':origin}});}catch{}}
+              }
+              return route.abort();
+            });
+            page=await ctx.newPage();
+            page.on('pageerror',e=>errors.push(e.message.slice(0,500)));
+            const failedRequests=[];
+            page.on('requestfailed',req=>{
+              const url=new URL(req.url());
+              if(url.origin===origin)failedRequests.push({path:url.pathname,error:req.failure()?.errorText});
+            });
+            ctx.on('weberror',e=>errors.push(e.error().message.slice(0,500)));
+            page.on('console',m=>{
+              const stage=m.text().match(/^ORIGINAL_WEB_LOGIN_STAGE_[A-Z_]+$/)?.[0];
+              if(stage){stages.push(stage);console.log('WEB_LOGIN_TRACE',role,stage);}
+              if(/sqlite|sqflite|DatabaseException/i.test(m.text()))console.log('SQLITE_BROWSER_MESSAGE',m.type(),m.text().slice(0,300));
+            });
+            const collect=()=>page.evaluate(()=>{
+              const all=[];
+              function scan(root){for(const e of root.querySelectorAll('*')){all.push(e);if(e.shadowRoot)scan(e.shadowRoot);}}
+              scan(document);
+              return all.filter(e=>e.tagName.toLowerCase()==='flt-semantics'||e.hasAttribute('aria-label')).map(e=>[e.getAttribute('aria-label'),e.textContent].filter(Boolean).join(' ').trim()).filter(Boolean).slice(0,150);
+            });
+            await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+            for(let i=0;i<30;i++){
+              const p=page.locator('flt-semantics-placeholder,[aria-label="Enable accessibility"]').first();
+              if(await p.count())try{await p.evaluate(e=>e.click());}catch{}
+              const sem=await collect();
+              if(/senha/i.test(sem.join(' ')))break;
+              await page.waitForTimeout(1000);
+            }
+            const user=page.getByRole('textbox',{name:/usu.rio|e-mail/i}).first();
+            const pass=page.locator('[aria-label="Senha"],input[type="password"]').first();
+            const submit=page.getByRole('button',{name:'Entrar',exact:true}).first();
+            // Flutter creates its editable HTML element on focus. Verify the
+            // focused value locally without recording any typed text.
+            async function enter(locator,value){
+              for(let attempt=0;attempt<3;attempt++){
+                await locator.click({timeout:10000});
+                await page.waitForTimeout(500);
+                await page.keyboard.press('Control+A');
+                await page.keyboard.type(value,{delay:50});
+                const matched=await page.evaluate(expected=>{
+                  let el=document.activeElement;
+                  while(el?.shadowRoot?.activeElement)el=el.shadowRoot.activeElement;
+                  return el?.value===expected;
+                },value);
+                if(matched)return true;
+              }
+              return false;
+            }
+            const userMatched=await enter(user,email),passMatched=await enter(pass,password);
+            console.log('SYNTHETIC_INPUT_MATCH',JSON.stringify({role,userMatched,passMatched}));
+            // Do not submit multiple times after an authentication request.
+            await submit.click({timeout:10000});
+            for(let i=0;i<8&&!events.length;i++)await page.waitForTimeout(1000);
+            if(!events.length&&await submit.count()&&await submit.isEnabled()){
+              await submit.click({timeout:5000});
+            }
+            for(let i=0;i<120;i++){
+              const sem=await collect();
+              const joined=sem.join(' ');
+              report={semantics:sem,elapsedSeconds:i,failedRequests};
+              if(i%15===0){
+                const dbState=await page.evaluate(async()=>{
+                  try{return (await indexedDB.databases()).map(d=>({syntheticNamespace:typeof d.name==='string'&&/sqflite|sst-neon-qa/.test(d.name),version:d.version}));}catch{return [];}
+                });
+                console.log('ROLE_BOOT_STAGE',JSON.stringify({role,elapsedSeconds:i,requests:events.length,sqliteAssets:assets.length,entering:/Entrando/i.test(joined),loginVisible:/Entrar no Auditar SST/i.test(joined),dbState}));
+              }
+              if(events.some(e=>e.path==='/api/v1/auth/device-login')&&!/Entrar no Auditar SST/i.test(joined)&&/empresas|vistorias|biblioteca|painel|in.cio/i.test(joined))break;
+              await page.waitForTimeout(1000);
+            }
+            const words=(report.semantics||[]).join(' ');
+            assert.ok(events.some(e=>e.path==='/api/v1/auth/device-login'),'Original login did not call synthetic endpoint');
+            assert.doesNotMatch(words,/Entrar no Auditar SST/i,'Original login screen remained visible');
+            assert.match(words,/empresas|vistorias|biblioteca|painel|in.cio/i,'Original home not visible');
+            assert.ok(stages.includes('ORIGINAL_WEB_LOGIN_STAGE_READY'),'Original login did not finish all instrumented stages');
+            assert.equal(errors.length,0);
+            console.log('SYNTHETIC_ROLE_HOME_OK',role);
+          }finally{
+            if(page){
+              await page.screenshot({path:'role-evidence/home.png'}).catch(()=>{});
+              // Do not record typed input values, JWTs, or response bodies.
+              await writeFile('role-evidence/report.json',JSON.stringify({role,events,assets,stages,errors,...report},null,2));
+            }
+            console.log('SYNTHETIC_ROLE_DIAGNOSTIC',JSON.stringify({role,events,assets,stages,errors}));
+            await browser.close();
+            await new Promise(resolve=>server.close(resolve));
+          }
+          JS
+          node role-test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-role-${{ matrix.role }}
+          path: role-evidence/
+          if-no-files-found: warn
+          retention-days: 7

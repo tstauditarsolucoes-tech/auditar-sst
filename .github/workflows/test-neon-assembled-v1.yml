@@ -3321,6 +3321,22 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      - name: Compilar candidato Web exclusivo para homologacao Vercel
+        if: github.ref == 'refs/heads/feature/sst-web-original'
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: |
+          flutter build web --no-pub --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-web.vercel.app --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
+          if ($LASTEXITCODE -ne 0) { throw 'Compilacao do candidato Vercel falhou' }
+      - name: Guardar candidato Web separado do diagnostico
+        if: github.ref == 'refs/heads/feature/sst-web-original'
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-original-candidate-UNVERIFIED
+          path: ${{ env.APP_DIR }}/build/web/
+          if-no-files-found: error
+          retention-days: 3
+
   web-runtime:
     needs: windows
     runs-on: ubuntu-latest
@@ -3351,5 +3367,56 @@ jobs:
           path: .qa_web_diagnostic/
           if-no-files-found: warn
           retention-days: 3
+
+  web-candidate:
+    if: github.ref == 'refs/heads/feature/sst-web-original'
+    needs: [windows, web-runtime]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-original-candidate-UNVERIFIED
+          path: .qa_web_candidate
+      - name: Preparar pacote identificado e sem diagnostico
+        run: |
+          python3 tools/package_original_web_v1.py --self-test
+          python3 tools/package_original_web_v1.py --source .qa_web_candidate --destination web-release-staged --commit "$GITHUB_SHA" > web-package-manifest.json
+      - name: Validar abertura do candidato sem probe sintetico
+        run: |
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('tools/test_original_web_runtime_v1.mjs')
+          s=p.read_text(encoding='utf-8')
+          wait=" for(let i=0;i<60&&!boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_'));i++)await page.waitForTimeout(1000);"
+          check=" assert.equal(report.sqliteReopen,true,'SQLite Web synthetic transaction/reopen failed');"
+          assert s.count(wait)==1 and s.count(check)==1
+          s=s.replace(wait," await page.waitForTimeout(3000);")
+          s=s.replace(check," assert.equal(boot.some(x=>x.includes('ORIGINAL_WEB_SQLITE_REOPEN_')),false,'Diagnostic build is not a candidate');")
+          s=s.replace('ORIGINAL_WEB_LOGIN_RUNTIME_OK — no real authentication or admin verification','WEB_CANDIDATE_LOGIN_UI_OK — no real authentication or admin verification')
+          Path('candidate-runner.mjs').write_text(s,encoding='utf-8')
+          PY
+          node candidate-runner.mjs web-release-staged
+      - name: Guardar candidato aprovado para homologacao controlada
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-original-vercel-QA-CANDIDATE
+          path: web-release-staged/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Guardar evidencias e manifesto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-original-vercel-QA-evidence
+          path: |
+            web-package-manifest.json
+            .qa_web_diagnostic/
+          if-no-files-found: warn
+          retention-days: 7
 
 # Coordination QA: execute this suite against the common integrated snapshot.
