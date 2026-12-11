@@ -126,6 +126,50 @@ def self_test_pin():
         raise AssertionError('Duplicate adapter accepted')
     print('ORIGINAL_WEB_ADAPTER_PIN_SELF_TEST_OK')
 
+def trace_web_login(s):
+    # Fixed, non-sensitive stages of the original QA login; no identifiers,
+    # passwords, database names, tokens or exception bodies in these markers.
+    stages=[
+        ('final p=await NeonOriginalSession.login(username.trim(),password);','auth'),
+        ('await AppDatabase.activateUser(user.id,migrateLegacy:false);','activate'),
+        ('await seedOriginalQaCompanies(await AppDatabase.instance.database,p,auth.epoch,','seed'),
+        ('_currentUser=user;','identity'),
+        ('await _writeIdentitySettings();','settings'),
+        ('NeonOriginalLibraryBinding.bind(NeonOriginalSession.auth!);','library'),
+    ]
+    start=s.index('final p=await NeonOriginalSession.login(username.trim(),password);')
+    end=s.index('return user;',start)
+    block=s[start:end]
+    for marker,phase in stages:
+        if block.count(marker)!=1:
+            raise ValueError('Web login trace anchor missing: '+phase)
+        block=block.replace(marker,"sstLoginTrace.debugPrint('ORIGINAL_WEB_LOGIN_STAGE_"+phase.upper()+"');\n        "+marker,1)
+    # Split the database getter from seeding so their waits are distinguishable.
+    marker='await seedOriginalQaCompanies(await AppDatabase.instance.database,p,auth.epoch,'
+    if block.count(marker)!=1:
+        raise ValueError('Original company seed anchor changed')
+    block=block.replace(marker,
+        "final webQaDb=await AppDatabase.instance.database;\n"
+        "        sstLoginTrace.debugPrint('ORIGINAL_WEB_LOGIN_STAGE_DB_OPEN');\n"
+        "        await seedOriginalQaCompanies(webQaDb,p,auth.epoch,",1)
+    block+="sstLoginTrace.debugPrint('ORIGINAL_WEB_LOGIN_STAGE_READY');\n        "
+    return "import 'package:flutter/foundation.dart' as sstLoginTrace;\n"+s[:start]+block+s[end:]
+
+def self_test_login_trace():
+    fixture="""final p=await NeonOriginalSession.login(username.trim(),password);
+        await AppDatabase.activateUser(user.id,migrateLegacy:false);
+        await seedOriginalQaCompanies(await AppDatabase.instance.database,p,auth.epoch,
+          authorized:()=>true);
+        _currentUser=user;
+        await _writeIdentitySettings();
+        NeonOriginalLibraryBinding.bind(NeonOriginalSession.auth!);
+        return user;"""
+    out=trace_web_login(fixture)
+    for phase in ['AUTH','ACTIVATE','SEED','DB_OPEN','IDENTITY','SETTINGS','LIBRARY','READY']:
+        assert out.count('ORIGINAL_WEB_LOGIN_STAGE_'+phase+"'")==1
+    assert 'seedOriginalQaCompanies(webQaDb,p,auth.epoch,' in out
+    print('ORIGINAL_WEB_LOGIN_TRACE_SELF_TEST_OK')
+
 def apply(root):
     main=root/'lib/main.dart'
     pub=root/'pubspec.yaml'
@@ -135,6 +179,8 @@ def apply(root):
             continue
         original=p.read_text(encoding='utf-8')
         value=change_main(original) if p==main else original
+        if p.relative_to(root/'lib').as_posix()=='services/auth_service.dart':
+            value=trace_web_login(value)
         ui=p.name in ('login_screen.dart','splash_screen.dart')
         value=guard_platform(value,windows_layout=ui)
         if value!=original:changed[p]=value
@@ -146,6 +192,7 @@ def apply(root):
 if __name__=='__main__':
     self_test_guards()
     self_test_pin()
+    self_test_login_trace()
     p=argparse.ArgumentParser()
     p.add_argument('app',type=Path,nargs='?')
     p.add_argument('--self-test',action='store_true')
