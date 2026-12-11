@@ -1,0 +1,87 @@
+name: SST - homologacao email PDF sem envio real
+on:
+  push:
+    branches: ['feature/sst-email-relatorios']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --version
+      - run: node --test central_neon/original-report-email*.test.mjs central_neon/neon-functions-adapter-v1.test.mjs
+      - run: node --check central_neon/neon-functions-entry-v1.mjs
+
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - name: Testar transporte original Dart isolado
+        run: |
+          mkdir -p /tmp/sst-report-qa
+          cp feature_sources/neon_device_auth_v1.dart feature_sources/neon_sync_transport_v1.dart feature_sources/neon_original_report_email_test_v1.dart /tmp/sst-report-qa/
+          cd /tmp/sst-report-qa
+          printf 'name: sst_report_qa\nenvironment:\n  sdk: ">=3.0.0 <4.0.0"\ndependencies:\n  crypto: 3.0.6\n' > pubspec.yaml
+          dart pub get
+          dart run neon_original_report_email_test_v1.dart
+      - name: Testar adaptacao da tela original
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,'tools')
+          from patch_neon_original_entry_qa_v1 import bind_original_report_email, bind_original_report_history
+          s='class ReportEmailService {\n    final db = AppDatabase.instance;\n}'
+          a=bind_original_report_email(s)
+          assert a.index('if (neonOriginalQa)') < a.index('final db = AppDatabase.instance;')
+          assert 'session.originalReportEmail(companyId' in a
+          try: bind_original_report_email('bad')
+          except ValueError: pass
+          else: raise AssertionError('unrecognized source accepted')
+          from pathlib import Path
+          from patch_neon_original_entry_qa_v1 import bind_original_report_history_screen
+          original=Path('build_sources/v3.29.115-document-dispatch/document_delivery_service.dart').read_text()
+          multi=Path('tools/patch_multi_report_recipients_v329120.py').read_text()
+          start=multi.index("new='''  static Future<String> send({")+len("new='''")
+          end=multi.index("'''",start)
+          old_start=original.index('  static Future<String> send({')
+          old_end=original.index('  static Future<List<Map<String, dynamic>>> history(',old_start)
+          service=original[:old_start]+multi[start:end]+original[old_end:]
+          result=bind_original_report_history(service)
+          assert 'originalReportEmailHistory(companyId)' in result
+          assert 'session.originalReportEmail(companyId' in result
+          assert 'ReportRecipients.parse(to, cc)' in result
+          assert result.index('if (neonOriginalQa)') < result.index('final requestId = const Uuid().v4();')
+          screen=Path('build_sources/v3.29.115-document-dispatch/document_dispatch_center_screen.dart').read_text()
+          assert 'Histórico de e-mails indisponível' in bind_original_report_history_screen(screen)
+          try: bind_original_report_history('bad')
+          except ValueError: pass
+          else: raise AssertionError('unrecognized service accepted')
+          PY
+
+  dependency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar dependencia SMTP exata e importacao sem envio
+        run: |
+          VERSION="$(node -p "require('./central_neon/package.json').dependencies.nodemailer")"
+          mkdir -p /tmp/sst-mail-dep
+          cd /tmp/sst-mail-dep
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund --save-exact "nodemailer@$VERSION"
+          node --input-type=module -e "import nodemailer from 'nodemailer'; if(typeof nodemailer.createTransport!=='function')process.exit(1); const t=nodemailer.createTransport({streamTransport:true,buffer:true}); const r=await t.sendMail({from:'qa@example.invalid',to:'qa@example.invalid',subject:'Local QA',text:'No network',attachments:[{filename:'qa.pdf',content:Buffer.from('%PDF-1.7')}]}); if(!Buffer.isBuffer(r.message)||!r.message.toString().includes('qa.pdf'))process.exit(1); t.close(); console.log('SMTP_MIME_LOCAL_OK');"

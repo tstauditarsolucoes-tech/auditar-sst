@@ -444,6 +444,63 @@ class NeonDeviceAuth {
     if(events.any((x)=>x is! Map||x['userName'] is! String||x['at'] is! String||!const ['record_sync','record_delete'].contains(x['action'])||x['entityType'] is! String))_denied('invalid_response');
     return d;
   }
+
+  Future<List<Map<String,dynamic>>> originalReportEmailHistory(String selectedCompanyId)async{
+    final p=_profile;
+    if(p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final matches=p.companies.where((c)=>c.id==selectedCompanyId||c.legacyId==selectedCompanyId).toList();
+    if(matches.length!=1)_denied('forbidden');
+    final company=matches.single.id;
+    final r=await _companyRead(company,'/reports/email/history');
+    final rows=r['items'];
+    if(r['companyId']!=company||rows is! List||rows.length>50||rows.any((x)=>x is! Map||
+      !const ['requestId','inspectionId','to','cc','fileName','createdAt'].every((k)=>x[k] is String)||
+      !const ['SENT','SENDING','UNKNOWN'].contains(x['status'])||
+      DateTime.tryParse(x['createdAt'] as String)==null||
+      (x['finishedAt']!=null&&(x['finishedAt'] is! String||DateTime.tryParse(x['finishedAt'] as String)==null))))_denied('invalid_response');
+    return rows.map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+  }
+
+  // Original report dispatch, through the authenticated central only.
+  // Identical bytes/recipients/inspection produce the same request ID even
+  // after a restart or on another platform. No automatic retry or fallback.
+  Future<Map<String,dynamic>> originalReportEmail(String selectedCompanyId,{
+    required String inspectionId,required String to,required String cc,
+    required String fileName,required Uint8List bytes})async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final matches=p.companies.where((c)=>(c.id==selectedCompanyId||c.legacyId==selectedCompanyId)&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(selectedCompanyId.isEmpty||matches.length!=1)_denied('forbidden');
+    final company=matches.single;
+    final recipient=to.trim().toLowerCase(),copy=cc.trim().toLowerCase();
+    final normalizedCopy=copy==recipient?'':copy;
+    final email=RegExp(r'^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$');
+    if(inspectionId.trim()!=inspectionId||inspectionId.isEmpty||inspectionId.length>120||
+       recipient.length>254||!email.hasMatch(recipient)||normalizedCopy.length>254||(normalizedCopy.isNotEmpty&&!email.hasMatch(normalizedCopy))||
+       fileName.trim()!=fileName||fileName.length>164||RegExp(r'[/\\\x00-\x1f\x7f]').hasMatch(fileName)||!fileName.toLowerCase().endsWith('.pdf')||
+       bytes.length<75||bytes.length>7500000||ascii.decode(bytes.sublist(0,5),allowInvalid:true)!='%PDF-')_denied('invalid_request');
+    _claims(t);
+    final frozen=Uint8List.fromList(bytes);
+    final requestId='report-'+sha256.convert(utf8.encode(jsonEncode([company.id,inspectionId,recipient,normalizedCopy,fileName,sha256.convert(frozen).toString()]))).toString();
+    final body=jsonEncode({'companyId':company.id,'inspectionId':inspectionId,'requestId':requestId,'to':recipient,'cc':normalizedCopy,'fileName':fileName,'pdfBase64':base64Encode(frozen)});
+    CentralResponse res;
+    // The existing extended-duration HTTPS sender is also suitable for a PDF.
+    // This does not change or call any AI operation.
+    try{res=await _aiSend('POST',origin.replace(path:'/api/v1/companies/'+company.id+'/reports/email'),t,body).timeout(const Duration(seconds:75));}
+    catch(_){_denied('email_unconfirmed_check_history');}
+    if(g!=_generation||_profile?.account!=p.account||!(_profile?.companies.any((c)=>c.id==company.id)??false))_denied('session_closed');
+    if(res.status==401){logout();_denied('authentication_required');}
+    if(res.status==403)_denied('forbidden');
+    if(res.status==400)_denied('invalid_request');
+    if(res.status==409||res.status>=500)_denied('email_unconfirmed_check_history');
+    if(res.status!=200)_denied('request_failed');
+    try{
+      final d=jsonDecode(res.body);
+      if(d is! Map<String,dynamic>||d['ok']!=true||d['message'] is! String||(d.containsKey('duplicate')&&d['duplicate'] is! bool)||(d.containsKey('historyPending')&&d['historyPending'] is! bool))_denied('email_unconfirmed_check_history');
+      return d;
+    }on CentralSyncException{rethrow;}catch(_){_denied('email_unconfirmed_check_history');}
+  }
+
   // Original GS AI: preserve its fields; resolve local company IDs against the
   // current individual session. Never silently retry or use the old endpoint.
   Future<Map<String,dynamic>> originalAi(String selectedCompanyId,Map<String,dynamic> payload)async{

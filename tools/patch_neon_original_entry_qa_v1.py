@@ -159,11 +159,107 @@ def bind_original_inspection_finalization(source):
     replacement="NeonOriginalInspectionInsert.updateFinalData("+m['db']+", 'inspections',"
     return source[:offset]+body[:m.start()]+replacement+body[m.end():]+tail[end.start():]
 
+
+def bind_original_report_email(source):
+    # Preserve the original dialog and report generation; intercept only the
+    # report service before reading the legacy URL/key.
+    marker="    final db = AppDatabase.instance;"
+    if source.count(marker)!=1 or "class ReportEmailService" not in source:
+        raise ValueError('Unrecognized original report email service')
+    code="""    if (neonOriginalQa) {
+      final session = NeonOriginalSession.auth;
+      if (session == null) throw StateError('Entre novamente na sua conta Auditar.');
+      try {
+        final result = await session.originalReportEmail(companyId,
+          inspectionId: inspectionId, to: to, cc: cc, fileName: fileName, bytes: bytes);
+        if (result['historyPending'] == true) {
+          return 'PDF aceito pelo provedor; histórico pendente. Não repita o envio.';
+        }
+        return result['message'] as String;
+      } catch (_) {
+        throw StateError('Envio não confirmado. Confira o histórico antes de repetir. Não há reenvio automático.');
+      }
+    }
+"""
+    return IMPORT+'\n'+source.replace(marker,code+marker,1)
+
+
+
+def bind_original_report_history(source):
+    # Reuse the existing Central de documentos and its history tab.
+    if 'class DocumentDeliveryService' not in source or 'ReportRecipients.parse(to, cc)' not in source:
+        raise ValueError('Original multi-recipient delivery service not recognized')
+    source=inject(source,
+      r'static Future<List<Map<String,\s*dynamic>>>\s+history\(\s*String companyId\s*,?\s*\)\s*async\s*\{',
+      """    if (neonOriginalQa) {
+      final session = NeonOriginalSession.auth;
+      if (session == null) throw StateError('Entre novamente na sua conta Auditar.');
+      final items = await session.originalReportEmailHistory(companyId);
+      if (!identical(session, NeonOriginalSession.auth)) throw StateError('Sessão encerrada.');
+      return items.map((r) => <String, dynamic>{
+        ...r, 'documentId': r['inspectionId'], 'title': r['fileName'],
+        'error': r['status'] == 'UNKNOWN' ? 'Envio não confirmado; não repetir automaticamente.'
+          : r['status'] == 'SENDING' ? 'Reserva em processamento ou pendente.'
+          : 'Aceito pelo provedor; recebimento não confirmado.',
+      }).toList();
+    }""")
+    # Same recipients as the original; central ledger replaces obsolete local UUIDs.
+    source=inject(source,r'static Future<String> send\(\{[^;]*?\}\)\s*async\s*\{',
+      """    if (neonOriginalQa) {
+      final session = NeonOriginalSession.auth;
+      if (session == null || !NeonOriginalSession.canAccess(companyId)) {
+        throw StateError('Empresa não autorizada.');
+      }
+      final error = ReportRecipients.validationError(to, cc);
+      if (error != null) throw StateError(error);
+      final recipients = ReportRecipients.parse(to, cc);
+      if (recipients.isEmpty) throw StateError('Nenhum destinatário cadastrado.');
+      final frozen = Uint8List.fromList(bytes);
+      var accepted = 0;
+      var pending = false;
+      for (final recipient in recipients) {
+        if (!identical(session, NeonOriginalSession.auth)) break;
+        try {
+          final result = await session.originalReportEmail(companyId,
+            inspectionId: documentId, to: recipient, cc: '', fileName: fileName, bytes: frozen);
+          accepted++;
+          if (result['historyPending'] == true) pending = true;
+        } catch (_) {
+          // Stop the batch on uncertain response; never retry automatically.
+          break;
+        }
+      }
+      if (accepted == 0) throw StateError('Envio não confirmado. Consulte o histórico; não repita automaticamente.');
+      final summary = '$accepted de ' + recipients.length.toString() + ' aceitos pelo provedor.';
+      if (accepted != recipients.length || pending) {
+        throw StateError(summary + ' Confira o histórico antes de repetir.');
+      }
+      return summary + ' Recebimento ainda não confirmado.';
+    }""")
+    return IMPORT+'\n'+source
+
+def bind_original_report_history_screen(source):
+    # Leave existing document list usable even when history is disabled.
+    marker=r'final sent\s*=\s*await DocumentDeliveryService\.history\(c\.id\);'
+    matches=list(re.finditer(marker,source))
+    if len(matches)!=1: raise ValueError('Original document history loader not recognized')
+    m=matches[0]
+    return source[:m.start()]+"""List<Map<String, dynamic>> sent = [];
+    try {
+      sent = await DocumentDeliveryService.history(c.id);
+    } catch (_) {
+      if (!neonOriginalQa) rethrow;
+      if (mounted && company?.id == c.id) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Histórico de e-mails indisponível. Não repita um envio não confirmado.')));
+      }
+    }"""+source[m.end():]
+
 def apply(root,sources):
     lib=root/'lib'; svc=lib/'services'; pilot=lib/'neon_pilot'
     if not (pilot/'neon_device_auth_v1.dart').exists(): raise ValueError('Prepare native sources first')
     files={n:(svc/n).read_text(encoding='utf-8') for n in (
-        'auth_service.dart','ai_assistant_service.dart','apps_script_http.dart',
+        'auth_service.dart','ai_assistant_service.dart','apps_script_http.dart','report_email_service.dart','document_delivery_service.dart',
         'sync_coordinator.dart','web_service_config.dart','offline_knowledge_cloud_service.dart')}
     if any(IMPORT in s for s in files.values()): raise ValueError('Duplicate original QA patch')
     a=files['auth_service.dart']
@@ -279,6 +375,10 @@ def apply(root,sources):
 ''')
     a=inject(a,r'static Future<Map<String,\s*dynamic>> _post\([^;]*?\)\s*async\s*\{',"    if(neonOriginalQa)throw StateError('Rota antiga desabilitada durante a homologação.');")
     a=inject(a,r'static bool get isSignedIn\s*=>', "      neonOriginalQa ? (_currentUser != null && NeonOriginalSession.signedIn) :")
+    files['report_email_service.dart']=bind_original_report_email(files['report_email_service.dart'])
+    files['document_delivery_service.dart']=bind_original_report_history(files['document_delivery_service.dart'])
+    email_screen=lib/'screens/document_dispatch_center_screen.dart'
+    email_screen_source=IMPORT+'\n'+bind_original_report_history_screen(email_screen.read_text(encoding='utf-8'))
     files['auth_service.dart']=a
     a=files['ai_assistant_service.dart']
     a=IMPORT+'\n'+a
@@ -378,6 +478,7 @@ def apply(root,sources):
     users.write_text(us,encoding='utf-8',newline='\n')
     shutil.copyfile(sources/'neon_original_user_directory_v1.dart',lib/'screens/neon_original_user_directory.dart')
     print('ORIGINAL_USERS_SCREEN_BOUND_READ_ONLY_QA')
+    email_screen.write_text(email_screen_source,encoding='utf-8',newline='\n')
     renderer.write_text(report,encoding='utf-8',newline='\n')
     for name,s in files.items(): (svc/name).write_text(s,encoding='utf-8',newline='\n')
     (lib/'main.dart').write_text(main,encoding='utf-8',newline='\n')
