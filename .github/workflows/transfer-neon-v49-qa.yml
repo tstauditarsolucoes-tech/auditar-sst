@@ -1,0 +1,39 @@
+name: SST - transferencia pacote Neon QA verificado
+on:
+  push:
+    branches: ['feature/sst-neon-v49-transfer-20261211']
+    paths: ['.github/workflows/transfer-neon-v49-qa.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  transfer:
+    name: transfer-part-${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - name: Read approved public artifact and verify both digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/tstauditarsolucoes-tech/auditar-sst/actions/artifacts/16538361405/zip > artifact.zip
+          echo '8b9cdb17d1245e17126229c3aafc6bfedcdc6f7f8d624d5a6cfb1792039904c7  artifact.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import base64,hashlib,os,zipfile
+          with zipfile.ZipFile('artifact.zip') as z:
+              assert z.namelist()==['function.zip']
+              raw=z.read('function.zip')
+          assert hashlib.sha256(raw).hexdigest()=='5f57d14a2d33da432e59b31f412f4b064f7106de1408f3d83c31a7073f501cc5'
+          part=int(os.environ['PART'])
+          encoded=base64.b64encode(raw).decode('ascii')
+          for i in range(part*100000,min(len(encoded),(part+1)*100000),1000):
+              print(f'SST_TRANSFER_V49:{i:06d}:{encoded[i:i+1000]}')
+          print(f'SST_TRANSFER_DONE:{part}:{len(encoded)}')
+          PY
