@@ -170,6 +170,62 @@ def self_test_login_trace():
     assert 'seedOriginalQaCompanies(webQaDb,p,auth.epoch,' in out
     print('ORIGINAL_WEB_LOGIN_TRACE_SELF_TEST_OK')
 
+def trace_web_database(s):
+    # Trace only the original database getter. Do not change schema,
+    # callbacks, data, or authentication. Every trace contains a fixed label.
+    m=re.search(r'Future<Database>\s+get\s+database\s+async\s*\{',s)
+    if not m:
+        raise ValueError('Original database getter missing')
+    end=re.search(r'(?m)^  \}',s[m.end():])
+    if not end:
+        raise ValueError('Original database getter end missing')
+    stop=m.end()+end.end()
+    block=s[m.start():stop]
+    phases=[]
+    def mark(match):
+        label=match.group(1).upper()
+        phases.append(label)
+        return match.group(0)+"\n        sstDbTrace.debugPrint('ORIGINAL_WEB_DB_STAGE_"+label+"');"
+    block=re.sub(r'\b(onConfigure|onCreate|onUpgrade|onOpen)\s*:\s*\([^)]*\)\s*async\s*\{',mark,block)
+    if not {'ONCONFIGURE','ONCREATE','ONOPEN'}.issubset(phases):
+        raise ValueError('Original database callback anchors missing')
+    names={'_createSchema','_upgradeSchema','_seedDefaultChecklist','_seedReadyChecklistLibrary',
+           '_seedDefaultSettings','_ensurePerformanceIndexes','_ensureTrainingAttendanceSchema'}
+    def around(match):
+        indent,call,name=match.group(1,2,3)
+        if name not in names:
+            return match.group(0)
+        phase=name[1:].upper()
+        return (indent+"sstDbTrace.debugPrint('ORIGINAL_WEB_DB_STAGE_BEFORE_"+phase+"');\n"+
+                indent+call+"\n"+indent+"sstDbTrace.debugPrint('ORIGINAL_WEB_DB_STAGE_AFTER_"+phase+"');")
+    block=re.sub(r'(?m)^([ \t]*)(await\s+(_\w+)\([^;\n]*\);)[ \t]*$',around,block)
+    return "import 'package:flutter/foundation.dart' as sstDbTrace;\n"+s[:m.start()]+block+s[stop:]
+
+def self_test_database_trace():
+    source="""class AppDatabase {
+  Future<Database> get database async {
+    _db = await openDatabase(path,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: (db, version) async {
+        await _createSchema(db);
+        await _seedDefaultChecklist(db);
+      },
+      onOpen: (db) async {
+        await _seedDefaultChecklist(db);
+      });
+    return _db!;
+  }
+}"""
+    out=trace_web_database(source)
+    assert 'ORIGINAL_WEB_DB_STAGE_ONCONFIGURE' in out
+    assert 'ORIGINAL_WEB_DB_STAGE_ONCREATE' in out
+    assert 'ORIGINAL_WEB_DB_STAGE_ONOPEN' in out
+    assert out.count('ORIGINAL_WEB_DB_STAGE_AFTER_SEEDDEFAULTCHECKLIST')==2
+    assert "await db.execute('PRAGMA foreign_keys = ON');" in out
+    print('ORIGINAL_WEB_DB_TRACE_SELF_TEST_OK')
+
 def apply(root):
     main=root/'lib/main.dart'
     pub=root/'pubspec.yaml'
@@ -181,6 +237,8 @@ def apply(root):
         value=change_main(original) if p==main else original
         if p.relative_to(root/'lib').as_posix()=='services/auth_service.dart':
             value=trace_web_login(value)
+        if p.relative_to(root/'lib').as_posix()=='database.dart':
+            value=trace_web_database(value)
         ui=p.name in ('login_screen.dart','splash_screen.dart')
         value=guard_platform(value,windows_layout=ui)
         if value!=original:changed[p]=value
@@ -193,6 +251,7 @@ if __name__=='__main__':
     self_test_guards()
     self_test_pin()
     self_test_login_trace()
+    self_test_database_trace()
     p=argparse.ArgumentParser()
     p.add_argument('app',type=Path,nargs='?')
     p.add_argument('--self-test',action='store_true')
