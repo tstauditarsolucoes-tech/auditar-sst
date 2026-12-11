@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
+import 'package:signature/signature.dart';
 import '../database.dart';
 import '../models.dart';
 import '../services/auth_service.dart';
@@ -29,6 +30,7 @@ class _SstActivityPhotoScreenState extends State<SstActivityPhotoScreen> {
   DateTime date = DateTime.now();
   Directory? directory;
   List<File> archive = [];
+  Uint8List? signature;
   bool busy = true;
   String? failure;
   bool get allowed => owner.isNotEmpty && owner != 'null' &&
@@ -83,6 +85,12 @@ class _SstActivityPhotoScreenState extends State<SstActivityPhotoScreen> {
         duration.text = raw['duration'] as String;
         participants.text = raw['participants'] as String;
         photos.addAll(items);
+        final mark = raw['signature'];
+        if (mark is String && mark.isNotEmpty) {
+          final bytes = base64Decode(mark);
+          if (bytes.length > 1024*1024) throw const FormatException('Assinatura excede o limite.');
+          signature = bytes;
+        }
       }
       await refreshArchive();
     } catch (e) {
@@ -102,6 +110,7 @@ class _SstActivityPhotoScreenState extends State<SstActivityPhotoScreen> {
     'location': location.text, 'responsible': responsible.text,
     'duration': duration.text, 'participants': participants.text,
     'photos': photos.map((p) => {'bytes': base64Encode(p.bytes), 'caption': p.caption}).toList(),
+    'signature': signature == null ? null : base64Encode(signature!),
   };
   Future<void> atomicWrite(String name, List<int> bytes) async {
     requireScope();
@@ -133,7 +142,7 @@ class _SstActivityPhotoScreenState extends State<SstActivityPhotoScreen> {
     final caption = await askCaption('Fotografia ' + (photos.length+1).toString());
     if (caption == null || !mounted) return;
     requireScope();
-    setState(() => photos.add(SstActivityPhoto(bytes,caption)));
+    setState(() { photos.add(SstActivityPhoto(bytes,caption)); signature=null; });
     await saveDraft();
   });
   Future<String?> askCaption(String initial) async {
@@ -160,8 +169,42 @@ class _SstActivityPhotoScreenState extends State<SstActivityPhotoScreen> {
     if (raw.isNotEmpty && count == null) throw StateError('Informe um número válido de participantes.');
     return SstActivityPhotoPdf.generate(company: widget.company.name, activity: activity,
       date: date, location: location.text, responsible: responsible.text,
-      duration: duration.text, participants: count, photos: photos);
+      duration: duration.text, participants: count, photos: photos, signature: signature);
   }
+  Future<void> sign() => perform(() async {
+    // Require complete metadata and renderable evidence before taking the signature.
+    await pdf();
+    requireScope();
+    if (!mounted) return;
+    final controller = SignatureController(penStrokeWidth: 3,
+      penColor: Colors.black, exportBackgroundColor: Colors.white);
+    try {
+      final result = await showDialog<bool>(context: context,
+        barrierDismissible: false, builder: (ctx) => AlertDialog(
+          title: const Text('Assinatura manuscrita'),
+          content: SizedBox(width: 360, child: Column(mainAxisSize: MainAxisSize.min,children:[
+            Text('Responsável declarado: '+responsible.text),
+            const Text('O traço registra a assinatura manuscrita informada. Não comprova identidade nem é assinatura digital certificada.'),
+            const SizedBox(height: 8),
+            SizedBox(height: 160,child:Signature(controller:controller,backgroundColor:Colors.white)),
+            TextButton(onPressed:controller.clear,child:const Text('Limpar')),
+          ])),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),
+            FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar')),
+          ],
+        ));
+      if(result!=true||!mounted)return;
+      requireScope();
+      if(controller.isEmpty)throw StateError('Desenhe a assinatura.');
+      final bytes=await controller.toPngBytes();
+      requireScope();
+      if(bytes==null||bytes.isEmpty||bytes.length>1024*1024)throw StateError('Assinatura inválida.');
+      if(!mounted)return;
+      setState(()=>signature=bytes);
+      await saveDraft();
+    } finally {controller.dispose();}
+  });
   Future<void> preview() => perform(() async {
     final data = await pdf();
     requireScope();
@@ -196,13 +239,14 @@ class _SstActivityPhotoScreenState extends State<SstActivityPhotoScreen> {
     requireScope();
     setState(() {
       activity=SstActivityPhotoPdf.categories.first;date=DateTime.now();
-      location.clear();responsible.clear();duration.clear();participants.clear();photos.clear();
+      location.clear();responsible.clear();duration.clear();participants.clear();photos.clear();signature=null;
     });
     await saveDraft();
   });
   Widget field(TextEditingController ctrl,String label,{int max=120,bool numeric=false}) =>
     TextField(controller:ctrl,enabled:!busy,maxLength:max,
       keyboardType:numeric?TextInputType.number:TextInputType.text,
+      onChanged: (_) { if(signature!=null)setState(()=>signature=null); },
       decoration:InputDecoration(labelText:label,border:const OutlineInputBorder()));
   @override
   Widget build(BuildContext context) {
@@ -221,13 +265,13 @@ class _SstActivityPhotoScreenState extends State<SstActivityPhotoScreen> {
         DropdownButtonFormField<String>(value:activity,isExpanded:true,
           decoration:const InputDecoration(labelText:'Atividade',border:OutlineInputBorder()),
           items:SstActivityPhotoPdf.categories.map((s)=>DropdownMenuItem(value:s,child:Text(s))).toList(),
-          onChanged:busy?null:(v)=>setState(()=>activity=v!)),
+          onChanged:busy?null:(v)=>setState((){activity=v!;signature=null;})),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Data da atividade'),
           subtitle:Text(date.toLocal().toString().split(' ').first),
           trailing:const Icon(Icons.calendar_month),
           onTap:busy?null:() async {
             final d=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(2000),lastDate:DateTime(2100));
-            if(d!=null&&mounted&&allowed)setState(()=>date=d);
+            if(d!=null&&mounted&&allowed)setState((){date=d;signature=null;});
           }),
         field(location,'Local'),field(responsible,'Responsável / instrutor'),
         field(duration,'Carga horária (opcional)',max:60),
@@ -244,14 +288,20 @@ class _SstActivityPhotoScreenState extends State<SstActivityPhotoScreen> {
           ListTile(title:Text(photos[i].caption),subtitle:Text('Foto '+(i+1).toString()),
             onTap:busy?null:()=>perform(() async {
               final caption=await askCaption(photos[i].caption);
-              if(caption!=null&&mounted&&allowed){setState(()=>photos[i]=SstActivityPhoto(photos[i].bytes,caption));await saveDraft();}
+              if(caption!=null&&mounted&&allowed){setState((){photos[i]=SstActivityPhoto(photos[i].bytes,caption);signature=null;});await saveDraft();}
             }),
             trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:busy?null:()=>perform(() async {
-              setState(()=>photos.removeAt(i));await saveDraft();
+              setState((){photos.removeAt(i);signature=null;});await saveDraft();
             }))),
         ])),
         const SizedBox(height:12),
         OutlinedButton(onPressed:busy?null:()=>perform(() async {await saveDraft();notice('Rascunho salvo.');}),child:const Text('Salvar rascunho')),
+        if(signature!=null) ...[
+          const Text('Assinatura registrada para este conteúdo'),
+          Image.memory(signature!,height:70),
+        ],
+        OutlinedButton.icon(onPressed:busy?null:sign,
+          icon:const Icon(Icons.draw),label:Text(signature==null?'Assinar na tela':'Refazer assinatura')),
         OutlinedButton(onPressed:busy?null:preview,child:const Text('Visualizar PDF')),
         FilledButton(onPressed:busy?null:finish,child:const Text('Arquivar PDF')),
         TextButton(onPressed:busy?null:newDraft,child:const Text('Novo registro')),
