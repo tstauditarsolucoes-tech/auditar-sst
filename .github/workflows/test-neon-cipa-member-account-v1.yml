@@ -1,0 +1,36 @@
+name: SST - Minha CIPA candidato SQL de contas
+on:
+  push:
+    branches: ['feature/sst-minha-cipa', 'feature/neon-central-integracao-20261207']
+    paths:
+      - 'central_neon/candidates/cipa-member-account*'
+      - '.github/workflows/test-neon-cipa-member-account-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: cipa_qa
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test candidate on disposable database
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d cipa_qa -v ON_ERROR_STOP=1 -f central_neon/candidates/cipa-member-account-fixture-v1.sql
+          sed '/^CREATE OR REPLACE FUNCTION auditar_sst.cipa_member_portal_v2()/,$d' central_neon/migrations/036-cipa-member-profiles.sql | psql -h localhost -U postgres -d cipa_qa -v ON_ERROR_STOP=1
+          psql -h localhost -U postgres -d cipa_qa -v ON_ERROR_STOP=1 -f central_neon/candidates/cipa-member-account-prepare-v1.sql
+          psql -h localhost -U postgres -d cipa_qa -v ON_ERROR_STOP=1 -f central_neon/candidates/cipa-member-account-test-v1.sql

@@ -12,13 +12,13 @@ class CipaMemberPortalScreen extends StatefulWidget {
     this.view, this.sessionVerified=false,
     this.onRefresh, this.onLogout, this.onAcknowledgeMeeting,
     this.onReportProgress, this.onRequestSupport, this.onObserve,
-    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,this.documentDetails,this.correctionDetails,this.profilePhoto,
+    this.onAcknowledgeFeedback, this.onObserveScheduled, this.neonPilot=false,this.meetingDetails,this.documentDetails,this.correctionDetails,this.profilePhoto,this.progressDetails,this.inspectionDetails,
   });
   final String companyName,mandateLabel;
   final CipaMemberView? view;
   final bool sessionVerified,neonPilot;
   final Widget? profilePhoto;
-  final Widget Function(CipaMemberItem item)? meetingDetails,documentDetails,correctionDetails;
+  final Widget Function(CipaMemberItem item)? meetingDetails,documentDetails,correctionDetails,progressDetails,inspectionDetails;
   final Future<void> Function()? onRefresh,onLogout;
   final Future<void> Function(String id)? onAcknowledgeMeeting;
   final Future<void> Function(String id,String note)? onReportProgress,onRequestSupport;
@@ -411,7 +411,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
           actions:(item)=>Wrap(spacing:8,runSpacing:8,children:[
             if(widget.onReportProgress!=null &&
                CipaMemberPortalRules.canReportAction(profile,item)&&(!widget.neonPilot||['Aberta','Em andamento'].contains(item.status)))
-              OutlinedButton.icon(
+              widget.progressDetails!=null?widget.progressDetails!(item):OutlinedButton.icon(
                 onPressed:busy?null:() async {
                   final note=await _askNote('Informar andamento',
                     'Descreva o que mudou. A equipe técnica vai conferir.');
@@ -435,7 +435,7 @@ class _CipaMemberPortalScreenState extends State<CipaMemberPortalScreen> {
           empty:'Nenhuma vistoria programada para você.',
           actions:(item)=>widget.onObserveScheduled==null?
             const SizedBox.shrink():
-            SizedBox(width:double.infinity,child:OutlinedButton.icon(
+            widget.inspectionDetails!=null&&item.status=='Programada'?widget.inspectionDetails!(item):SizedBox(width:double.infinity,child:OutlinedButton.icon(
               onPressed:busy||item.status!='Programada'?null:
                 ()=>_guidedInspection(
                 initialCategory:item.title.replaceFirst('Vistoria: ',''),

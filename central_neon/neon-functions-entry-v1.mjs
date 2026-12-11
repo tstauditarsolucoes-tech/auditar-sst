@@ -14,6 +14,8 @@ const originalUi=panelEnabled?loadEmbeddedOriginalUi({source:originalUiSource,co
 const originalPanel=createOriginalPanelCompatibility({env:process.env,Pool:pg.Pool,jose});
 import {createDeviceTransition} from './device-transition-v1.mjs';
 import {createHostedCipaMember} from './cipa-member-hosted-v1.mjs';
+import {createHostedCipaStaff} from './cipa-staff-hosted-v1.mjs';
+const cipaStaff=createHostedCipaStaff({env:process.env,Pool:pg.Pool,jose});
 const member=createHostedCipaMember({env:process.env,Pool:pg.Pool,jose});
 const deviceTransition=createDeviceTransition({env:process.env,Pool:pg.Pool,jose});
 const adminLogin=createAdminLoginPilot({env:process.env,Pool:pg.Pool,jose});
@@ -33,6 +35,7 @@ export default {async fetch(request){
   const result=await probe(request);
   return Response.json(result.data,{status:result.status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
  }
+ const staff=await cipaStaff(request);if(staff)return staff;
  const cipaMember=await member(request);if(cipaMember)return cipaMember;
  const device=await deviceTransition(request);if(device)return device;
  return handler(request);
