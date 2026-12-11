@@ -3380,7 +3380,7 @@ jobs:
       - name: Preparar pacote identificado e sem diagnostico
         run: |
           python3 tools/package_original_web_v1.py --self-test
-          python3 tools/package_original_web_v1.py --source .qa_web_candidate --destination .qa_web_staged --commit "$GITHUB_SHA" > web-package-manifest.json
+          python3 tools/package_original_web_v1.py --source .qa_web_candidate --destination web-release-staged --commit "$GITHUB_SHA" > web-package-manifest.json
       - name: Validar abertura do candidato sem probe sintetico
         run: |
           npm install --no-save --package-lock=false playwright-core@1.51.1
@@ -3396,12 +3396,12 @@ jobs:
           s=s.replace('ORIGINAL_WEB_LOGIN_RUNTIME_OK — no real authentication or admin verification','WEB_CANDIDATE_LOGIN_UI_OK — no real authentication or admin verification')
           Path('candidate-runner.mjs').write_text(s,encoding='utf-8')
           PY
-          node candidate-runner.mjs .qa_web_staged
+          node candidate-runner.mjs web-release-staged
       - name: Guardar candidato aprovado para homologacao controlada
         uses: actions/upload-artifact@v4
         with:
           name: web-original-vercel-QA-CANDIDATE
-          path: .qa_web_staged/
+          path: web-release-staged/
           if-no-files-found: error
           retention-days: 7
       - name: Guardar evidencias e manifesto
