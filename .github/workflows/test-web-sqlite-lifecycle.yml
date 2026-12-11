@@ -1,0 +1,111 @@
+name: SST - SQLite Web database lifecycle laboratory
+on:
+  push:
+    branches: ['feature/sst-web-original']
+    paths:
+      - '.github/workflows/test-web-sqlite-lifecycle.yml'
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build isolated callback lifecycle fixture
+        run: |
+          flutter create --platforms=web --project-name sst_lifecycle_lab --no-pub .lifecycle
+          cd .lifecycle
+          flutter pub add sqflite_common_ffi_web:1.3.2 sqflite_common_ffi:2.4.7 sqlite3:3.9.3
+          cat > lib/main.dart <<'DART'
+          import 'package:flutter/material.dart';
+          import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+          import 'package:sqflite_common/sqlite_api.dart';
+          import 'package:path/path.dart' as p;
+          void main() {
+            WidgetsFlutterBinding.ensureInitialized();
+            runApp(const MaterialApp(home: Scaffold(body: Text('Isolated SQLite lifecycle'))));
+            runProbe();
+          }
+          Future<void> runProbe() async {
+            var phase = 'factory';
+            try {
+              final factory = databaseFactoryFfiWeb;
+              final name = p.join(await factory.getDatabasesPath(),
+                  'sst-lifecycle-fixture-${DateTime.now().microsecondsSinceEpoch}.db');
+              phase = 'open';
+              final db = await factory.openDatabase(name, options: OpenDatabaseOptions(
+                version: 1,
+                onConfigure: (db) async {
+                  phase = 'configure';
+                  debugPrint('ORIGINAL_WEB_LIFECYCLE_CONFIGURE');
+                  await db.execute('PRAGMA foreign_keys = ON');
+                },
+                onCreate: (db, version) async {
+                  phase = 'create';
+                  debugPrint('ORIGINAL_WEB_LIFECYCLE_CREATE');
+                  for (var i=0; i<24; i++) {
+                    await db.execute('CREATE TABLE fixture_$i (id INTEGER PRIMARY KEY, value TEXT)');
+                  }
+                  phase = 'seed';
+                  debugPrint('ORIGINAL_WEB_LIFECYCLE_SEED');
+                  final batch = db.batch();
+                  for (var i=0; i<100; i++) {
+                    batch.insert('fixture_0', {'id':i,'value':'synthetic'});
+                  }
+                  await batch.commit(noResult:true);
+                },
+                onOpen: (db) async {
+                  phase = 'onOpen';
+                  debugPrint('ORIGINAL_WEB_LIFECYCLE_ON_OPEN');
+                  await db.query('fixture_0');
+                },
+              )).timeout(const Duration(seconds:45));
+              phase = 'transaction';
+              debugPrint('ORIGINAL_WEB_LIFECYCLE_TRANSACTION');
+              await db.transaction((tx) async {
+                await tx.insert('fixture_1', {'id':1,'value':'synthetic'});
+              }).timeout(const Duration(seconds:10));
+              await db.close();
+              phase = 'reopen';
+              final reopened = await factory.openDatabase(name);
+              final rows = await reopened.query('fixture_1');
+              if (rows.length!=1 || rows.single['value']!='synthetic') {
+                throw StateError('Fixture persistence failed');
+              }
+              await reopened.close();
+              await factory.deleteDatabase(name);
+              debugPrint('ORIGINAL_WEB_SQLITE_REOPEN_OK');
+            } catch (e) {
+              debugPrint('ORIGINAL_WEB_SQLITE_REOPEN_FAILED: $phase: ${e.runtimeType}');
+            }
+          }
+          DART
+          dart run sqflite_common_ffi_web:setup --force
+          flutter build web --no-pub
+      - name: Run lifecycle in isolated Chrome
+        run: |
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('tools/test_original_web_runtime_v1.mjs').read_text()
+          check=" assert.equal(report.loginVisible,true,'Original login not accessible; inspect screenshot and runtime errors');"
+          assert s.count(check)==1
+          s=s.replace(check," // Lifecycle lab does not exercise application authentication.")
+          Path('lifecycle-runner.mjs').write_text(s)
+          PY
+          node lifecycle-runner.mjs .lifecycle/build/web
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sqlite-lifecycle-evidence
+          path: .qa_web_diagnostic/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
