@@ -12,8 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      SOURCE_RUN: '48813343109'
-      SOURCE_SHA: 'ea82e072ddf8ca4dc15005ad99d0ad89bf714713'
+      SOURCE_RUN: '48821246756'
+      SOURCE_SHA: 'e7f5efef7ee54e072c9b9d9d00cdb72b46f566c6'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -203,6 +203,7 @@ jobs:
             if(!events.length&&await submit.count()&&await submit.isEnabled()){
               await submit.click({timeout:5000});
             }
+            let reportWelcomeDismissed=false;
             for(let i=0;i<120;i++){
               const sem=await collect();
               const joined=sem.join(' ');
@@ -213,12 +214,25 @@ jobs:
                 });
                 console.log('ROLE_BOOT_STAGE',JSON.stringify({role,elapsedSeconds:i,requests:events.length,sqliteAssets:assets.length,lastStage:stages.at(-1)||null,entering:/Entrando/i.test(joined),loginVisible:/Entrar no Auditar SST/i.test(joined),dbState}));
               }
-              if(events.some(e=>e.path==='/api/v1/auth/device-login')&&!/Entrar no Auditar SST/i.test(joined)&&/empresas|vistorias|biblioteca|painel|in.cio/i.test(joined))break;
+              // The original first-run welcome is modal and must be dismissed
+              // by an actual UI action before asserting the original home.
+              if(stages.includes('ORIGINAL_WEB_LOGIN_STAGE_READY')&&/Bem-vindo ao Auditar SST/i.test(joined)&&/Pular tutorial/i.test(joined)){
+                if(!reportWelcomeDismissed){
+                  const skip=page.getByRole('button',{name:'Pular tutorial',exact:true}).first();
+                  await skip.click({timeout:10000});
+                  reportWelcomeDismissed=true;
+                  console.log('ORIGINAL_WELCOME_DISMISSED',role);
+                }
+                await page.waitForTimeout(1000);
+                continue;
+              }
+              if(events.some(e=>e.path==='/api/v1/auth/device-login')&&!/Entrar no Auditar SST/i.test(joined)&&!/Bem-vindo ao Auditar SST/i.test(joined)&&/empresas|vistorias|biblioteca|painel|in.cio/i.test(joined))break;
               await page.waitForTimeout(1000);
             }
             const words=(report.semantics||[]).join(' ');
             assert.ok(events.some(e=>e.path==='/api/v1/auth/device-login'),'Original login did not call synthetic endpoint');
             assert.doesNotMatch(words,/Entrar no Auditar SST/i,'Original login screen remained visible');
+            assert.doesNotMatch(words,/Bem-vindo ao Auditar SST/i,'Welcome modal remained visible');
             assert.match(words,/empresas|vistorias|biblioteca|painel|in.cio/i,'Original home not visible');
             assert.ok(stages.includes('ORIGINAL_WEB_LOGIN_STAGE_READY'),'Original login did not finish all instrumented stages');
             assert.equal(errors.length,0);
