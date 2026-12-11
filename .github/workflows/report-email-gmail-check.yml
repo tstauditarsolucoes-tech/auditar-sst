@@ -1,0 +1,60 @@
+name: Auditar SST - teste controlado Gmail com PDF
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Digite CONFIRMO PDF DE TESTE para enviar somente ao proprio remetente'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: auditar-report-mail-self-test
+  cancel-in-progress: false
+jobs:
+  self-test:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.confirmation == 'CONFIRMO PDF DE TESTE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: auditar-email
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Gerar PDF sintetico sem dados de clientes
+        run: |
+          node --input-type=module -e "import {makeSyntheticReportPdf} from './central_neon/original-report-email-qa-payload-v1.mjs'; import {writeFileSync} from 'node:fs'; writeFileSync('/tmp/auditar-sst-qa.pdf',makeSyntheticReportPdf(),{mode:0o600});"
+      - name: Enviar uma vez somente ao proprio Gmail
+        env:
+          AUDITAR_GMAIL: ${{ secrets.SST_PANEL_MAIL_FROM }}
+          AUDITAR_APP_PASSWORD: ${{ secrets.SST_GMAIL_APP_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, re, ssl, smtplib, hashlib
+          from pathlib import Path
+          from email.message import EmailMessage
+          from email.utils import formataddr
+          sender = os.environ.get('AUDITAR_GMAIL','').strip()
+          password = ''.join(os.environ.get('AUDITAR_APP_PASSWORD','').split())
+          if not re.fullmatch(r'[A-Za-z0-9._+-]+@gmail\.com',sender,re.I) or not re.fullmatch(r'[A-Za-z0-9]{16}',password):
+              raise SystemExit('MAIL_CONFIGURATION_REQUIRED')
+          pdf = Path('/tmp/auditar-sst-qa.pdf').read_bytes()
+          if not pdf.startswith(b'%PDF-') or len(pdf)>10000:
+              raise SystemExit('INVALID_SYNTHETIC_PDF')
+          msg = EmailMessage()
+          msg['From'] = formataddr(('Auditar Soluções - SST',sender))
+          msg['To'] = sender
+          msg['Subject'] = 'Auditar SST - Homologação de anexo PDF'
+          msg['Message-ID'] = '<auditar-report-qa-'+os.environ['GITHUB_RUN_ID']+'@gmail.com>'
+          msg.set_content('Teste controlado do anexo PDF. Documento sintetico, sem dados de clientes. Confirme o recebimento e a abertura do arquivo.')
+          msg.add_attachment(pdf,maintype='application',subtype='pdf',filename='Auditar_SST_Teste_QA.pdf')
+          try:
+              with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=20) as smtp:
+                  smtp.login(sender,password)
+                  if smtp.send_message(msg,from_addr=sender,to_addrs=[sender]):
+                      raise RuntimeError('unconfirmed')
+          except Exception:
+              raise SystemExit('PDF_SMTP_UNCONFIRMED: nao repetir sem conferir a caixa de entrada')
+          print('PDF_SMTP_ACCEPTED: aceito pelo Gmail, recebimento ainda deve ser confirmado.')
+          print('PDF_SHA256:'+hashlib.sha256(pdf).hexdigest())
+          PY
