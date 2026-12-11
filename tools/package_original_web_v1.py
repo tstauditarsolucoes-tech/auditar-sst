@@ -29,7 +29,7 @@ def package(source, destination, config, commit):
     if b'ORIGINAL_WEB_SQLITE_REOPEN_OK' in js:
         raise ValueError('Diagnostic build is not a publication candidate')
     for p in source.rglob('*'):
-        if p.is_symlink() or p.name.startswith('.') or p.suffix.lower() in {'.pem', '.key', '.p12', '.db', '.sqlite', '.sqlite3', '.map'}:
+        if p.is_symlink() or p.name.startswith('.') or p.suffix.lower() in {'.pem', '.key', '.p12', '.db', '.sqlite', '.sqlite3'} or (p.suffix.lower() == '.map' and not p.is_file()):
             raise ValueError('Unexpected deployment entry: ' + p.name)
     settings = json.loads(config.read_text(encoding='utf-8'))
     if settings.get('rewrites', []) != [{'source': '/api/v1/:path*', 'destination': 'https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech/api/v1/:path*'}]:
@@ -39,7 +39,8 @@ def package(source, destination, config, commit):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         stage = Path(tmp) / 'stage'
-        shutil.copytree(source, stage)
+        # Source maps are debugging assets, not runtime files. Never publish them.
+        shutil.copytree(source, stage, ignore=lambda directory, names: [name for name in names if Path(name).suffix.lower() == '.map'])
         shutil.copyfile(config, stage / 'vercel.json')
         manifest = {p.relative_to(stage).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in sorted(stage.rglob('*')) if p.is_file()}
@@ -104,7 +105,10 @@ def self_test():
         (source / 'sqlite3.wasm').unlink()
         rejects('Missing Web asset')
         (source / 'sqlite3.wasm').write_text('fixture')
+        (source / 'flutter.js.map').write_text('debug only')
         result = package(source, root / 'valid', config, 'a' * 40)
+        assert (source / 'flutter.js.map').is_file()
+        assert not (root / 'valid' / 'flutter.js.map').exists()
         assert result['project'] == PROJECT and len(result['sha256']) == 6
         assert (root / 'valid' / 'vercel.json').is_file()
         staged = root / 'valid'
@@ -117,6 +121,9 @@ def self_test():
             else:
                 raise AssertionError('Expected verification rejection: ' + message)
         rejects_verify('identity', commit='b' * 40)
+        (staged / 'flutter.js.map').write_text('forbidden debug asset')
+        rejects_verify('Unexpected deployment entry')
+        (staged / 'flutter.js.map').unlink()
         (staged / 'main.dart.js').write_text(ORIGIN + ' modified')
         rejects_verify('checksum mismatch')
         (staged / 'main.dart.js').write_text(ORIGIN)
@@ -125,7 +132,7 @@ def self_test():
         (staged / 'extra.txt').unlink()
         (staged / 'sqlite3.wasm').unlink()
         rejects_verify('checksum mismatch')
-    print('WEB_PACKAGE_SELF_TEST_OK: package and verification; 8 rejection scenarios; synthetic assets only')
+    print('WEB_PACKAGE_SELF_TEST_OK: package and verification; 9 rejection scenarios and source-map exclusion; synthetic assets only')
 
 
 if __name__ == '__main__':
