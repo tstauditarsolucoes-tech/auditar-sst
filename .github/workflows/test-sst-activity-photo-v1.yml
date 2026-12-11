@@ -1,0 +1,40 @@
+name: SST - Registro fotografico (QA isolada)
+on:
+  push:
+    branches: [feature/sst-registro-fotografico]
+    paths:
+      - 'feature_sources/sst_activity_photo_*'
+      - 'tools/patch_sst_activity_photo_v1.py'
+      - '.github/workflows/test-sst-activity-photo-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verificar rota da Central
+        run: python3 tools/patch_sst_activity_photo_v1.py --self-test
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.5'
+      - name: Preparar teste isolado sem dados reais
+        run: |
+          set -euo pipefail
+          flutter create --empty --platforms=android --project-name sst_photo_qa /tmp/sst_photo_qa
+          mkdir -p /tmp/sst_photo_qa/lib/screens /tmp/sst_photo_qa/lib/services /tmp/sst_photo_qa/test
+          cp feature_sources/sst_activity_photo_pdf_v1.dart /tmp/sst_photo_qa/lib/services/sst_activity_photo_pdf.dart
+          cp feature_sources/sst_activity_photo_screen_v1.dart /tmp/sst_photo_qa/lib/screens/sst_activity_photo_screen.dart
+          cp feature_sources/sst_activity_photo_pdf_test_v1.dart /tmp/sst_photo_qa/test/sst_activity_photo_pdf_test.dart
+          printf '%s\n' 'class AppDatabase { static String activeUserId = "qa"; }' > /tmp/sst_photo_qa/lib/database.dart
+          printf '%s\n' 'class Company { final String id, name; Company(this.id,this.name); }' > /tmp/sst_photo_qa/lib/models.dart
+          printf '%s\n' 'class AuthService { static bool canAccessCompany(String id) => id.isNotEmpty; }' > /tmp/sst_photo_qa/lib/services/auth_service.dart
+          cd /tmp/sst_photo_qa
+          flutter pub add pdf printing image_picker path_provider
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib/screens/sst_activity_photo_screen.dart lib/services/sst_activity_photo_pdf.dart test/sst_activity_photo_pdf_test.dart
+          flutter test test/sst_activity_photo_pdf_test.dart
