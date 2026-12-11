@@ -3,6 +3,7 @@ import {createOriginalReportEmailHistoryRouter} from './original-report-email-hi
 import {createOriginalReportEmailHost} from './original-report-email-host-v1.mjs';
 import {createOriginalReportEmailRouter} from './original-report-email-router-v1.mjs';
 import {createNativeRuntimeCore} from './native-runtime-core.mjs';
+import {createCentralRegistrationHandler} from './registration-central-qa-v1.mjs';
 import {createOriginalAiHost} from './original-ai-host-v2.mjs';
 import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
 import {postgresOptions} from './native-hosting.mjs';
@@ -33,9 +34,12 @@ async function readConfirmation(request){
 }
 export function createNeonFunctionsHandler({env,Pool,jose,preflight=checkNativeDatabase,makeRuntime=createNativeRuntimeCore,makeAuth=createNeonAuthAdapter,makeObjectStorage=null,makeObjectBridge=createExternalReportObjectBridge,makePhotoBridge=createExternalPhotoObjectBridge,makeInternalBridge=createInternalMediaObjectBridge,makeDatabase=createSstDatabase,makeLegacyRead=createLegacyReadRouter,aiPrivacyPolicy=null,aiPgrResolver=null,makeAiHost=createOriginalAiHost,makeKnowledge=createKnowledgeReportsRouter,reportMailTransport=null,reportMailFetcher=fetch}){
  let auth;
+ const registration=createCentralRegistrationHandler({env,Pool,jose,preflight,makeAuth,makeDatabase});
  return async request=>{
   const u=new URL(request.url);
   if(u.origin!==origin)return reply(403,{ok:false,error:'invalid_origin'});
+  const registrationResponse=await registration(request);
+  if(registrationResponse)return registrationResponse;
   const enabled=env.NEON_BRANCH_ID===branch&&env.SST_ENVIRONMENT==='homologacao'&&env.SST_NATIVE_ENABLED==='true'&&env.SST_NEON_FUNCTIONS_ENABLED==='true';
   if(['/', '/api/health','/api/v1/health'].includes(u.pathname)&&!u.search&&request.method==='GET')return reply(200,{ok:true,service:'auditar-sst',environment:'homologacao',host:'neon-functions',revision:'native-qa-v1',configured:enabled,apiEnabled:false,storageEnabled:false});
   // The only write pilot is an explicitly enabled shadow-copy verification.
