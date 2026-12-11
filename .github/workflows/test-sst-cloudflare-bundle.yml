@@ -5,6 +5,9 @@ on:
     paths:
       - 'central_neon/**'
       - '.github/workflows/test-sst-cloudflare-bundle.yml'
+  pull_request:
+    branches: ['feature/neon-central-integracao-20261207']
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
