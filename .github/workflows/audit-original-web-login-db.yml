@@ -25,7 +25,7 @@ jobs:
           import re
           root=Path('app/Auditar_SST_v1_5_dashboard/lib')
           for name,patterns in {
-              'database.dart':[r'\b(?:static\s+)?Future<[^\n]+>\s+(?:activateUser|deactivateUser|_initDB|_initDb|_openDatabase|_closeDatabase|_onCreate|_onUpgrade|_onOpen)\s*\(',r'\bFuture<Database>\s+get\s+database\b',r'\bFuture<String>\s+get\s+databaseFilePath\b'],
+              'database.dart':[r'\b(?:static\s+)?Future<[^\n]+>\s+(?:activateUser|deactivateUser|closeForFileOperation|_initDB|_initDb|_openDatabase|_closeDatabase|_onCreate|_onUpgrade|_onOpen|_createSchema|_seedDefaultChecklist|_seedReadyChecklistLibrary|_seedDefaultSettings|_ensurePerformanceIndexes|_ensureTrainingAttendanceSchema|_upgradeSchema|_ensureColumn)\s*\(',r'\bFuture<Database>\s+get\s+database\b',r'\bFuture<String>\s+get\s+databaseFilePath\b'],
               'services/auth_service.dart':[r'\bFuture<void>\s+_writeIdentitySettings\s*\(']
           }.items():
               s=(root/name).read_text(encoding='utf-8')
@@ -39,7 +39,8 @@ jobs:
                       # account identifiers, endpoints, or embedded credentials.
                       print('METHOD',name,s.count('\n',0,m.start())+1,m.group(0))
                       for n,line in enumerate(body.splitlines(),s.count('\n',0,start)+1):
-                          if re.search(r'\b(await|transaction|onCreate|onUpgrade|onOpen|openDatabase|databaseFactory|_database|Completer|synchronized|Directory|File|Platform)\b',line):
+                          if re.search(r'\b(await|transaction|batch|commit|onCreate|onUpgrade|onOpen|openDatabase|databaseFactory|_database|Completer|synchronized|Directory|File|Platform)\b',line):
                               clean=re.sub(r"""(['"])(?:\\.|(?!\1).)*\1""",'[literal]',line)
                               print(n,clean[:300])
+                      print('METHOD_COUNTS',m.group(0),'awaits',len(re.findall(r'\bawait\b',body)),'transactions',len(re.findall(r'\.transaction\(',body)),'batch_commits',len(re.findall(r'\.commit\(',body)))
           PY
