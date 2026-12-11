@@ -15,7 +15,15 @@
     "SST_MANAGEMENT_CHECK": "false",
     "SST_MANAGEMENT_DRAFT": "false",
     "SST_PDF_TEXT_EXTRACTION": "false",
-    "SST_R2_SHADOW_ENABLED": "false"
+    "SST_R2_SHADOW_ENABLED": "false",
+    "SST_R2_MEDIA_HTTP_QA": "false",
+    "SST_R2_PROVIDER_RECEIPTS_QA": "false",
+    "SST_R2_RONDA_QA": "false",
+    "SST_R2_EXTERNAL_QA": "false",
+    "SST_R2_QA_NEON_BRANCH_ID": "",
+    "SST_R2_QA_NEON_PROJECT_ID": "",
+    "SST_R2_QA_NEON_ENDPOINT_ID": "",
+    "SST_R2_QA_COMPANY_ID": ""
   },
   "hyperdrive": [
     {
