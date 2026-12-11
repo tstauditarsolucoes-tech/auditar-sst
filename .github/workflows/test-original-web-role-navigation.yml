@@ -1,0 +1,129 @@
+name: SST - Web original synthetic role navigation
+on:
+  push:
+    branches: ['feature/sst-web-original']
+    paths:
+      - '.github/workflows/test-original-web-role-navigation.yml'
+permissions:
+  contents: read
+jobs:
+  role:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ['admin','tecnico']
+    env:
+      QA_ROLE: ${{ matrix.role }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 1206c475125407d34cf62c3bc65ffdbe4b9d5fd2
+          path: approved-static
+          persist-credentials: false
+      - name: Test original login with intercepted synthetic API only
+        run: |
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          mkdir -p role-evidence
+          cat > role-test.mjs <<'JS'
+          import {chromium} from 'playwright-core';
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile} from 'node:fs/promises';
+          import path from 'node:path';
+          const origin='https://auditar-sst-web.vercel.app';
+          const root=path.resolve('approved-static');
+          const role=process.env.QA_ROLE;
+          assert.ok(['admin','tecnico'].includes(role));
+          const email='qa-'+role+'@example.invalid',password='SYNTHETIC-ONLY-123';
+          const account='qa-browser-'+role;
+          const profile={ok:true,account,name:'QA '+role,role,globalLegacyAccess:role==='admin',legacyUserId:'qa-'+role,requiresCompanyAssignment:false,companies:[{id:'00000000-0000-4000-8000-000000000001',name:'EMPRESA SINTETICA QA',legacyId:'qa-company',role:role==='admin'?'auditar_admin':'technician',cnpj:null,city:'Teste',uf:'PI'}]};
+          const token=['e30',Buffer.from(JSON.stringify({sub:account,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'synthetic'].join('.');
+          const response={ok:true,protocol:'sst-sync-v1',epoch:'sst-homologacao-20261208-v1',profile,token};
+          const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.otf':'font/otf','.bin':'application/octet-stream'};
+          const events=[],errors=[];
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--host-resolver-rules=MAP * ~NOTFOUND','--disable-background-networking','--no-proxy-server']});
+          const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:900}});
+          let page;
+          let report={};
+          try{
+            await ctx.route('**/*',async route=>{
+              const req=route.request(),url=new URL(req.url());
+              if(url.origin===origin&&url.pathname.startsWith('/api/')){
+                const routePath=url.pathname,method=req.method();
+                events.push({method,path:routePath});
+                const json=(status,data)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
+                if(routePath==='/api/v1/auth/device-login'&&method==='POST'){
+                  const body=req.postDataJSON();
+                  if(body.email===email&&body.password===password)return json(200,response);
+                  return json(401,{ok:false});
+                }
+                if(routePath==='/api/v1/device/session'&&method==='GET'&&req.headers().authorization==='Bearer '+token)return json(200,response);
+                return json(403,{ok:false,error:'synthetic_fixture_not_implemented'});
+              }
+              if(req.method()!=='GET')return route.abort();
+              let rel;
+              if(url.origin===origin)rel=decodeURIComponent(url.pathname.slice(1))||'index.html';
+              else if(url.hostname==='www.gstatic.com'){
+                const suffix=url.pathname.match(/\/(?:flutter-canvaskit\/[a-f0-9]{40}|canvaskit)\/((?:chromium\/)?canvaskit\.(?:js|wasm))$/)?.[1];
+                if(suffix)rel='canvaskit/'+suffix;
+              }
+              if(!rel)return route.abort();
+              const filename=path.resolve(root,rel);
+              if(!filename.startsWith(root+path.sep))return route.abort();
+              try{return await route.fulfill({status:200,contentType:types[path.extname(filename)]||'application/octet-stream',body:await readFile(filename),headers:{'access-control-allow-origin':origin}});}
+              catch{return route.fulfill({status:404,body:''});}
+            });
+            page=await ctx.newPage();
+            page.on('pageerror',e=>errors.push(e.message.slice(0,500)));
+            const collect=()=>page.evaluate(()=>{
+              const all=[];
+              function scan(root){for(const e of root.querySelectorAll('*')){all.push(e);if(e.shadowRoot)scan(e.shadowRoot);}}
+              scan(document);
+              return all.filter(e=>e.tagName.toLowerCase()==='flt-semantics'||e.hasAttribute('aria-label')).map(e=>[e.getAttribute('aria-label'),e.textContent].filter(Boolean).join(' ').trim()).filter(Boolean).slice(0,150);
+            });
+            await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+            for(let i=0;i<30;i++){
+              const p=page.locator('flt-semantics-placeholder,[aria-label="Enable accessibility"]').first();
+              if(await p.count())try{await p.evaluate(e=>e.click());}catch{}
+              const sem=await collect();
+              if(/senha/i.test(sem.join(' ')))break;
+              await page.waitForTimeout(1000);
+            }
+            const user=page.getByRole('textbox',{name:/usu.rio|e-mail/i}).first();
+            const pass=page.locator('[aria-label="Senha"],input[type="password"]').first();
+            await user.click({timeout:10000});
+            await page.keyboard.type(email);
+            await pass.click({timeout:10000});
+            await page.keyboard.type(password);
+            await page.getByRole('button',{name:'Entrar',exact:true}).first().click({timeout:10000});
+            for(let i=0;i<45;i++){
+              const sem=await collect();
+              report={semantics:sem};
+              const joined=sem.join(' ');
+              if(events.some(e=>e.path==='/api/v1/auth/device-login')&&!/Entrar no Auditar SST/i.test(joined)&&/empresas|vistorias|biblioteca|painel|in.cio/i.test(joined))break;
+              await page.waitForTimeout(1000);
+            }
+            const words=(report.semantics||[]).join(' ');
+            assert.ok(events.some(e=>e.path==='/api/v1/auth/device-login'),'Original login did not call synthetic endpoint');
+            assert.doesNotMatch(words,/Entrar no Auditar SST/i,'Original login screen remained visible');
+            assert.match(words,/empresas|vistorias|biblioteca|painel|in.cio/i,'Original home not visible');
+            assert.equal(errors.length,0);
+            console.log('SYNTHETIC_ROLE_HOME_OK',role);
+          }finally{
+            if(page){
+              await page.screenshot({path:'role-evidence/home.png'}).catch(()=>{});
+              // Do not record typed input values, JWTs, or response bodies.
+              await writeFile('role-evidence/report.json',JSON.stringify({role,events,errors,...report},null,2));
+            }
+            await browser.close();
+          }
+          JS
+          node role-test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-role-${{ matrix.role }}
+          path: role-evidence/
+          if-no-files-found: warn
+          retention-days: 7
