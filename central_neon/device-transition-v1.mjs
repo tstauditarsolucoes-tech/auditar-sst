@@ -9,7 +9,7 @@ import {checkNativeDatabase} from './native-preflight.mjs';
 const origin='https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech';
 const scope=/^\/api\/v1\/companies\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/sync\/(pull|push|publish-inspection)$/;
 const reply=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
-export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase,makeRouter=createNativeRouter,makePanel=createPanelRouter,writeEnabled=false,staffLoginEnabled=false}){
+export function createDeviceTransition({env,Pool,jose,preflight=checkNativeDatabase,makeAuth=createNeonAuthAdapter,makeDatabase=createSstDatabase,makeRouter=createNativeRouter,makePanel=createPanelRouter,writeEnabled=false,staffLoginEnabled=env.SST_DEVICE_STAFF_LOGIN_QA==='true'}){
  return async request=>{
   const u=new URL(request.url),login=u.pathname==='/api/v1/auth/device-login',profile=u.pathname==='/api/v1/device/session',cap=u.pathname==='/api/v1/sync/capabilities',createCompany=u.pathname==='/api/v1/device/companies',users=u.pathname==='/api/v1/device/admin/users',sync=scope.exec(u.pathname);
   const admin=/^\/api\/v1\/panels\/admin\/(overview|business|supervision)$/.exec(u.pathname);
