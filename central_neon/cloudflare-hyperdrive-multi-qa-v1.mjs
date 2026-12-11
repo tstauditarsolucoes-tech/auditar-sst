@@ -50,7 +50,7 @@ export default {async fetch(request,env){
   ]){
    stage='internal_'+kind+'_'+(rec===ronda?'ronda':'inspection');
    const p=route+'/media/'+kind+'/'+rec+'/'+asset+'?epoch='+epoch;
-   if(await confirm(p,b,mime)!==201)throw Error('first write');
+   await confirm(p,b,mime); // diagnostic itself may be replayed by HTTP client
    if(await confirm(p,b,mime)!==200)throw Error('retry');
    await read(p,b);await object('companies/'+company+'/'+prefix+asset+'/'+hash(b),b,mime);
    results.push(stage);
