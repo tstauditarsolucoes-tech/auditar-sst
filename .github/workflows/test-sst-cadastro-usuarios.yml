@@ -1,0 +1,225 @@
+name: SST cadastro original - homologacao API isolada
+on:
+  push:
+    branches: ['feature/sst-cadastro-usuarios']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  registration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check central_neon/native-router.mjs
+      - run: node --test central_neon/native-router.test.mjs central_neon/registration-host-qa-v1.test.mjs central_neon/registration-central-qa-v1.test.mjs central_neon/neon-functions-adapter-v1.test.mjs
+  central-coordination-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: cadastro
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 24facfa2cba5c0a043cc65cedbd83168ab31041e
+          persist-credentials: false
+          path: coordenacao
+      - name: Rehearse minimal central registration integration
+        run: |
+          set -euo pipefail
+          cp cadastro/central_neon/registration-central-qa-v1.mjs cadastro/central_neon/registration-central-qa-v1.test.mjs coordenacao/central_neon/
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('coordenacao/central_neon/neon-functions-adapter-v1.mjs')
+          s=p.read_text(encoding='utf-8')
+          changes=[
+            ("import {createNativeRuntimeCore} from './native-runtime-core.mjs';",
+             "import {createNativeRuntimeCore} from './native-runtime-core.mjs';\nimport {createCentralRegistrationHandler} from './registration-central-qa-v1.mjs';"),
+            (" let auth;\n return async request=>{",
+             " let auth;\n const registration=createCentralRegistrationHandler({env,Pool,jose,preflight,makeAuth,makeDatabase});\n return async request=>{"),
+            ("  if(u.origin!==origin)return reply(403,{ok:false,error:'invalid_origin'});",
+             "  if(u.origin!==origin)return reply(403,{ok:false,error:'invalid_origin'});\n  const registrationResponse=await registration(request);\n  if(registrationResponse)return registrationResponse;")
+          ]
+          for a,b in changes:
+              assert s.count(a)==1, 'Central anchor changed; manual review required'
+              s=s.replace(a,b,1)
+          p.write_text(s,encoding='utf-8')
+          # Reverse the exact hooks: every other byte of the central source must survive.
+          for a,b in reversed(changes):
+              assert s.count(b)==1
+              s=s.replace(b,a,1)
+          import subprocess
+          original=subprocess.check_output(['git','-C','coordenacao','show','HEAD:central_neon/neon-functions-adapter-v1.mjs'],text=True)
+          assert s==original
+          print('CENTRAL_COORDINATION_HOOKS_PRESERVED')
+          PY
+          cd coordenacao
+          node --check central_neon/neon-functions-adapter-v1.mjs
+          node --test central_neon/registration-central-qa-v1.test.mjs central_neon/neon-functions-adapter-v1.test.mjs central_neon/native-router.test.mjs
+  flutter-registration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Analyze actual registration source and run client regression
+        run: |
+          mkdir -p /tmp/sst-registration/lib/neon_pilot /tmp/sst-registration/lib/screens
+          cp feature_sources/neon_device_auth_v1.dart feature_sources/neon_sync_transport_v1.dart feature_sources/neon_original_session_v1.dart feature_sources/neon_original_auth_native_v1.dart feature_sources/neon_original_auth_web_v1.dart feature_sources/neon_browser_transport_v1.dart /tmp/sst-registration/lib/neon_pilot/
+          cp feature_sources/neon_device_auth_test_v1.dart feature_sources/neon_original_company_bootstrap_v1.dart feature_sources/neon_original_company_reconcile_test_v1.dart /tmp/sst-registration/lib/neon_pilot/
+          cp feature_sources/neon_original_user_directory_v1.dart /tmp/sst-registration/lib/screens/
+          cat > /tmp/sst-registration/pubspec.yaml <<'YAML'
+          name: sst_registration_qa
+          environment:
+            sdk: '>=3.4.0 <4.0.0'
+          dependencies:
+            flutter:
+              sdk: flutter
+            crypto: ^3.0.6
+            http: ^1.3.0
+            sqflite_common_ffi: ^2.3.6
+          YAML
+          cd /tmp/sst-registration
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib
+          dart run lib/neon_pilot/neon_device_auth_test_v1.dart
+          dart run lib/neon_pilot/neon_original_company_reconcile_test_v1.dart
+      - name: Validate original company binding contract
+        run: |
+          python -m py_compile tools/patch_neon_original_entry_qa_v1.py
+          PYTHONPATH=tools python - <<'PY'
+          from patch_neon_original_entry_qa_v1 import bind_original_company_update
+          original = """class AppDatabase {
+            Future<void> updateCompany(Company company) async {
+              final db = await database;
+              await db.update('companies', company.toMap(), where: 'id = ?', whereArgs: [company.id]);
+            }
+          }"""
+          patched = bind_original_company_update(original)
+          assert patched.count('AuthService.editOriginalNeonCompany(company.toMap())') == 1
+          assert "await db.update('companies'" in patched
+          try:
+              bind_original_company_update(original.replace("db.update('companies'", "db.update('other'"))
+          except ValueError:
+              pass
+          else:
+              raise AssertionError('Unrecognized writer accepted')
+          from patch_neon_original_entry_qa_v1 import bind_original_company_delete_guard
+          deletion = """class AppDatabase {
+            Future<bool> deleteCompanyIfUnused(String companyId) async {
+              final db=await database;
+              await db.delete('companies',where:'id=?',whereArgs:[companyId]);
+              return true;
+            }
+          }"""
+          patched=bind_original_company_delete_guard(deletion)
+          assert patched.index('if(neonOriginalQa)return false')<patched.index('await db.delete')
+          try:
+              bind_original_company_delete_guard(deletion.replace("db.delete('companies'","db.delete('other'"))
+          except ValueError:
+              pass
+          else:
+              raise AssertionError('Unknown deletion accepted')
+          print('ORIGINAL_COMPANY_DELETE_BINDING_CONTRACT_OK')
+          print('ORIGINAL_COMPANY_EDIT_BINDING_CONTRACT_OK')
+          PY
+  original-company-writer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Assemble original Android source and validate actual company methods
+        run: |
+          bash tools/assemble_android_v32966.sh app/Auditar_SST_v1_5_dashboard
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          from patch_neon_original_entry_qa_v1 import bind_original_company_update,bind_original_company_insert,bind_original_company_delete_guard
+          p=Path('app/Auditar_SST_v1_5_dashboard/lib/database.dart')
+          source=p.read_text(encoding='utf-8')
+          result=bind_original_company_delete_guard(bind_original_company_update(bind_original_company_insert(source)))
+          assert result.count('AuthService.editOriginalNeonCompany(')==1
+          assert result.count('AuthService.registerOriginalNeonCompany(')==1
+          assert result.count('if(neonOriginalQa)return false; // Preserve all local records')==1
+          assert result.index('if(neonOriginalQa)return false; // Preserve all local records')<result.index('final inspectionCount',result.index('Future<bool> deleteCompanyIfUnused'))
+          assert "await txn.delete(" in result
+          print('ACTUAL_ORIGINAL_COMPANY_DELETE_GUARD_OK')
+          print('ACTUAL_ORIGINAL_COMPANY_WRITERS_BOUND_OK')
+          PY
+      - name: Inventory actual company reads and deletions before enabling archive
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path('app/Auditar_SST_v1_5_dashboard/lib')
+          for p in sorted(root.rglob('*.dart')):
+              for n,line in enumerate(p.read_text(encoding='utf-8',errors='replace').splitlines(),1):
+                  if re.search(r'\b(getCompanies|getCompanyById|deleteCompany|archiveCompany|restoreCompany|getAllCompanies)\s*\(|\b(?:FROM|JOIN|UPDATE|DELETE FROM)\s+companies\b|\.(?:query|delete|update)\(\s*[\x27\x22]companies',line,re.I):
+                      if not re.search(r'password|secret|token|api.?key',line,re.I):
+                          print(f'COMPANY_SCOPE_REVIEW {p.relative_to(root)}:{n} {line.strip()[:220]}')
+          PY
+      - name: Inspect original archive and company readers
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          root=Path('app/Auditar_SST_v1_5_dashboard/lib')
+          p=root/'screens/companies_screen.dart'
+          lines=p.read_text(encoding='utf-8').splitlines()
+          for n,line in enumerate(lines,1):
+              if n<=215:
+                  print(f'COMPANY_SCREEN {n}: {line}')
+          p=root/'database.dart'
+          lines=p.read_text(encoding='utf-8').splitlines()
+          for n,line in enumerate(lines,1):
+              if 1360<=n<=1465 or 2295<=n<=2360:
+                  print(f'COMPANY_DB {n}: {line}')
+          PY
+      - name: Inventory original permission and company scope contracts
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path('app/Auditar_SST_v1_5_dashboard/lib')
+          for p in sorted(root.rglob('*.dart')):
+              source=p.read_text(encoding='utf-8',errors='replace')
+              if 'class AuditarUser' in source or p.name in ('auth_service.dart','users_screen.dart'):
+                  print('PERMISSION_SOURCE',p.relative_to(root))
+                  for n,line in enumerate(source.splitlines(),1):
+                      if re.search(r'\bpermissions\b|\bhasPermission\b|\bcanAccessCompany\b|\bcanManage\w+\b|\ballCompanies\b|\bpermissionKeys\b',line,re.I):
+                          if not re.search(r'password|secret|token|api.?key',line,re.I):
+                              print(f'{n}: {line.strip()[:220]}')
+          PY
+  registration-host-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check dedicated Neon host is published but closed
+        run: |
+          set -euo pipefail
+          base=https://br-nameless-hat-beir83ow-cadastroqa.compute.c-9.us-east-2.aws.neon.tech
+          code=$(curl --silent --show-error --max-time 25 --retry 1 --output /tmp/cadastro-health.json --write-out '%{http_code}' "$base/api/health")
+          echo "health HTTP $code"
+          test "$code" = 200
+          python - <<'PY'
+          import json
+          x=json.load(open('/tmp/cadastro-health.json'))
+          assert x['service']=='auditar-sst-cadastro-qa' and x['ok'] is True
+          assert x['configured'] is True and x['writeEnabled'] is False and x['loginEnabled'] is False
+          print('REGISTRATION_QA_HEALTH_CLOSED_OK')
+          PY
+          for route in /api/v1/device/session /api/v1/device/admin/technician-invites /api/v1/device/admin/users; do
+            code=$(curl --silent --show-error --max-time 15 --output /tmp/cadastro-denied.json --write-out '%{http_code}' "$base$route")
+            echo "$route HTTP $code"
+            test "$code" = 503
+            python -c 'import json; assert json.load(open("/tmp/cadastro-denied.json"))["error"]=="homologation_disabled"'
+          done
+          echo REGISTRATION_QA_CLOSED_ROUTES_OK
