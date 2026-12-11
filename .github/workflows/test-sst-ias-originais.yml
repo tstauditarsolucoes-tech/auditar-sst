@@ -1,0 +1,22 @@
+name: SST - IAs originais QA sem provedor real
+on:
+  push:
+    branches: ['feature/sst-ias-originais']
+    paths: ['central_neon/**', '.github/workflows/test-sst-ias-originais.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Testar contrato das 16 modalidades originais sem credenciais
+        working-directory: central_neon
+        run: node --test original-ai-*.test.mjs
