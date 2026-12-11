@@ -35,6 +35,6 @@ jobs:
           printf '%s\n' 'class Company { final String id, name; Company(this.id,this.name); }' > /tmp/sst_photo_qa/lib/models.dart
           printf '%s\n' 'class AuthService { static bool canAccessCompany(String id) => id.isNotEmpty; }' > /tmp/sst_photo_qa/lib/services/auth_service.dart
           cd /tmp/sst_photo_qa
-          flutter pub add pdf printing image_picker path_provider
+          flutter pub add pdf printing image_picker path_provider signature
           flutter analyze --no-fatal-infos --no-fatal-warnings lib/screens/sst_activity_photo_screen.dart lib/services/sst_activity_photo_pdf.dart test/sst_activity_photo_pdf_test.dart
           flutter test test/sst_activity_photo_pdf_test.dart
