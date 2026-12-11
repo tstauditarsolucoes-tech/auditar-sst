@@ -342,6 +342,30 @@ Future<void> main()async{
   await fails(()=>decide('remote-wins',false),'stale_conflict');
   check((await db.query('neon_cursor_v1')).single['cursor']==14,'decisions never advance pull cursor');
   check((await db.query('device_sync_changes')).single['id']=='old-queue','legacy queue untouched after resolution');
+  // A profile-seeded company may appear on the initial sync feed. Reject
+  // divergence before accepting its exact snapshot; do not scan history.
+  Map<String,dynamic> remoteCompany(Map<String,dynamic> payload)=>{'table':'companies',
+   'id':c,'companyId':c,'deleted':false,'serverVersion':22,'payload':payload};
+  final originalCompany=(await db.query('companies')).single;
+  final exact={'id':c,'name':originalCompany['name']};
+  incoming=[remoteCompany({...exact,'name':'different'}),remote('after-company',23)];
+  await fails(()async{await bridge.receivePending(pull);},'historical_record_requires_review');
+  check((await db.query('neon_cursor_v1')).single['cursor']==14,'divergent seed blocks cursor');
+  check((await db.query('inspections',where:'id=?',whereArgs:['after-company'])).isEmpty,'no partial receive');
+  incoming=[remoteCompany({'id':c}),remote('after-company',23)];
+  await fails(()async{await bridge.receivePending(pull);},'historical_record_requires_review');
+  incoming=[remoteCompany({...exact,'unknown_field':'unexpected'}),remote('after-company',23)];
+  await fails(()async{await bridge.receivePending(pull);},'historical_record_requires_review');
+  incoming=[remoteCompany(exact),remote('after-company',23)];
+  final firstCompany=await bridge.receivePending(pull);
+  check(firstCompany['cursor']==23&&firstCompany['applied']==2,'matching seed permits subsequent records');
+  check(jsonEncode((await db.query('companies')).single)==jsonEncode(originalCompany),'company row untouched');
+  check((await db.query('neon_known_v1',where:'table_name=? AND record_id=?',whereArgs:['companies',c])).single['server_version']==22,'confirmed central version');
+  check((await db.query('inspections',where:'id=?',whereArgs:['after-company'])).single['company_id']==old,'subsequent original record received');
+  check((await out.pending()).length==1,'no company or historical enrollment');
+  expectedCursor=23;incoming=[];
+  check((await bridge.receivePending(pull))['applied']==0,'repeat pull is idle');
+  check((await db.query('device_sync_changes')).single['id']=='old-queue','legacy queue still untouched');
   bridge.close();
   print('NEON_ORIGINAL_SAVE_BRIDGE_QA_OK');
  }finally{await db.close();}
