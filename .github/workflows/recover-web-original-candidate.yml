@@ -52,8 +52,8 @@ jobs:
       - name: Package and verify distribution without source maps
         run: |
           python3 tools/package_original_web_v1.py --self-test
-          python3 tools/package_original_web_v1.py --source .qa_web_candidate --destination .qa_web_staged --commit "$SOURCE_SHA" > web-package-manifest.json
-          python3 tools/package_original_web_v1.py --verify .qa_web_staged --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+          python3 tools/package_original_web_v1.py --source .qa_web_candidate --destination web-release-staged --commit "$SOURCE_SHA" > web-package-manifest.json
+          python3 tools/package_original_web_v1.py --verify web-release-staged --manifest web-package-manifest.json --commit "$SOURCE_SHA"
       - name: Check exact staged candidate in isolated Chrome
         run: |
           npm install --no-save --package-lock=false playwright-core@1.51.1
@@ -68,20 +68,28 @@ jobs:
           s=s.replace('ORIGINAL_WEB_LOGIN_RUNTIME_OK — no real authentication or admin verification','WEB_CANDIDATE_LOGIN_UI_OK — no real authentication or admin verification')
           Path('candidate-runner.mjs').write_text(s,encoding='utf-8')
           PY
-          node candidate-runner.mjs .qa_web_staged
-          python3 tools/package_original_web_v1.py --verify .qa_web_staged --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+          node candidate-runner.mjs web-release-staged
+          python3 tools/package_original_web_v1.py --verify web-release-staged --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - name: Verify visible export directory and all manifest files
+        run: |
+          test -s web-release-staged/index.html
+          python3 tools/package_original_web_v1.py --verify web-release-staged --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+          test -z "$(find web-release-staged -name '.*' -print)"
+          echo "WEB_VISIBLE_EXPORT_READY"
       - uses: actions/upload-artifact@v4
         with:
           name: web-original-vercel-QA-CANDIDATE
-          path: .qa_web_staged/
+          path: web-release-staged/
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: web-original-vercel-QA-evidence
+          include-hidden-files: true
           path: |
             web-package-manifest.json
-            .qa_web_diagnostic/
+            .qa_web_diagnostic/report.json
+            .qa_web_diagnostic/original-web-chrome.png
           if-no-files-found: warn
           retention-days: 7
