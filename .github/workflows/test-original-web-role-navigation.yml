@@ -88,6 +88,13 @@ jobs:
             });
             page=await ctx.newPage();
             page.on('pageerror',e=>errors.push(e.message.slice(0,500)));
+            const failedRequests=[];
+            page.on('requestfailed',req=>{
+              const url=new URL(req.url());
+              if(url.origin===origin)failedRequests.push({path:url.pathname,error:req.failure()?.errorText});
+            });
+            ctx.on('weberror',e=>errors.push(e.error().message.slice(0,500)));
+            page.on('console',m=>{if(/sqlite|sqflite|DatabaseException/i.test(m.text()))console.log('SQLITE_BROWSER_MESSAGE',m.type(),m.text().slice(0,300));});
             const collect=()=>page.evaluate(()=>{
               const all=[];
               function scan(root){for(const e of root.querySelectorAll('*')){all.push(e);if(e.shadowRoot)scan(e.shadowRoot);}}
@@ -104,19 +111,42 @@ jobs:
             }
             const user=page.getByRole('textbox',{name:/usu.rio|e-mail/i}).first();
             const pass=page.locator('[aria-label="Senha"],input[type="password"]').first();
-            await user.click({timeout:10000});
-            await page.keyboard.press('Control+A');
-            await page.keyboard.insertText(email);
-            await page.waitForTimeout(300);
-            await pass.click({timeout:10000});
-            await page.keyboard.press('Control+A');
-            await page.keyboard.insertText(password);
-            await page.waitForTimeout(300);
-            await page.getByRole('button',{name:'Entrar',exact:true}).first().click({timeout:10000});
-            for(let i=0;i<45;i++){
+            const submit=page.getByRole('button',{name:'Entrar',exact:true}).first();
+            // Flutter creates its editable HTML element on focus. Verify the
+            // focused value locally without recording any typed text.
+            async function enter(locator,value){
+              for(let attempt=0;attempt<3;attempt++){
+                await locator.click({timeout:10000});
+                await page.waitForTimeout(500);
+                await page.keyboard.press('Control+A');
+                await page.keyboard.type(value,{delay:50});
+                const matched=await page.evaluate(expected=>{
+                  let el=document.activeElement;
+                  while(el?.shadowRoot?.activeElement)el=el.shadowRoot.activeElement;
+                  return el?.value===expected;
+                },value);
+                if(matched)return true;
+              }
+              return false;
+            }
+            const userMatched=await enter(user,email),passMatched=await enter(pass,password);
+            console.log('SYNTHETIC_INPUT_MATCH',JSON.stringify({role,userMatched,passMatched}));
+            // Do not submit multiple times after an authentication request.
+            await submit.click({timeout:10000});
+            for(let i=0;i<8&&!events.length;i++)await page.waitForTimeout(1000);
+            if(!events.length&&await submit.count()&&await submit.isEnabled()){
+              await submit.click({timeout:5000});
+            }
+            for(let i=0;i<120;i++){
               const sem=await collect();
-              report={semantics:sem};
               const joined=sem.join(' ');
+              report={semantics:sem,elapsedSeconds:i,failedRequests};
+              if(i%15===0){
+                const dbState=await page.evaluate(async()=>{
+                  try{return (await indexedDB.databases()).map(d=>({syntheticNamespace:typeof d.name==='string'&&/sqflite|sst-neon-qa/.test(d.name),version:d.version}));}catch{return [];}
+                });
+                console.log('ROLE_BOOT_STAGE',JSON.stringify({role,elapsedSeconds:i,requests:events.length,sqliteAssets:assets.length,entering:/Entrando/i.test(joined),loginVisible:/Entrar no Auditar SST/i.test(joined),dbState}));
+              }
               if(events.some(e=>e.path==='/api/v1/auth/device-login')&&!/Entrar no Auditar SST/i.test(joined)&&/empresas|vistorias|biblioteca|painel|in.cio/i.test(joined))break;
               await page.waitForTimeout(1000);
             }
