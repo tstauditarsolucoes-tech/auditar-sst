@@ -60,3 +60,15 @@ test('native user directory is gated separately from panel and never allows writ
  assert.equal((await h(req(path+'?limit=10&offset=0'))).status,200);
  assert.equal(opened,1);
 });
+
+
+test('staff login is opt-in and still requires database eligibility',async()=>{
+ let authCalls=[],checks=[];
+ const h=createDeviceTransition({env:{...env,SST_DEVICE_STAFF_LOGIN_QA:'true'},Pool:class{async end(){}},makeAuth:()=>({verify:async()=> 'qa',login:async(email)=>{authCalls.push(email);return null}}),preflight:async()=>({ok:true}),makeDatabase:()=>({transaction:async(subject,fn)=>fn(async(sql,args)=>{assert.equal(subject,'');checks.push(sql);if(sql.includes('native_login_allow_v1'))return {rows:[{allowed:true}]};assert.ok(sql.includes('native_device_login_eligible_v1'));return {rows:[{allowed:args[0]==='eligible@example.test'}]};})}),makeRouter:({limitLogin,login})=>async r=>{
+  for(const email of ['eligible@example.test','ineligible@example.test']){assert.equal(await limitLogin({request:r,email}),true);await login(email,'synthetic');}
+  return Response.json({ok:true});
+ }});
+ assert.equal((await h(req('/api/v1/auth/device-login','POST'))).status,200);
+ assert.deepEqual(authCalls,['eligible@example.test']);
+ assert.equal(checks.length,4);
+});
