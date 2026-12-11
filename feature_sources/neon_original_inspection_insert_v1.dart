@@ -10,6 +10,7 @@ import 'neon_original_inspection_signatures_v1.dart';
 import 'neon_original_signature_read_native_v1.dart'
  if (dart.library.js_interop) 'neon_original_signature_read_web_v1.dart';
 import 'neon_sync_outbox_v1.dart';
+import 'neon_sync_transport_v1.dart';
 import 'neon_original_signature_sender_native_v1.dart'
  if (dart.library.js_interop) 'neon_original_signature_sender_web_v1.dart';
 
@@ -67,22 +68,45 @@ class NeonOriginalInspectionInsert {
    // Without explicit receive opt-in, retain the previous send-only guard.
    final exists=await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='neon_pending_v1'");
    if(exists.isEmpty&&!neonOriginalReceiveQa)return false;
-   var didWork=false;
-   for(final company in profile.companies){
-    if(company.legacyId==null||!const ['technician','auditar_admin'].contains(company.role))continue;
-    if(!identical(NeonOriginalSession.auth,auth))break;
-    final bridge=await _attach(db,auth,company.legacyId!);
-    try{
-     await bridge.initialize();
-     final worked=await bridge.synchronizeOnce(auth.transportFor(company.id),
-      receive:neonOriginalReceiveQa,
-      signatureSender:neonOriginalSignatureQa&&neonOriginalSignatureUploadQa
-       ?originalSignatureSender(auth.epoch):null);
-     didWork=didWork||worked;
-    }finally{bridge.close();}
-   }
-   return didWork;
+   final companies=profile.companies.where((company)=>company.legacyId!=null&&
+    const ['technician','auditar_admin'].contains(company.role));
+   return await runScopedSyncRound(companies,
+    isCurrent:()=>identical(NeonOriginalSession.auth,auth)&&identical(auth.profile,profile),
+    synchronize:(company)async{
+     final bridge=await _attach(db,auth,company.legacyId!);
+     try{
+      await bridge.initialize();
+      return await bridge.synchronizeOnce(auth.transportFor(company.id),
+       receive:neonOriginalReceiveQa,
+       signatureSender:neonOriginalSignatureQa&&neonOriginalSignatureUploadQa
+        ?originalSignatureSender(auth.epoch):null);
+     }finally{bridge.close();}
+    });
   }finally{_syncing=false;}
+ }
+
+ /// Authorized entry points for the original application's future conflict
+ /// review screen. No legacy queue, automatic winner or cross-company lookup.
+ static Future<List<Map<String,Object?>>> listConflicts(Database db,String company)async{
+  _requireQaSave();
+  final auth=NeonOriginalSession.auth;
+  if(!neonOriginalQa||auth==null)throw StateError('Sessão de homologação necessária.');
+  final bridge=await _attach(db,auth,company);
+  try{await bridge.initialize();return await bridge.listConflicts();}
+  finally{bridge.close();}
+ }
+ static Future<void> resolveTextConflict(Database db,String company,{
+  required String table,required String id,required String expectedLocal,
+  required String expectedRemote,required bool keepLocal})async{
+  _requireQaSave();
+  final auth=NeonOriginalSession.auth;
+  if(!neonOriginalQa||auth==null)throw StateError('Sessão de homologação necessária.');
+  final bridge=await _attach(db,auth,company);
+  try{
+   await bridge.initialize();
+   await bridge.resolveTextConflict(table:table,id:id,expectedLocal:expectedLocal,
+    expectedRemote:expectedRemote,keepLocal:keepLocal);
+  }finally{bridge.close();}
  }
 
  // Preserve the original finalization update and its exact SQLite options.

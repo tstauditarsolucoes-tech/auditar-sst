@@ -141,7 +141,8 @@ CREATE TABLE IF NOT EXISTS neon_remote_v1(
 
   Future<Map<String,int>> receiveOnce(NeonSyncTransport transport,{int limit=100, RemoteRecordWriter? applyOperational}) async {
     if(transport.expectedAccount!=outbox.account ||
-        transport.expectedEpoch!=outbox.epoch) _fail('scope_mismatch');
+        transport.expectedEpoch!=outbox.epoch ||
+        (transport.expectedCompany!=null && transport.expectedCompany!=outbox.companyId)) _fail('scope_mismatch');
     final since=await cursor();
     final page=await transport.pull(outbox.companyId,since,limit:limit);
     return applyPage(since,page,limit:limit,applyOperational:applyOperational);
