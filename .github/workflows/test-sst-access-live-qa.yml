@@ -2,7 +2,7 @@ name: SST - verificacao HTTP remota de acessos QA
 on:
   push:
     branches: ['feature/sst-acessos-http-qa-20261211']
-    paths: ['.github/workflows/test-sst-access-live-qa.yml']
+    paths: ['.github/workflows/test-sst-access-live-qa.yml', 'central_neon/device-transition-v1.mjs', 'central_neon/device-transition-v1.test.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,3 +42,13 @@ jobs:
               if status in (404,503): print('route unavailable or closed; authenticated access not tested')
           print('QA_HTTP_HEALTH_AND_ANONYMOUS_DENIAL_OK; no real login performed')
           PY
+
+  staff-login-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Testar acesso restrito de ADM e técnico
+        run: node --test central_neon/device-transition-v1.test.mjs
