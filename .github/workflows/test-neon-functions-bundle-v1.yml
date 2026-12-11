@@ -1,7 +1,7 @@
 name: SST - pacote Neon Functions homologacao
 on:
   push:
-    branches: ['feature/neon-central-integracao-20261207']
+    branches: ['feature/neon-central-integracao-20261207', 'feature/sst-email-relatorios']
     paths:
       - 'central_neon/**'
       - 'feature_sources/panel-professional-v15.css'
@@ -26,6 +26,8 @@ jobs:
         run: npm install --ignore-scripts --no-audit --no-fund --no-save esbuild@0.25.12 @aws-sdk/client-s3@3.1185.0
       - name: Testar entrada restrita
         run: node --test neon-functions-adapter-v1.test.mjs neon-hosted-probe-v1.test.mjs neon-recovery-page-v1.test.mjs neon-admin-login-pilot-v1.test.mjs original-ui-candidate-v1.test.mjs original-panel-compatibility-v1.test.mjs legacy-read-router-v1.test.mjs device-transition-v1.test.mjs panel-update-email-worker-v1.test.mjs
+      - name: Testar rotas de email e historico
+        run: node --test original-report-email*.test.mjs
       - name: Conferir e incorporar interface original
         run: node ../tools/embed-original-ui-v1.mjs
       - name: Gerar bundle ESM para Node 24
@@ -39,6 +41,7 @@ jobs:
           SST_ORIGINAL_PANEL_QA=true SST_ENVIRONMENT=homologacao NEON_BRANCH_ID=br-noisy-mode-bess53yc node --input-type=module -e 'import{createHash}from"node:crypto";const {default:h}=await import("./.qa_neon_functions/index.mjs");const b="https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech";for(const [p,d]of[["/auditar-transport.js","fc3d1ada58669e570a930956246eb38b5071d9e9"]]){const r=await h.fetch(new Request(b+p));if(r.status!==200||createHash("sha1").update(Buffer.from(await r.arrayBuffer())).digest("hex")!==d)throw Error("original UI mismatch")}const script=await h.fetch(new Request(b+"/cliente-original.js"));if(script.status!==200||!(await script.text()).includes("Selecione uma empresa para consultar este módulo."))throw Error("navigation patch missing");const r=await h.fetch(new Request(b+"/api/legacy",{method:"POST",headers:{Origin:b,"Content-Type":"application/json"},body:JSON.stringify({method:"clientPortalStartData",args:[]})}));if(r.status!==401)throw Error("unauthorized read");console.log("ORIGINAL_PANEL_BUNDLE_OK")'
           SST_PROFESSIONAL_UI=true SST_ORIGINAL_PANEL_QA=true SST_ENVIRONMENT=homologacao NEON_BRANCH_ID=br-noisy-mode-bess53yc node --input-type=module -e 'import{createHash}from"node:crypto";const{default:h}=await import("./.qa_neon_functions/index.mjs");const b="https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech";const html=await (await h.fetch(new Request(b+"/"))).text();const base=html.replace("<link rel=\"stylesheet\" href=\"/panel-professional-v15.css\">\r\n","");if(createHash("sha1").update(base).digest("hex")!=="6b36c9e2b31f03dcb2d119d7a5ee4fd8525e1196")throw Error("original markup changed");const r=await h.fetch(new Request(b+"/panel-professional-v15.css"));if(r.status!==200||!(await r.text()).includes("--sst-navy"))throw Error("missing theme");console.log("PROFESSIONAL_UI_BUNDLE_OK")'
           SST_ORIGINAL_PANEL_QA=true SST_ENVIRONMENT=homologacao NEON_BRANCH_ID=br-noisy-mode-bess53yc node ../tools/test-bundled-client-render-v1.mjs .qa_neon_functions/index.mjs
+          node --input-type=module -e 'const {default:h}=await import("./.qa_neon_functions/index.mjs"); const base="https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech/api/v1/companies/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/reports/email"; for(const [url,method] of [[base,"POST"],[base+"/history","GET"]]){const r=await h.fetch(new Request(url,{method})); if(r.status!==503)throw Error("email route must be disabled by default: "+r.status)} console.log("REPORT_EMAIL_BUNDLE_FAIL_CLOSED_OK")'
           (cd .qa_neon_functions && zip -j function.zip index.mjs && sha256sum function.zip)
       - name: Disponibilizar ZIP de homologacao
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
