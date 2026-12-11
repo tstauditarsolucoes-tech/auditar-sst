@@ -371,9 +371,15 @@ def apply(root,sources):
     us=users.read_text(encoding='utf-8')
     if 'class _UsersScreenState' not in us: raise ValueError('ORIGINAL_USERS_SCREEN_REVIEW_REQUIRED')
     pos=us.index('class _UsersScreenState')
+    # The same file contains a separate editor dialog State with its own
+    # initState/build. Limit injection to the original list State only.
     prefix,body=us[:pos],us[pos:]
-    body=inject(body,r'void initState\(\)\s*\{\s*super\.initState\(\);',"    if(neonOriginalQa)return;")
-    body=inject(body,r'Widget build\(BuildContext context\)\s*\{',"    if(neonOriginalQa)return const NeonOriginalUserDirectory();")
+    following=re.search(r'(?m)^class\s+',body[1:])
+    boundary=following.start()+1 if following else len(body)
+    state,tail=body[:boundary],body[boundary:]
+    state=inject(state,r'void initState\(\)\s*\{\s*super\.initState\(\);',"    if(neonOriginalQa)return;")
+    state=inject(state,r'Widget build\(BuildContext context\)\s*\{',"    if(neonOriginalQa)return const NeonOriginalUserDirectory();")
+    body=state+tail
     us="import '../neon_pilot/neon_original_session_v1.dart';\nimport 'neon_original_user_directory.dart';\n"+prefix+body
     users.write_text(us,encoding='utf-8',newline='\n')
     shutil.copyfile(sources/'neon_original_user_directory_v1.dart',lib/'screens/neon_original_user_directory.dart')
