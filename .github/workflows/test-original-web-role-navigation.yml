@@ -26,6 +26,8 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright-core@1.51.1
           mkdir -p role-evidence
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout qa-key.pem -out qa-cert.pem -days 1 -subj '/CN=auditar-sst-web.vercel.app' -addext 'subjectAltName=DNS:auditar-sst-web.vercel.app' 2>/dev/null
           cat > role-test.mjs <<'JS'
           import {chromium} from 'playwright-core';
           import assert from 'node:assert/strict';
@@ -41,38 +43,48 @@ jobs:
           const token=['e30',Buffer.from(JSON.stringify({sub:account,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'synthetic'].join('.');
           const response={ok:true,protocol:'sst-sync-v1',epoch:'sst-homologacao-20261208-v1',profile,token};
           const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.otf':'font/otf','.bin':'application/octet-stream'};
-          const events=[],errors=[];
-          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--host-resolver-rules=MAP * ~NOTFOUND','--disable-background-networking','--no-proxy-server']});
-          const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:900}});
+          const events=[],errors=[],assets=[];
+          const {createServer}=await import('node:https');
+          const server=createServer({key:await readFile('qa-key.pem'),cert:await readFile('qa-cert.pem')},async(req,res)=>{
+            const url=new URL(req.url,origin);
+            const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
+            if(url.pathname.startsWith('/api/')){
+              const routePath=url.pathname,method=req.method;
+              const event={method,path:routePath};events.push(event);
+              if(routePath==='/api/v1/auth/device-login'&&method==='POST'){
+                let body;try{let chunks=[];for await(const c of req)chunks.push(c);body=JSON.parse(Buffer.concat(chunks));}catch{return json(400,{ok:false});}
+                event.emailMatched=body.email===email;
+                event.passwordMatched=body.password===password;
+                if(event.emailMatched&&event.passwordMatched)return json(200,response);
+                return json(401,{ok:false});
+              }
+              if(routePath==='/api/v1/device/session'&&method==='GET'&&req.headers.authorization==='Bearer '+token)return json(200,response);
+              return json(403,{ok:false,error:'synthetic_fixture_not_implemented'});
+            }
+            if(req.method!=='GET'){res.writeHead(405);return res.end();}
+            const rel=decodeURIComponent(url.pathname.slice(1))||'index.html';
+            const filename=path.resolve(root,rel);
+            if(!filename.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
+            try{
+              const body=await readFile(filename);
+              if(/sqlite|sqflite/.test(rel))assets.push({file:rel,size:body.length});
+              res.writeHead(200,{'Content-Type':types[path.extname(filename)]||'application/octet-stream','Cache-Control':'no-store'});res.end(body);
+            }catch{res.writeHead(404);res.end();}
+          });
+          await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(443,'127.0.0.1',resolve);});
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--ignore-certificate-errors','--host-resolver-rules=MAP auditar-sst-web.vercel.app 127.0.0.1, MAP * ~NOTFOUND','--disable-background-networking','--no-proxy-server']});
+          const ctx=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:'block',viewport:{width:1440,height:900}});
           let page;
           let report={};
           try{
             await ctx.route('**/*',async route=>{
               const req=route.request(),url=new URL(req.url());
-              if(url.origin===origin&&url.pathname.startsWith('/api/')){
-                const routePath=url.pathname,method=req.method();
-                events.push({method,path:routePath});
-                const json=(status,data)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
-                if(routePath==='/api/v1/auth/device-login'&&method==='POST'){
-                  const body=req.postDataJSON();
-                  if(body.email===email&&body.password===password)return json(200,response);
-                  return json(401,{ok:false});
-                }
-                if(routePath==='/api/v1/device/session'&&method==='GET'&&req.headers().authorization==='Bearer '+token)return json(200,response);
-                return json(403,{ok:false,error:'synthetic_fixture_not_implemented'});
-              }
-              if(req.method()!=='GET')return route.abort();
-              let rel;
-              if(url.origin===origin)rel=decodeURIComponent(url.pathname.slice(1))||'index.html';
-              else if(url.hostname==='www.gstatic.com'){
+              if(url.origin===origin)return route.continue();
+              if(req.method()==='GET'&&url.hostname==='www.gstatic.com'){
                 const suffix=url.pathname.match(/\/(?:flutter-canvaskit\/[a-f0-9]{40}|canvaskit)\/((?:chromium\/)?canvaskit\.(?:js|wasm))$/)?.[1];
-                if(suffix)rel='canvaskit/'+suffix;
+                if(suffix){try{return await route.fulfill({status:200,contentType:types[path.extname(suffix)],body:await readFile(path.resolve(root,'canvaskit',suffix)),headers:{'access-control-allow-origin':origin}});}catch{}}
               }
-              if(!rel)return route.abort();
-              const filename=path.resolve(root,rel);
-              if(!filename.startsWith(root+path.sep))return route.abort();
-              try{return await route.fulfill({status:200,contentType:types[path.extname(filename)]||'application/octet-stream',body:await readFile(filename),headers:{'access-control-allow-origin':origin}});}
-              catch{return route.fulfill({status:404,body:''});}
+              return route.abort();
             });
             page=await ctx.newPage();
             page.on('pageerror',e=>errors.push(e.message.slice(0,500)));
@@ -93,9 +105,13 @@ jobs:
             const user=page.getByRole('textbox',{name:/usu.rio|e-mail/i}).first();
             const pass=page.locator('[aria-label="Senha"],input[type="password"]').first();
             await user.click({timeout:10000});
-            await page.keyboard.type(email);
+            await page.keyboard.press('Control+A');
+            await page.keyboard.insertText(email);
+            await page.waitForTimeout(300);
             await pass.click({timeout:10000});
-            await page.keyboard.type(password);
+            await page.keyboard.press('Control+A');
+            await page.keyboard.insertText(password);
+            await page.waitForTimeout(300);
             await page.getByRole('button',{name:'Entrar',exact:true}).first().click({timeout:10000});
             for(let i=0;i<45;i++){
               const sem=await collect();
@@ -114,9 +130,11 @@ jobs:
             if(page){
               await page.screenshot({path:'role-evidence/home.png'}).catch(()=>{});
               // Do not record typed input values, JWTs, or response bodies.
-              await writeFile('role-evidence/report.json',JSON.stringify({role,events,errors,...report},null,2));
+              await writeFile('role-evidence/report.json',JSON.stringify({role,events,assets,errors,...report},null,2));
             }
+            console.log('SYNTHETIC_ROLE_DIAGNOSTIC',JSON.stringify({role,events,assets,errors}));
             await browser.close();
+            await new Promise(resolve=>server.close(resolve));
           }
           JS
           node role-test.mjs
