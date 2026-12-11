@@ -1,0 +1,87 @@
+name: SST - Transfer approved Web package to isolated release branch
+on:
+  push:
+    branches: ['feature/sst-web-original']
+    paths:
+      - '.github/workflows/transfer-web-original-release.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SOURCE_RUN: '48793541300'
+      SOURCE_SHA: '648045d3dc0e28e671b58b94d796caa1407e90d2'
+      RECOVERY_SHA: '25cf9c1ff5aabb20e881b066caabd5ca33a8c6c5'
+      PACKAGE_ID: '16525499115'
+      PACKAGE_DIGEST: '22d6cc809df91ecf1ff05a073f21e178bcbb60781fb1cfe2123fda395f59b041'
+      EVIDENCE_ID: '16527290274'
+      EVIDENCE_DIGEST: 'a59e1b9380b99ed6991c5cd92896f43b079a5e1958b2b52df54779c4b70b3a6a'
+      RELEASE_REF: 'release/sst-web-homologacao-648045d'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Download and verify exact approved artifact and evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > source-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PACKAGE_ID" > package-meta.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$EVIDENCE_ID" > evidence-meta.json
+          python3 - <<'PY'
+          import os,json
+          r=json.load(open('source-run.json'))
+          assert r['conclusion']=='success' and r['head_sha']==os.environ['RECOVERY_SHA']
+          for path,name,digest in [('package-meta.json','web-original-vercel-QA-CANDIDATE','PACKAGE_DIGEST'),('evidence-meta.json','web-original-vercel-QA-evidence','EVIDENCE_DIGEST')]:
+              a=json.load(open(path))
+              assert not a['expired'] and a['name']==name and a['workflow_run']['id']==int(os.environ['SOURCE_RUN'])
+              assert a['workflow_run']['head_sha']==os.environ['RECOVERY_SHA']
+              assert a['digest']=='sha256:'+os.environ[digest]
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PACKAGE_ID/zip" > package.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$EVIDENCE_ID/zip" > evidence.zip
+          echo "$PACKAGE_DIGEST  package.zip" | sha256sum -c -
+          echo "$EVIDENCE_DIGEST  evidence.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import PurePosixPath,Path
+          import json,stat,zipfile
+          with zipfile.ZipFile('package.zip') as z:
+              for i in z.infolist():
+                  p=PurePosixPath(i.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in i.filename
+                  assert not stat.S_ISLNK(i.external_attr>>16)
+              z.extractall('release-static')
+          with zipfile.ZipFile('evidence.zip') as z:
+              names=[n for n in z.namelist() if PurePosixPath(n).name=='web-package-manifest.json']
+              assert len(names)==1
+              Path('web-package-manifest.json').write_bytes(z.read(names[0]))
+              reports=[n for n in z.namelist() if PurePosixPath(n).name=='report.json']
+              assert len(reports)==1
+              report=json.loads(z.read(reports[0]))
+              assert report['loginVisible'] is True and report['flutterView'] is True
+              assert not any('ORIGINAL_WEB_SQLITE_REOPEN_' in x for x in report['boot'])
+              assert not report['api']
+          PY
+          python3 tools/package_original_web_v1.py --verify release-static --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - name: Commit only approved static files to a new isolated release ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          cd release-static
+          git init --initial-branch="$RELEASE_REF"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config core.autocrlf false
+          git add --all
+          test "$(git ls-files | wc -l)" -eq 44
+          git commit -m "Auditar SST Web QA static package from $SOURCE_SHA (approved run $SOURCE_RUN)"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git push origin "HEAD:refs/heads/$RELEASE_REF"
+          echo "WEB_RELEASE_COMMIT=$(git rev-parse HEAD)"
