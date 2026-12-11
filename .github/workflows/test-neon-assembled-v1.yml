@@ -1440,7 +1440,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         run: |
           set -euo pipefail
-          flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
+          flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_CIPA_MEMBER_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
           test -s build/app/outputs/flutter-apk/app-debug.apk
           echo 'ANDROID_NEON_BUILD_OK — candidato de teste, nao instalar sobre producao'
       - name: Guardar APK de acesso QA para laboratorio isolado
@@ -3279,7 +3279,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         shell: pwsh
         run: |
-          flutter build windows --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
+          flutter build windows --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_CIPA_MEMBER_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
           if ($LASTEXITCODE -ne 0) { throw 'Compilacao Neon Windows falhou' }
           if (-not (Get-ChildItem build/windows -Filter auditar_sst.exe -Recurse -File | Select-Object -First 1)) { throw 'Executavel Windows ausente' }
           Write-Host 'WINDOWS_NEON_BUILD_OK — candidato de teste, nao substituir producao'
@@ -3304,7 +3304,7 @@ jobs:
           dart run sqflite_common_ffi_web:setup
           if ($LASTEXITCODE -ne 0) { throw 'Preparacao SQLite Web falhou' }
           if (-not (Test-Path web/sqlite3.wasm) -or -not (Test-Path web/sqflite_sw.js)) { throw 'Recursos SQLite Web ausentes' }
-          flutter build web --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
+          flutter build web --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_CIPA_MEMBER_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://br-noisy-mode-bess53yc-auditarsst.compute.c-9.us-east-2.aws.neon.tech --dart-define=SST_NEON_EPOCH=sst-homologacao-20261208-v1
           if ($LASTEXITCODE -ne 0) { throw 'Diagnostico: adaptacoes Web ainda necessarias' }
           Write-Host 'WEB_COMPILE_ONLY: nao comprova runtime, persistencia, camera, sincronizacao ou paridade; nao publicar'
       - name: Guardar compilacao Web apenas para laboratorio isolado
