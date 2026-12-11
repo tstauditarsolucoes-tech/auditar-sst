@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -110,6 +111,26 @@ void main(){
   await expectLater(api.progress(id,'QA progress',expectedRevision:draft.revision),throwsStateError);
   expect(writes,0);
   await api.progress(id,'QA progress',expectedRevision:2);expect(writes,1);
+  api.dispose();
+ });
+
+ test('late PDF rejection cannot revoke a newer member session',()async{
+  final delayed=Completer<http.Response>(),started=Completer<void>();
+  var revocations=0;
+  final api=NeonCipaMemberApi(endpoint:'https://qa.example',onSessionRevoked:()=>revocations++,client:MockClient((req)async{
+   if(req.url.path.endsWith('/login'))return qaJson({'ok':true,'protocol':'cipa-member-v2','profile':profile,'token':'qa.qa.qa'});
+   if(req.url.path.endsWith('/dashboard'))return qaJson({'ok':true,'protocol':'cipa-member-v2','memberOnly':true,'profile':profile,'meetings':[],'actions':[],'documents':[{...row(l),'canExport':true}],'observations':[],'reminders':[],'scheduledInspections':[]});
+   if(req.url.path.endsWith('/pdf')){started.complete();return delayed.future;}
+   throw StateError('unexpected request');
+  }));
+  await api.login('qa@example.com','qa');
+  final old=api.downloadPublication(id);
+  final rejection=expectLater(old,throwsStateError);
+  await started.future;
+  api.logout();await api.login('qa@example.com','qa');
+  delayed.complete(http.Response('{}',403));
+  await rejection;
+  expect(api.hasSession,true);expect(revocations,0);
   api.dispose();
  });
 
