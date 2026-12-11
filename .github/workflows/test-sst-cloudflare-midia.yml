@@ -11,6 +11,9 @@ on:
       - 'central_neon/migrations/091b-r2-ronda-external-recovery.sql'
       - 'central_neon/private-media-postgres.mjs'
       - '.github/workflows/test-sst-cloudflare-midia.yml'
+  pull_request:
+    branches: ['feature/neon-central-integracao-20261207']
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
