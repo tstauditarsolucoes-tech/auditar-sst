@@ -48,6 +48,7 @@ export function makeServer({database = 'not_configured',r2='not_configured'} = {
     res.setHeader('X-Content-Type-Options','nosniff');
     const respond = (status, body) => { res.statusCode=status; res.end(JSON.stringify(body)); };
     if (req.method !== 'GET') return respond(405,{ok:false,error:'method_not_allowed'});
+    if (req.url === '/api/live') return respond(200,{ok:true,service:'auditar-sst-fly-qa',environment:'homologacao',apiEnabled:false});
     if (req.url !== '/api/health') return respond(404,{ok:false,error:'not_found'});
     const ready=database !== 'blocked' && r2 !== 'blocked';
     return respond(ready ? 200 : 503,{ok:ready,service:'auditar-sst-fly-qa',environment:'homologacao',apiEnabled:false,database,r2});

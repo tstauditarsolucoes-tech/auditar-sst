@@ -22,6 +22,10 @@ for(const database of ['not_configured','ready','blocked']) test(`health only: $
     assert.equal(r.status,database==='blocked'?503:200);
     assert.equal(r.headers.get('cache-control'),'no-store');
     assert.deepEqual(await r.json(),{ok:database!=='blocked',service:'auditar-sst-fly-qa',environment:'homologacao',apiEnabled:false,database,r2:'not_configured'});
+    const live=await fetch(url+'/api/live');
+    assert.equal(live.status,200);
+    assert.deepEqual(await live.json(),{ok:true,service:'auditar-sst-fly-qa',environment:'homologacao',apiEnabled:false});
+    assert.equal((await fetch(url+'/api/live',{method:'POST'})).status,405);
     assert.equal((await fetch(url+'/api/v1/device/session')).status,404);
     assert.equal((await fetch(url+'/api/health',{method:'POST'})).status,405);
   } finally {await new Promise(resolve=>server.close(resolve));}
