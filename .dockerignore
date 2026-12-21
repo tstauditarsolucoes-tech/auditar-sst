@@ -1,0 +1,13 @@
+**
+!central_neon/
+!central_neon/**
+!fly_sst_qa/
+!fly_sst_qa/server.mjs
+!fly_sst_qa/server.test.mjs
+!fly_sst_qa/Dockerfile
+!fly.toml
+**/.env
+**/.env.*
+**/node_modules
+**/*.pem
+**/*.key
