@@ -15,6 +15,12 @@ primary_region = "gru"  # São Paulo
   SST_AUTH_ORIGIN = "https://auditar-sst-homologacao.fly.dev"
   SST_SYNC_EPOCH = "sst-homologacao-20261208-v1"
   PORT = "8080"
+  # Neon Auth da branch sst-api-homologacao (endereços públicos). Emissor e audiência = origem do Neon Auth.
+  SST_AUTH_BASE_URL = "https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth"
+  SST_AUTH_JWKS_URL = "https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/.well-known/jwks.json"
+  SST_AUTH_ISSUER = "https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech"
+  SST_AUTH_AUDIENCE = "https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech"
+  SST_AUTH_ALGORITHMS = "EdDSA"
 
 [http_service]
   internal_port = 8080
