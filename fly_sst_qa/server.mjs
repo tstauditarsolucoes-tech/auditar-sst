@@ -1,5 +1,6 @@
 import http from 'node:http';
 import process from 'node:process';
+import {createHash,createHmac} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
 // Diagnostic-only Fly host. No customer API or media routes are mounted.
@@ -22,14 +23,34 @@ export async function databaseState(env, probe) {
 
 // Only the synthetic marker in the dedicated QA bucket may be read. No listing,
 // uploads, customer data, credential output, custom origins or redirects.
-const R2_MARKER_URL = 'https://api.cloudflare.com/client/v4/accounts/ea1bb9956bb1415b95f33aee8927c8dc/r2/buckets/auditar-sst-qa-media/objects/qa-diagnostic-20261221.txt';
+const R2_HOST = 'ea1bb9956bb1415b95f33aee8927c8dc.r2.cloudflarestorage.com';
+const R2_PATH = '/auditar-sst-qa-media/qa-diagnostic-20261221.txt';
 const R2_MARKER = 'Auditar SST - homologacao: teste de armazenamento sem dados de clientes.';
+const hash = value => createHash('sha256').update(value).digest('hex');
+const hmac = (key,value) => createHmac('sha256',key).update(value).digest();
+
+// R2 bucket-object tokens require S3 Signature V4 (not the Cloudflare REST API).
+// Only sign one fixed GET request; its region, service, path and host are constant.
+export function r2SignedHeaders(accessKeyId,token,date=new Date()) {
+  if (!/^[a-f0-9]{32}$/.test(accessKeyId) || !token || /\s/.test(token)) throw Error('invalid_r2_credential');
+  const amzDate=date.toISOString().replace(/[:-]|\.\d{3}/g,'');
+  const day=amzDate.slice(0,8);
+  const payload=hash('');
+  const signed='host;x-amz-content-sha256;x-amz-date';
+  const canonical=['GET',R2_PATH,'',`host:${R2_HOST}\nx-amz-content-sha256:${payload}\nx-amz-date:${amzDate}\n`,signed,payload].join('\n');
+  const scope=day+'/auto/s3/aws4_request';
+  const signing=hmac(hmac(hmac(hmac('AWS4'+hash(token),day),'auto'),'s3'),'aws4_request');
+  const signature=hmac(signing,`AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${hash(canonical)}`).toString('hex');
+  return {'x-amz-content-sha256':payload,'x-amz-date':amzDate,Authorization:`AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${signed}, Signature=${signature}`};
+}
+
 export async function r2State(env, request=fetch) {
   if (!configuration(env).r2Probe) return 'not_configured';
   const token = env.SST_R2_QA_READ_TOKEN;
-  if (!token || /\s/.test(token)) return 'blocked';
+  const id = env.SST_R2_QA_ACCESS_KEY_ID;
   try {
-    const response=await request(R2_MARKER_URL,{method:'GET',headers:{Authorization:`Bearer ${token}`,Accept:'application/octet-stream'},redirect:'error',signal:AbortSignal.timeout(5000)});
+    const headers=r2SignedHeaders(id,token);
+    const response=await request(`https://${R2_HOST}${R2_PATH}`,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(5000)});
     if (!response.ok || !response.body) return 'blocked';
     const reader=response.body.getReader();
     const expected=Buffer.from(R2_MARKER);
