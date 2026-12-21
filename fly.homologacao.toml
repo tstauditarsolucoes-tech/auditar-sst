@@ -1,0 +1,48 @@
+# Auditar SST — HOMOLOGAÇÃO no Fly.io, só com empresas fictícias. Produção terá app, banco e bucket próprios.
+# Segredos (banco, Neon Auth, limitador de login) só via `fly secrets set`; nunca neste arquivo.
+# Deploy a partir da raiz do repositório: fly deploy -c fly.homologacao.toml --remote-only --ha=false
+app = "auditar-sst-homologacao"
+primary_region = "iad"  # Ao lado do banco de homologação (Neon us-east-2). Produção fica em gru, com banco em São Paulo.
+
+[build]
+  dockerfile = "deploy/fly/Dockerfile"
+
+[env]
+  SST_FLY_ENABLED = "true"
+  SST_FLY_APP = "auditar-sst-homologacao"
+  SST_ENVIRONMENT = "homologacao"
+  SST_NATIVE_ENABLED = "true"
+  SST_AUTH_ORIGIN = "https://auditar-sst-homologacao.fly.dev"
+  SST_SYNC_EPOCH = "sst-homologacao-20261208-v1"
+  PORT = "8080"
+  # Neon Auth da branch sst-api-homologacao (endereços públicos). Emissor e audiência = origem do Neon Auth.
+  SST_AUTH_BASE_URL = "https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth"
+  SST_AUTH_JWKS_URL = "https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/.well-known/jwks.json"
+  SST_AUTH_ISSUER = "https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech"
+  SST_AUTH_AUDIENCE = "https://ep-divine-butterfly-bea0o7k0.neonauth.c-9.us-east-2.aws.neon.tech"
+  SST_AUTH_ALGORITHMS = "EdDSA"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Homologação desliga sozinha quando ociosa, para não gastar à toa.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 20
+    hard_limit = 32
+
+[[http_service.checks]]
+  grace_period = "30s"
+  interval = "30s"
+  timeout = "5s"
+  method = "GET"
+  path = "/api/health"
+  headers = { X-Forwarded-Proto = "https" }
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "512mb"

@@ -1,0 +1,5 @@
+# Contexto do build do Fly: só o servidor e os pacotes conferidos.
+*
+!central_neon
+!deploy/fly
+central_neon/node_modules

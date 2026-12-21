@@ -1,0 +1,52 @@
+name: SST - servidor Fly (homologação)
+on:
+  push:
+    branches: ['feature/sst-producao-fly-20261221']
+    paths:
+      - 'central_neon/**'
+      - 'deploy/fly/**'
+      - 'fly.homologacao.toml'
+      - '.dockerignore'
+      - '.github/workflows/sst-fly-container-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sst-fly-container-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test central_neon/fly-config.test.mjs central_neon/fly-static.test.mjs central_neon/fly-http.test.mjs central_neon/fly-server.test.mjs central_neon/self-host-http.test.mjs central_neon/native-hosting.test.mjs central_neon/native-preflight.test.mjs central_neon/native-infrastructure.test.mjs
+      - run: node --check central_neon/start-fly.mjs
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -f deploy/fly/Dockerfile -t sst-fly:qa .
+      - name: Tests inside the image
+        run: docker run --rm sst-fly:qa node --test central_neon/fly-config.test.mjs central_neon/fly-static.test.mjs central_neon/fly-http.test.mjs central_neon/fly-server.test.mjs
+      - name: Runs as UID 10001
+        run: test "$(docker run --rm sst-fly:qa id -u)" = 10001
+      - name: Fails closed without configuration
+        run: |
+          set +e
+          out=$(timeout 20 docker run --rm sst-fly:qa 2>&1)
+          code=$?
+          set -e
+          echo "$out"
+          test "$code" -ne 0
+          test "$code" -ne 124
+          test "$out" = "Auditar SST: inicialização bloqueada. Confira configuração, pacotes e preflight do banco."
