@@ -18,7 +18,7 @@ export function privateQaConfig(env){
  if(env.SST_AUTH_BASE_URL!==AUTH_BASE||env.SST_AUTH_JWKS_URL!==AUTH_BASE+'/.well-known/jwks.json'||env.SST_AUTH_ORIGIN!==CANONICAL_ORIGIN)throw Error('wrong_auth_environment');
  if(!env.SST_AUTH_ISSUER||!env.SST_AUTH_AUDIENCE||!env.SST_AUTH_ALGORITHMS||!env.SST_LOGIN_LIMIT_SECRET||!env.SST_SYNC_EPOCH)throw Error('private_qa_not_configured');
  return {options:postgresOptions(env.SST_DATABASE_URL),runtimeEnv:{
-  SST_ENVIRONMENT:'homologacao',SST_NATIVE_ENABLED:'true',NEON_BRANCH_ID:QA_BRANCH,
+  SST_ENVIRONMENT:'homologacao',SST_NATIVE_ENABLED:'true',SST_FLY_PRIVATE_NATIVE_QA:'true',NEON_BRANCH_ID:QA_BRANCH,
   SST_AUTH_BASE_URL:env.SST_AUTH_BASE_URL,SST_AUTH_JWKS_URL:env.SST_AUTH_JWKS_URL,SST_AUTH_ORIGIN:env.SST_AUTH_ORIGIN,
   SST_AUTH_ISSUER:env.SST_AUTH_ISSUER,SST_AUTH_AUDIENCE:env.SST_AUTH_AUDIENCE,SST_AUTH_ALGORITHMS:env.SST_AUTH_ALGORITHMS,
   SST_LOGIN_LIMIT_SECRET:env.SST_LOGIN_LIMIT_SECRET,SST_SYNC_EPOCH:env.SST_SYNC_EPOCH,
@@ -96,7 +96,7 @@ export function createNativePrivateCandidate({env,Pool,jose,fetcher}){
  const {options,runtimeEnv}=privateQaConfig(env);
  const pool=new Pool(options);
  let handle;
- try{handle=createNativeRuntime({env:runtimeEnv,pool,jose,fetcher,trustedClientIp:()=> '127.0.0.1'});}
+ try{handle=createNativeRuntime({env:runtimeEnv,pool,jose,fetcher,privateRegistration:true,trustedClientIp:()=> '127.0.0.1'});}
  catch(e){void pool.end();throw e;}
  return {server:createPrivateHttpBridge(handle),close:async()=>{await pool.end();}};
 }

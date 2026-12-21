@@ -72,6 +72,11 @@ test('actual SST runtime over private HTTP: login, authorization, sync raw contr
   assert.equal((await fetch(base+'/api/v1/panels/companies/'+company+'/overview',{headers})).status,200);
   assert.equal((await fetch(base+'/api/v1/companies/'+company+'/sync/pull?epoch='+epoch+'&sinceVersion=0&limit=100',{headers})).status,200);
   assert.equal((await fetch(base+'/api/v1/companies/'+other+'/sync/pull?epoch='+epoch+'&sinceVersion=0&limit=100',{headers})).status,403);
+  const directory=base+'/api/v1/device/admin/company-directory';
+  assert.equal((await fetch(directory)).status,401);
+  assert.equal((await fetch(directory,{headers})).status,403);
+  assert.equal((await fetch(base+'/api/v1/device/companies',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'})).status,403);
+  assert.ok(!calls.some(c=>c.sql.includes('original_company_')));
   const raw=JSON.stringify({operation_id:other,deviceId:'qa-device',platform:'android',changes:[{table:'inspections',id:'qa-record',companyId:company,deleted:false,localVersion:1,baseServerVersion:0,payload:{desc:'QA'}}]},null,2);
   assert.equal((await fetch(base+'/api/v1/companies/'+company+'/sync/push?epoch='+epoch,{method:'POST',headers:{...headers,'content-type':'application/json'},body:raw})).status,200);
   assert.equal(calls.find(x=>x.sql.includes('device_sync_push')).args[4],createHash('sha256').update(raw).digest('hex'));

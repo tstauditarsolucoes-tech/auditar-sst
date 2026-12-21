@@ -23,7 +23,7 @@ import {createOriginalReportEmailRouter} from './original-report-email-router-v1
 import {createOriginalAiRouter} from './original-ai-router-v2.mjs';
 import {createSstDatabase,createLoginLimiter} from './native-infrastructure.mjs';
 import {createNeonAuthAdapter} from './neon-auth-adapter.mjs';
-export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,extractPdf=null,originalAi=null,originalReportEmail=null}){
+export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,privateRegistration=false,extractPdf=null,originalAi=null,originalReportEmail=null}){
  if(env.SST_NATIVE_ENABLED!=='true'||env.SST_ENVIRONMENT!=='homologacao')throw new Error('native homologation disabled');
  const {transaction}=createSstDatabase(pool);
  const auth=createNeonAuthAdapter({baseUrl:env.SST_AUTH_BASE_URL,jwksUrl:env.SST_AUTH_JWKS_URL,
@@ -32,7 +32,10 @@ export function createNativeRuntimeCore({env,pool,jose,trustedClientIp,fetcher,e
  const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
  const r2ExternalRead=createR2ExternalReadRoute({env,verify:auth.verify,transaction});
  const r2PrivateMedia=createR2PrivateMediaRoute({env,verify:auth.verify,transaction,syncEpoch:env.SST_SYNC_EPOCH});
+ const registrations=privateRegistration===true && env.SST_FLY_PRIVATE_NATIVE_QA==='true' &&
+  env.NEON_BRANCH_ID==='br-noisy-mode-bess53yc' && env.SST_ENVIRONMENT==='homologacao';
  const native=createNativeRouter({...auth,transaction,limitLogin,syncEpoch:env.SST_SYNC_EPOCH,
+  allowRegistrationWrite:registrations,allowCompanyCreate:registrations,
   allowWebSync:env.NEON_BRANCH_ID==='br-noisy-mode-bess53yc'&&env.SST_ENVIRONMENT==='homologacao'&&env.SST_WEB_SYNC_QA==='true'});
  // Host must supply the original AI service and server-owned policies; otherwise closed.
  const originalAiRoute=createOriginalAiRouter({enabled:env.SST_ORIGINAL_AI_QA==='true',verify:auth.verify,transaction,
