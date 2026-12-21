@@ -5,7 +5,7 @@ Desenho: `docs/superpowers/specs/2026-12-21-sst-producao-fly-design.md`. Plano: 
 
 ## O que esta fase entrega
 
-- App Fly `auditar-sst-homologacao`, região `gru` (São Paulo), endereço `https://auditar-sst-homologacao.fly.dev`.
+- App Fly `auditar-sst-homologacao`, região `iad` (ao lado do banco de homologação, que fica nos EUA; a produção ficará em São Paulo, junto do banco novo), endereço `https://auditar-sst-homologacao.fly.dev`.
 - A API do SST que já existia em homologação, agora atrás do proxy do Fly (`central_neon/start-fly.mjs`).
 - `/api/health` com ambiente, app e impressão digital dos pacotes.
 - O site em `/` e os instaláveis em `/download/`, quando houver pacote aprovado em `deploy/fly/site/` e `deploy/fly/download/`.

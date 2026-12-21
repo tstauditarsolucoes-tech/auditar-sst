@@ -74,7 +74,7 @@ Leitura do porquê (do responsável e do histórico do repositório): tirar o SS
 
 | | Produção | Homologação |
 |---|---|---|
-| App Fly | `auditar-sst` (região `gru`, São Paulo) | `auditar-sst-homologacao` (região `gru`, desliga sozinho quando ocioso) |
+| App Fly | `auditar-sst` (região `gru`, São Paulo) | `auditar-sst-homologacao` (região `iad`, junto do banco de homologação em us-east-2; desliga sozinho quando ocioso) |
 | Endereço | `https://auditar-sst.fly.dev` (domínio próprio depois, com `fly certs add`) | `https://auditar-sst-homologacao.fly.dev` |
 | Banco | Neon novo `auditar-sst-producao` (aws-sa-east-1) | Neon `tst`, branch `sst-api-homologacao` (existente) |
 | Arquivos | R2 privado novo `auditar-sst-prod` | bucket de homologação existente |

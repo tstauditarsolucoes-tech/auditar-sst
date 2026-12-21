@@ -2,7 +2,7 @@
 # Segredos (banco, Neon Auth, limitador de login) só via `fly secrets set`; nunca neste arquivo.
 # Deploy a partir da raiz do repositório: fly deploy -c fly.homologacao.toml --remote-only --ha=false
 app = "auditar-sst-homologacao"
-primary_region = "gru"  # São Paulo
+primary_region = "iad"  # Ao lado do banco de homologação (Neon us-east-2). Produção fica em gru, com banco em São Paulo.
 
 [build]
   dockerfile = "deploy/fly/Dockerfile"
