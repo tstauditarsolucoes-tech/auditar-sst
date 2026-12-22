@@ -46,7 +46,7 @@ privada, preservando os contratos `sst-sync-v1`, `client-panel-v1` e
 `cipa-member-v2`. Na etapa `SST_IDENTITY_SYNC_STAGE=true`, monta somente os logins existentes,
 sessão técnica, capacidades e pull/push por empresa. Web exige a autorização
 específica que já existe no banco. Cadastros, publicação, conteúdo dos painéis,
-mídia, IA e e-mails não são liberados. A configuração de produção exige
+IA e e-mails não são liberados. A mídia privada tem uma etapa própria, abaixo. A configuração de produção exige
 origem, emissor/audiência e época exclusivos, login por papel restrito, TLS
 validado e segredo próprio de limitação de tentativas.
  
@@ -79,22 +79,29 @@ homologação e exige API e página no mesmo domínio HTTPS. Não reaproveitar a
 a fila do APK instalado e não modificar a interface. A versão de produção
 deve usar configuração explícita e validar os testes dos três clientes.
 
-### Publicação da etapa restrita (22/12/2026)
 
-- Fly.io implantação `2528113`, release v2, commit `5c408e3f8e82d947a8159dbb1e861326690aa789`: concluída.
-- `/api/health` respondeu `apiEnabled:true`, `stage:identity_sync`, `database:ready`, `operational:false`.
-- `/api/v1/device/session` e `/api/v1/sync/capabilities` recusaram consultas públicas sem autenticação (`authentication_required`).
-- Nova contagem após implantação: 0 identidades, 0 empresas, 0 vínculos legados, 0 operações de sincronização na produção.
-- Cloudflare R2: criado `auditar-sst-prod-media` na conta Auditar SST, classe Standard, sem domínio público R2.dev habilitado e sem domínios personalizados. Bucket separado de QA. Ainda não ligado à API; conexão de mídia e teste de leitura/escrita autorizados pendentes.
-- O APK e o Windows em uso não foram alterados; a interface Web original não está publicada neste servidor. A etapa não constitui autorização de operação integral.
+### Mídia privada — etapa de produção (22/12/2026)
 
-### R2 privado — conexão real (22/12/2026)
+A permissão que faltava foi testada na base isolada e aplicada à produção:
+```sql
+GRANT EXECUTE ON FUNCTION auditar_sst.r2_shadow_receipt_v1(uuid,text,text,uuid,uuid,text,text,text,integer) TO auditar_sst_api;
+```
+Verificado na produção: função não pública; tabela de comprovantes sem
+acesso direto pelo papel API ou PUBLIC. Empresas, registros de dispositivos,
+mídia de inspeção, mídia Ronda e comprovantes R2: zero linhas.
 
-- Release v4, implantação `2528604`, commit `fc2718a9436c3822045cd96595d1c62f49c29cda`: concluída.
-- Credencial Cloudflare exclusivamente de leitura/gravação de objetos no bucket `auditar-sst-prod-media` (não conta inteira), apenas em segredos Fly; sem valores no Git.
-- A primeira gravação do marcador diagnóstico ocorreu; a leitura inicial detectou resposta gzip/chunked. Corrigido com requisição de identidade e leitura limitada por streaming, mantendo conferência do SHA-256 e tamanho.
-- Verificação no servidor real: escrita confirmada, duas tentativas repetidas receberam 412, leitura exata retornou 200; único objeto no bucket é o marcador diagnóstico de 70 bytes, sem dados de clientes.
-- `/api/health` retornou `database:ready`, `r2:ready`, `apiEnabled:true`, `operational:false`.
-- Banco de produção: 0 usuários, empresas, registros do dispositivo, arquivos e recibos R2. Nenhum dado histórico transferido.
-- `production-media-runtime.mjs` prepara o contrato original de fotos, PDFs, assinatura e Ronda, com gravação no banco e cópia privada verificada. Não montado na API pública; rota e adaptador testados com objetos simulados. SQL real na base isolada permitiu o registro da própria empresa e negou a outra. O teste de ponta a ponta do upload/download da mídia real permanece pendente; a credencial da base isolada não foi transferida à produção. Limites originais de arquivo e quota continuam aplicáveis.
-- Próximas etapas: homologar a rota de mídia em ambiente separado, montar rotas originais completas e conectar interfaces existentes. Não alterar APK instalado nem ativar cadastro público.
+Na base isolada, o técnico fictício registrou um arquivo sintético de 41 bytes;
+a cópia foi enviada ao bucket QA e a recuperação confirmou bytes idênticos.
+A reserva e o comprovante ficaram verificados. Consulta anônima e consulta
+de outra empresa retornaram 42501. Não é um relatório PDF renderizável.
+
+O estágio `SST_MEDIA_STAGE=true` monta apenas GET/PUT da rota original
+de fotos, assinaturas e PDFs, com JWT verificado, época exata, escopo de
+empresa/registro, SHA-256, limite original de 3 MiB, cópia R2 privada e
+comprovante. A resposta ao envio só indica sucesso após a confirmação
+da cópia; indisponibilidade retorna 503 para permitir nova tentativa.
+O preflight verifica a permissão e privacidade da tabela de comprovantes.
+O health continua informando `operational:false`. A homologação HTTP
+autenticada em cliente real, relatórios, Painel do Cliente, Minha CIPA e
+versões Android/Windows/Web ainda é necessária. Nenhum aparelho foi
+redirecionado e nenhum dado antigo foi importado.
