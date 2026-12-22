@@ -1,3 +1,4 @@
+-- Expected signatures differ solely by equivalent parentheses in the external_reports_v1_check constraint.
 -- Run as database owner before initial enrollment only. No customer fields returned.
 -- A passing structural check is not authorization to publish or enable sync.
 with baseline as (
@@ -11,7 +12,7 @@ with inventory as (
 )
 select md5(string_agg(item,chr(10) order by item collate "C")) as signature from inventory
 ), checks as (
- select coalesce(signature='679912b11febc71667f6bcade7485035',false) as structure_matches,
+ select coalesce(signature IN ('679912b11febc71667f6bcade7485035','a774be784405bc0f44171340077288eb'),false) as structure_matches,
  not exists(select 1 from neon_auth."user") as no_accounts,
  not exists(select 1 from pg_class c where relnamespace=to_regnamespace('auditar_sst')
  and relkind in ('r','p') and exists(
