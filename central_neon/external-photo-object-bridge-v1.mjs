@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hash=/^[0-9a-f]{64}$/;
-const bucket='auditar-sst-homologacao';
-export function createExternalPhotoObjectBridge({transaction,storage,enabled=false}){
+const qaBucket='auditar-sst-homologacao';
+export function createExternalPhotoObjectBridge({transaction,storage,enabled=false,bucket=qaBucket}){
  return async ({subject,company,findingId,assetId,confirmedNewDataSource})=>{
   if(enabled!==true||confirmedNewDataSource!==true||typeof subject!=='string'||!subject.trim()||subject.length>512||![company,findingId,assetId].every(v=>uuid.test(v)))throw Error('photo bridge disabled or invalid scope');
   const manifest=(mode,h=null,n=null)=>transaction(subject,async q=>(await q('SELECT auditar_sst.external_photo_object_v1($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::integer) AS result',[company,findingId,assetId,mode,h,n])).rows[0]?.result);
