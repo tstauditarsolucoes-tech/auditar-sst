@@ -1,0 +1,52 @@
+// Original Central ADM queries. No administrative write or auth bypass here.
+// Existing native company registration is admitted separately by exact route.
+const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const reads=new Map([
+ ['/api/v1/panels/admin/overview','SELECT auditar_sst.admin_overview() AS result'],
+ ['/api/v1/panels/admin/business','SELECT auditar_sst.business_catalog() AS result'],
+ ['/api/v1/panels/admin/client-users','SELECT auditar_sst.legacy_client_users() AS result'],
+ ['/api/v1/panels/admin/pending','SELECT auditar_sst.original_admin_pending_v1() AS result'],
+ ['/api/v1/panels/admin/archived','SELECT auditar_sst.original_panel_archived_v1() AS result'],
+ ['/api/v1/panels/admin/stats','SELECT auditar_sst.legacy_portal_admin_stats() AS result']
+]);
+const company=new RegExp('^/api/v1/panels/admin/companies/('+UUID+')$');
+const edit=new RegExp('^/api/v1/device/companies/'+UUID+'$');
+const directory=new Set(['/api/v1/device/admin/company-directory','/api/v1/device/admin/users']);
+export const adminPanelPath=p=>reads.has(p)||company.test(p);
+export const adminNativePath=p=>directory.has(p)||p==='/api/v1/device/companies'||edit.test(p);
+export const adminJsonPut=p=>edit.test(p);
+export const adminRouteMethod=p=>adminPanelPath(p)||directory.has(p)?'GET':p==='/api/v1/device/companies'?'POST':edit.test(p)?'PUT':null;
+export const validAdminQuery=u=>directory.has(u.pathname)?[...u.searchParams.keys()].every(k=>['limit','offset'].includes(k))&&['limit','offset'].every(k=>u.searchParams.getAll(k).length<=1):!u.search;
+const fail=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+const result=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+export async function requireAdminProfile(q,subject){
+ const p=(await q('SELECT auditar_sst.panel_session_v1() AS result',[])).rows[0]?.result;
+ if(p?.ok!==true||p.role!=='admin'||p.globalAdmin!==true)throw Object.assign(Error('forbidden'),{code:'42501'});
+ const d=(await q('SELECT auditar_sst.device_session() AS result',[])).rows[0]?.result;
+ if(d?.ok!==true||d.account!==subject||d.role!=='admin'||d.globalLegacyAccess!==true||typeof d.name!=='string')throw Object.assign(Error('forbidden'),{code:'42501'});
+ return {role:'admin',name:d.name,globalAdmin:true};
+}
+export function createAdminPanelStage({verify,transaction}){
+ return async req=>{
+  const u=new URL(req.url),m=company.exec(u.pathname),sql=reads.get(u.pathname);
+  if(!m&&!sql)return null;
+  if(req.method!=='GET')return fail(405,'method_not_allowed');
+  if(u.search||req.body!==null)return fail(400,'invalid_request');
+  const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
+  if(!token||token.length>8192)return fail(401,'authentication_required');
+  let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
+  if(typeof subject!=='string'||!subject.trim()||subject.length>512)return fail(401,'authentication_required');
+  try{
+   return await transaction(subject,async q=>{
+    await requireAdminProfile(q,subject);
+    const d=(await q(m?'SELECT auditar_sst.legacy_portal_catalog($1::uuid,true) AS result':sql,m?[m[1]]:[])).rows[0]?.result;
+    if(m){
+     if(d?.ok!==true||d.company?.id!==m[1]||!Array.isArray(d.company.nonConformities)||!Array.isArray(d.company.inspections))return fail(503,'admin_unavailable');
+    }else if(u.pathname.endsWith('/client-users')){
+     if(!Array.isArray(d)||d.length>500)return fail(503,'admin_unavailable');
+    }else if(!d||typeof d!=='object'||Array.isArray(d)||d.ok===false)return fail(503,'admin_unavailable');
+    return result(200,{ok:true,data:d});
+   });
+  }catch(e){return fail(e?.code==='42501'?403:e?.code==='P0002'?404:503,e?.code==='42501'?'forbidden':e?.code==='P0002'?'not_found':'admin_unavailable');}
+ };
+}
