@@ -11,9 +11,9 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='bbbbbbbb-bbbb-4bbb-b
 const token='fixture.token.signature',subject='fixture-tech';
 const profile={ok:true,account:subject,name:'Fixture',role:'tecnico',companies:[{id:company,role:'technician',legacyId:'company-fixture'}]};
 const goodHeaders={host:new URL(ORIGIN).host,'fly-client-ip':'192.0.2.10'};
-async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false}={}){
+async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false}={}){
  const ips=new WeakMap();
- const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia}),allowMedia,storageProbe,allowClientPanel,allowClientMedia});
+ const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const request=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{...goodHeaders,...headers,...(body?{'content-length':Buffer.byteLength(body)}:{})}},res=>{
@@ -126,4 +126,15 @@ test('HTTP adapter forwards private client download bytes, refuses tampered hash
   assert.equal((await request(path,{method:'PUT'})).status,405);
  },{allowClientPanel:true,allowClientMedia:true,storageProbe:async()=> 'ready'});
  await within(async()=> 'ready',response,async request=>assert.equal((await request(path)).status,503),{allowClientPanel:true});
+});
+test('ADM JSON PUT is admitted only for exact company edit path, without relaxing private-media rules',async()=>{
+ const route='/api/v1/device/companies/'+company,body=JSON.stringify({name:'QA',cnpj:null,city:null,uf:null});
+ let hit=0;
+ await within(async()=> 'ready',async req=>{hit++;assert.equal(req.method,'PUT');assert.equal(req.headers.get('content-type'),'application/json');assert.equal(await req.text(),body);return Response.json({ok:true});},async request=>{
+  assert.equal((await request(route,{method:'PUT',headers:{'content-type':'application/json'},body})).status,200);
+  assert.equal((await request(route,{method:'PUT',headers:{'content-type':'application/octet-stream'},body})).status,415);
+  assert.equal((await request('/api/v1/device/admin/company-directory/'+company+'/status',{method:'PUT',headers:{'content-type':'application/json'},body})).status,503);
+  assert.equal((await request('/api/v1/companies/'+company+'/media/pdf/fixture/'+other,{method:'PUT',headers:{'content-type':'application/json'},body})).status,400);
+  assert.equal(hit,1);
+ },{allowAdmin:true,allowMedia:true,storageProbe:async()=> 'ready'});
 });
