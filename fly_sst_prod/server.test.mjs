@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {APP,ORIGIN,BRANCH,AUTH_BASE,EPOCH,productionConfig,productionPostgresOptions} from './config.mjs';
+import {makeProductionServer,productionDatabaseState} from './server.mjs';
+const connection='postgresql://auditar_sst_native_login:synthetic@ep-shy-haze-bemmfxt1-pooler.c-9.us-east-2.aws.neon.tech/neondb?sslmode=disable';
+const env={FLY_APP_NAME:APP,SST_ENVIRONMENT:'producao',NEON_BRANCH_ID:BRANCH,SST_NATIVE_ENABLED:'false',
+ SST_SYNC_EPOCH:EPOCH,SST_AUTH_BASE_URL:AUTH_BASE,SST_AUTH_JWKS_URL:AUTH_BASE+'/.well-known/jwks.json',SST_AUTH_ORIGIN:ORIGIN,SST_DATABASE_URL:connection};
+const keys=['restricted_role','expected_login','no_subject','schema_ok','session_ok','limiter_ok','media_ok','media_private','limits_private','followup_ok','client_catalog_ok','external_report_ok','external_photo_ok','external_report_private','external_photo_private','action_ok','action_private','action_no_public','correction_evidence_ok','correction_evidence_private','correction_evidence_no_public','least_privilege'];
+const good=Object.fromEntries(keys.map(k=>[k,true]));
+const schema={database_ok:true,tables_ok:true,functions_ok:true};
+test('prod exact branch, auth origin, epoch and diagnostics only',()=>{
+ assert.equal(productionConfig(env).port,8080);
+ for(const edit of [{FLY_APP_NAME:'auditar-sst-qa'},{SST_ENVIRONMENT:'homologacao'},{NEON_BRANCH_ID:'br-noisy-mode-bess53yc'},{SST_NATIVE_ENABLED:'true'},{SST_SYNC_EPOCH:'sst-homologacao-20261207'},{SST_AUTH_ORIGIN:'https://auditar-sst-qa.fly.dev'},{SST_AUTH_BASE_URL:'https://qa.example/auth'},{SST_AUTH_JWKS_URL:'https://qa.example/jwks'},{PORT:'80'}])
+  assert.throws(()=>productionConfig({...env,...edit}));
+});
+test('TLS strict, role and production endpoint pinned',()=>{
+ const p=productionPostgresOptions(connection);
+ assert.equal(p.ssl.rejectUnauthorized,true);assert.equal(p.user,'auditar_sst_native_login');
+ for(const v of [connection.replace('ep-shy-haze-bemmfxt1','ep-divine-butterfly-bea0o7k0'),connection.replace('auditar_sst_native_login','neondb_owner'),connection.replace('/neondb?','/other?'),connection.replace(':synthetic@','@')])assert.throws(()=>productionPostgresOptions(v));
+});
+test('database probe fails closed, closes connection, and never writes application records',async()=>{
+ let ended=0,queries=[];
+ const mock=(permissions,installed,anonymousCode='42501')=>class{
+  constructor(o){assert.equal(o.ssl.rejectUnauthorized,true);}
+  async connect(){return {query:async sql=>{queries.push(sql);if(sql.includes('device_session() AS result')){if(anonymousCode)throw Object.assign(Error('denied'),{code:anonymousCode});return {rows:[{result:{ok:true}}]};}return {rows:sql.includes('restricted_role')?[permissions]:sql.includes('tables_ok')?[installed]:[]};},release(){}};}
+  async end(){ended++;}
+ };
+ assert.equal(await productionDatabaseState(env,mock(good,schema)),'ready');
+ assert.equal(await productionDatabaseState(env,mock({...good,media_private:false},schema)),'blocked');
+ assert.equal(await productionDatabaseState(env,mock(good,schema,null)),'blocked');
+ assert.equal(await productionDatabaseState(env,mock(good,schema,'08006')),'blocked');
+ assert.equal(await productionDatabaseState({...env,SST_DATABASE_URL:''},mock(good,schema)),'not_configured');
+ assert.equal(ended,4);
+ assert.equal(queries.some(q=>/^\s*(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i.test(q)),false);
+});
+test('public health shows only database state; operational routes never execute',async()=>{
+ let calls=0;
+ const server=makeProductionServer({probe:async()=>{calls++;return 'ready';}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const base='http://127.0.0.1:'+server.address().port;
+  assert.equal((await fetch(base+'/api/live')).status,200);assert.equal(calls,0);
+  assert.equal((await fetch(base+'/api/v1/device/session')).status,404);
+  assert.equal((await fetch(base+'/api/v1/auth/device-login',{method:'POST'})).status,405);
+  const resp=await fetch(base+'/api/health');
+  assert.equal(resp.status,200);assert.deepEqual(await resp.json(),{ok:true,service:APP,environment:'producao',apiEnabled:false,database:'ready',operational:false});
+  await fetch(base+'/api/health');assert.equal(calls,1);
+ }finally{await new Promise(r=>server.close(r));}
+});
+test('health stays 503 with missing or failed connection and never leaks errors',async()=>{
+ for(const [probe,expected] of [[async()=> 'not_configured','not_configured'],[async()=>{throw Error('synthetic secret');},'blocked']]){
+  const s=makeProductionServer({probe});await new Promise(r=>s.listen(0,'127.0.0.1',r));
+  try{const res=await fetch('http://127.0.0.1:'+s.address().port+'/api/health');assert.equal(res.status,503);const data=await res.json();assert.equal(data.database,expected);assert.equal(data.operational,false);assert.equal(JSON.stringify(data).includes('secret'),false);}
+  finally{await new Promise(r=>s.close(r));}
+ }
+});
