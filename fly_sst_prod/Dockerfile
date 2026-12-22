@@ -4,7 +4,7 @@ COPY central_neon/package.json ./package.json
 RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund
 COPY central_neon/ ./central_neon/
 COPY fly_sst_prod/ ./fly_sst_prod/
-RUN node --test fly_sst_prod/server.test.mjs fly_sst_prod/identity-runtime.test.mjs fly_sst_prod/stage-http.test.mjs fly_sst_prod/client-panel-runtime.test.mjs central_neon/portal-original-qa.test.mjs fly_sst_prod/r2-production.test.mjs central_neon/cloudflare-r2-media-v1.test.mjs central_neon/native-preflight.test.mjs central_neon/native-hosting.test.mjs
+RUN node --test fly_sst_prod/server.test.mjs fly_sst_prod/identity-runtime.test.mjs fly_sst_prod/stage-http.test.mjs fly_sst_prod/client-panel-runtime.test.mjs fly_sst_prod/client-panel-media-runtime.test.mjs central_neon/portal-original-qa.test.mjs fly_sst_prod/r2-production.test.mjs central_neon/cloudflare-r2-media-v1.test.mjs central_neon/native-preflight.test.mjs central_neon/native-hosting.test.mjs
 ENV NODE_ENV=production PORT=8080
 USER node
 EXPOSE 8080
