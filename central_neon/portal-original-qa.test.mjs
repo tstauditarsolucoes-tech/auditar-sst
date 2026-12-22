@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPortalBridge} from './portal-original-qa.mjs';
 const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
-function fixture(p={},extra={}){
+const correction='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const bytes=Buffer.from([255,216,255,...Array(18).fill(1),255,217]);
+function fixture(p={},extra={},badHash=false){
  const company={id,name:'Teste',permissions:p,findings:[{id:other,title:'NC',status:'open'}],inspections:[],summary:{open:1,awaitingValidation:2,resolved:4,overdue:1,inspections:5},...extra};
  const calls=[];
  const call=createPortalBridge(async(path,opts)=>{
@@ -16,6 +18,21 @@ function fixture(p={},extra={}){
   else if(path.endsWith('/notifications/preferences')){
    const flags=opts.body?JSON.parse(opts.body):{enabled:false,correcoes:false,apoio:false,respostas:false,validacoes:false};
    d.data={ok:true,...flags,email:'qa@example.invalid',deliveryConfigured:false};
+  }
+  else if(path.endsWith('/corrections')){
+   const data=JSON.parse(opts.body);assert.equal(data.operationId,correction);assert.equal(data.description,'Ajustado');
+   d.data={correction_id:correction,finding_status:'awaiting_validation'};
+  }else if(path.endsWith('/correction-evidence')){
+   Object.assign(d,{companyId:id,findingId:other});
+   if(opts.body){
+    const data=JSON.parse(opts.body);
+    assert.equal(data.operationId,correction);assert.equal(data.after,bytes.toString('base64'));
+    assert.ok(data.reviewedForPrivacy&&data.confirmed&&data.description);
+    Object.assign(d,{correctionId:correction,submissionStatus:'submitted'});
+   }else d.items=[{id:correction,status:'pending',description:'Corrigido',created_at:'2026-12-21',photos:[{kind:'after'}]}];
+  }else if(path.endsWith('/'+correction+'/after')){
+   const hash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+   return new Response(bytes,{headers:{'content-type':'application/octet-stream','content-length':String(bytes.length),'x-content-sha256':badHash?'0'.repeat(64):hash}});
   }
   else if(path.endsWith('/topics'))d.data={ok:true,topics:[{id:'GERAL',title:'Geral'}]};
   else if(path.endsWith('/GERAL/events'))d.data=opts.body?{ok:true,id:'treat_'+JSON.parse(opts.body).requestId}:{ok:true,companyId:id,topicId:'GERAL',events:[]};
@@ -68,4 +85,42 @@ test('client preferences require treatment access, reject staff options and do n
  const denied=fixture();
  await assert.rejects(denied.call(get,[(await login(denied.call)).token,id]));
  assert.ok(!denied.calls.some(path=>path.endsWith('/preferences')));
+});
+const allowed={naoConformidades:true,enviarEvidencia:true};
+const send='clientPortalSubmitEvidence',list='clientPortalMyEvidence',photo='clientPortalEvidencePhoto';
+const evidence={operationId:correction,reviewedForPrivacy:true,confirmed:true,after:bytes.toString('base64')};
+test('text only and photograph only use their respective correction APIs',async()=>{
+ for(const withPhoto of [false,true]){
+  const {call}=fixture(allowed),{token}=await login(call);
+  const r=await call(send,[token,id,other,withPhoto?'':'Ajustado',withPhoto?evidence:{operationId:correction}]);
+  assert.equal(r.ok,true);
+ }
+});
+test('do not submit without privacy review, finding or access',async()=>{
+ for(const p of [allowed,{}, {naoConformidades:true}]){
+  const {call,calls}=fixture(p),{token}=await login(call);
+  await assert.rejects(call(send,[token,id,other,'',{...evidence,reviewedForPrivacy:false}]));
+  await assert.rejects(call(send,[token,id,correction,'',evidence]));
+  await assert.rejects(call(send,[token,id,other,'',{operationId:correction}]));
+  if(!p.enviarEvidencia){
+   await assert.rejects(call(send,[token,id,other,'',evidence]));
+   await assert.rejects(call(list,[token,id]));
+  }
+  assert.ok(!calls.some(x=>x.includes('/findings/')));
+ }
+});
+test('pending history and scoped photo with verified bytes',async()=>{
+ const {call}=fixture(allowed),{token}=await login(call);
+ const [row]=(await call(list,[token,id])).evidences;
+ assert.equal(row.status,'PENDENTE_VALIDACAO');assert.equal(row.hasPhoto,true);
+ assert.equal((await call(photo,[token,id,row.ncId,row.id])).base64,evidence.after);
+ await assert.rejects(call(photo,[token,id,row.ncId,other]));
+ await assert.rejects(call(photo,[token,other,row.ncId,row.id]));
+ await call('clientPortalLogout',[token]);
+ await assert.rejects(call(photo,[token,id,row.ncId,row.id]));
+});
+test('corrupt photo and closed finding rejected',async()=>{
+ const {call}=fixture(allowed,{findings:[{id:other,status:'resolved'}]},true),{token}=await login(call);
+ await assert.rejects(call(photo,[token,id,other,correction]),/Integridade/);
+ await assert.rejects(call(send,[token,id,other,'',evidence]),/aberta/);
 });
