@@ -29,18 +29,22 @@ function signed({id,secret},method,key,body,extra,date){
  return {url:'https://'+HOST+path,headers};
 }
 async function bounded(res,max){
- const length=res.headers.get('content-length');
- if(!/^\d+$/.test(length??'')||Number(length)<1||Number(length)>max||!res.body){await res.body?.cancel();throw Error('invalid_r2_size');}
+ const length=res.headers.get('content-length'),encoding=res.headers.get('content-encoding');
+ // A provider may use transfer-encoding: chunked or transparently compressed
+ // transport. Bound the decoded bytes regardless of content-length; compare
+ // the declared length only for an unencoded response.
+ if(length!==null&&(!/^\d+$/.test(length)||Number(length)<1||Number(length)>max)||!res.body){await res.body?.cancel();throw Error('invalid_r2_size');}
+ const expected=length!==null&&(!encoding||encoding==='identity')?Number(length):null;
  const reader=res.body.getReader(),chunks=[];let n=0;
- try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>max||n>Number(length)){await reader.cancel();throw Error('invalid_r2_size');}chunks.push(Buffer.from(value));}}
+ try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>max||expected!==null&&n>expected){await reader.cancel();throw Error('invalid_r2_size');}chunks.push(Buffer.from(value));}}
  finally{reader.releaseLock();}
- if(n!==Number(length))throw Error('invalid_r2_size');
+ if(n<1||expected!==null&&n!==expected)throw Error('invalid_r2_size');
  return Buffer.concat(chunks,n);
 }
 export function createProductionR2({env,fetcher=fetch,clock=()=>new Date()}){
  const c=creds(env);
  async function request(method,key,bytes,type){
-  const extra=method==='PUT'?{'content-type':type,'cache-control':'private, no-store','if-none-match':'*'}:{};
+  const extra=method==='PUT'?{'content-type':type,'cache-control':'private, no-store','if-none-match':'*'}:{'accept-encoding':'identity'};
   const {url,headers}=signed(c,method,key,bytes,extra,clock());
   return fetcher(url,{method,headers,...(bytes?{body:bytes}:{}),redirect:'error',signal:AbortSignal.timeout(8000)});
  }
