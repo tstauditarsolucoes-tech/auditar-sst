@@ -124,3 +124,25 @@ test('corrupt photo and closed finding rejected',async()=>{
  await assert.rejects(call(photo,[token,id,other,correction]),/Integridade/);
  await assert.rejects(call(send,[token,id,other,'',evidence]),/aberta/);
 });
+
+test('original report cards and photographic gallery read only explicitly shared files with byte integrity',async()=>{
+ const inspection='dddddddd-dddd-4ddd-8ddd-dddddddddd01',asset='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01',pdf=Buffer.from('%PDF-1.4 synthetic fixture');
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',pdf)).toString('hex');
+ const imgDigest=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+ const profile={role:'cliente',name:'Fixture'},permissions={relatorios:true};
+ const call=createPortalBridge(async(path,opts)=>{
+  if(path.endsWith('/login'))return Response.json({ok:true,protocol:'client-panel-v1',profile,token:'test.test.test',companies:[{id,name:'Teste',permissions}]});
+  if(path.endsWith('/companies'))return Response.json({ok:true,protocol:'client-panel-v1',profile,companies:[{id,name:'Teste',permissions}]});
+  if(path.endsWith('/'+id))return Response.json({ok:true,protocol:'client-panel-v1',source:'published_only',company:{id,name:'Teste',permissions,inspections:[{id:inspection,title:'Relatório',site:'Teste',inspected_at:'2026-12-22'}]}});
+  if(path.endsWith('/media'))return Response.json({ok:true,items:[{assetId:asset,kind:'pdf',mime:'application/pdf',size:pdf.length,sha256:digest},{assetId:other,kind:'photo',mime:'image/jpeg',size:bytes.length,sha256:imgDigest}]});
+  if(path.endsWith('/pdf/'+asset))return new Response(pdf,{headers:{'content-type':'application/pdf','content-length':String(pdf.length),'x-content-sha256':digest}});
+  if(path.endsWith('/photo/'+other))return new Response(bytes,{headers:{'content-type':'image/jpeg','content-length':String(bytes.length),'x-content-sha256':imgDigest}});
+  throw Error('unexpected request');
+ },undefined,undefined,{allowPublishedMedia:true});
+ const {token}=await login(call);
+ const r=await call('clientPortalData',[token]);assert.equal(r.companies[0].reports[0].hasPdf,true);
+ const p=await call('clientPortalReportPdf',[token,id,inspection+':'+asset]);assert.deepEqual(Buffer.from(p.base64,'base64'),pdf);
+ const gallery=await call('clientPortalPhotoEvidenceList',[token,id]);assert.equal(gallery.items.length,1);
+ const im=await call('clientPortalPhotoEvidenceFile',[token,id,gallery.items[0].id]);assert.deepEqual(Buffer.from(im.base64,'base64'),bytes);
+ await assert.rejects(call('clientPortalReportPdf',[token,id,inspection+':'+other]));
+});
