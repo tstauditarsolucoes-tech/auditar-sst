@@ -2,8 +2,8 @@
 import {createHash} from 'node:crypto';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hash=/^[0-9a-f]{64}$/;
-const bucket='auditar-sst-homologacao';
-export function createExternalReportObjectBridge({transaction,storage,enabled=false}){
+const qaBucket='auditar-sst-homologacao';
+export function createExternalReportObjectBridge({transaction,storage,enabled=false,bucket=qaBucket}){
  return async ({subject,company,reportId,confirmedNewDataSource})=>{
   if(enabled!==true||confirmedNewDataSource!==true||typeof subject!=='string'||!subject.trim()||subject.length>512||!uuid.test(company)||!uuid.test(reportId))throw Error('object bridge disabled or invalid scope');
   const manifest=(mode,h=null,n=null)=>transaction(subject,async q=>(await q('SELECT auditar_sst.external_report_object_v1($1::uuid,$2::uuid,$3,$4,$5::integer) AS result',[company,reportId,mode,h,n])).rows[0]?.result);
