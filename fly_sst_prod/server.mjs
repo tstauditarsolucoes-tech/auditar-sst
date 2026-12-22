@@ -36,6 +36,20 @@ export async function productionDatabaseState(env,Pool){
     `)).rows[0]);
    if(grant?.receipt_private!==true)return 'blocked';
   }
+  if(env.SST_CLIENT_PANEL_STAGE==='true'){
+   const grant=await transaction('',async q=>(await q(`
+    SELECT coalesce(bool_and(has_function_privilege(current_user,signature,'EXECUTE')
+     AND NOT has_function_privilege('public',signature,'EXECUTE')),false) AS panel_permissions
+    FROM unnest(ARRAY[
+     'auditar_sst.panel_session_v1()','auditar_sst.client_panel_catalog_v1(uuid)',
+     'auditar_sst.company_followup_v1(uuid,jsonb)','auditar_sst.finding_action_v1(uuid,uuid,text,jsonb)',
+     'auditar_sst.finding_correction_evidence_v1(uuid,uuid,text,jsonb)','auditar_sst.treatment_topics(uuid)',
+     'auditar_sst.treatment_list(uuid,text)','auditar_sst.treatment_post(uuid,text,jsonb)',
+     'auditar_sst.submit_correction(uuid,uuid,text,uuid,text)','auditar_sst.treatment_email_preferences(uuid,jsonb)'
+    ]) AS signature
+   `)).rows[0]);
+   if(grant?.panel_permissions!==true)return 'blocked';
+  }
   // The real SQL function raises insufficient_privilege for an anonymous
   // session. Test in a separate transaction so that expected rollback does
   // not mask the schema probe or leave an aborted connection.
@@ -46,7 +60,7 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false}){
+export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
  let pending, cached, expires=0;
  let storagePending,storageCached,storageExpires=0;
@@ -74,7 +88,7 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
    return stage(req,res);
   }
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
-  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:allowMedia?'identity_sync_media':'identity_sync'}:{})};
+  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();
@@ -90,6 +104,8 @@ async function main(){
  const pg=await import('pg');
  let stage=null,candidate=null,storage=null,storageProbe=null;
  const allowMedia=env.SST_MEDIA_STAGE==='true';
+ const allowClientPanel=env.SST_CLIENT_PANEL_STAGE==='true';
+ if(allowClientPanel&&env.SST_IDENTITY_SYNC_STAGE!=='true')throw Error('client_panel_stage_not_ready');
  if(env.SST_R2_PROD_PROBE==='true'||allowMedia){
   try{storage=createProductionR2({env});storageProbe=()=>storage.probe();}
   catch{storageProbe=async()=> 'not_configured';}
@@ -99,9 +115,9 @@ async function main(){
   const clientIps=new WeakMap();
   candidate=createProductionIdentityCandidate({env,Pool:pg.default.Pool,jose:await import('jose'),
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
-  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia});
+  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel});
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia});
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 
