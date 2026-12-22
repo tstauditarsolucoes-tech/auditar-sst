@@ -188,3 +188,33 @@ A caixa de entrada agregada, e-mail, logotipo da empresa, indicadores
 detalhados e módulos administrativos, de grupos, treinamentos e CIPA
 ainda não estão integrados à interface. A prévia não equivale a
 homologação operacional; a API continua com `operational:false`.
+
+### Central ADM original — integração parcial (22/12/2026)
+
+`SST_ADMIN_PANEL_STAGE=true` serve o build original com a Central ADM
+na mesma URL `/cliente`. O login unificado usa a autenticação e o
+limitador existentes; o perfil de administrador exige o papel global
+ativo, o perfil de dispositivo elegível e um JWT verificado. As rotas
+administrativas revalidam o papel e as regras originais do banco.
+A Central usa os componentes e classes visuais existentes.
+
+Liberados: visão geral, diretório paginado, cadastro e edição de
+empresas pelas funções existentes `original_company_create_v3` e
+`original_company_edit_v1`, consulta de inspeções e NCs publicadas
+(até 200 por empresa), grupos, contas e permissões registradas,
+correções pendentes e arquivados. O limite de 500 itens no diretório
+é explicitamente tratado como lista indisponível em vez de truncar.
+As listas de acessos não editam permissões; as ações de inativação,
+arquivamento/restauração, cadastro de contas, edição de grupos,
+publicação e validação técnica permanecem bloqueadas. Nenhuma nova
+função ou permissão SQL foi criada ou concedida nesta etapa.
+
+Na branch isolada, uma identidade administrativa sintética (sem
+credencial utilizável) exercitou as funções com o papel restrito da
+API: cadastrou uma empresa, repetiu o cadastro sem duplicar, editou
+o nome, consultou o diretório e os contadores. Anônimo, cliente e
+técnico receberam insufficient_privilege na leitura administrativa e
+no cadastro de empresa. Produção conferida: zero identidades, zero
+empresas, 149 funções e permissões SQL aprovadas. Ainda falta
+homologação HTTP com conta real de administrador. Não ativar operação
+comercial por causa desse estágio; `operational:false` permanece.
