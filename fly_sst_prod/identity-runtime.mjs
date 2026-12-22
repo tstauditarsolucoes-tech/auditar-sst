@@ -1,5 +1,5 @@
-// Stage 1 of the original Central cutover: existing individual login/session
-// routes only. Never enable sync writes, registration, media, AI, or mail here.
+// Original Central identity and selectively enabled sync. Registration,
+// content panels, media, AI and mail remain closed in this release stage.
 import {createSstDatabase,createLoginLimiter} from '../central_neon/native-infrastructure.mjs';
 import {createNeonAuthAdapter} from '../central_neon/neon-auth-adapter.mjs';
 import {createNativeRouter} from '../central_neon/native-router.mjs';
@@ -14,39 +14,53 @@ const methods=new Map([
  ['/api/v1/panels/client/login','POST'],
  ['/api/v1/cipa/member/login','POST']
 ]);
+const syncPath=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/sync\/(pull|push)$/;
 const loginPaths=new Set([...methods].filter(([,m])=>m==='POST').map(([p])=>p));
 const fail=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export function identityRoute(path,method){return methods.get(path)===method;}
+export function stageRouteMethod(path,allowSync=false){
+ const sync=allowSync&&syncPath.exec(path);
+ return methods.get(path)??(sync?(sync[2]==='pull'?'GET':'POST'):null);
+}
+export function stageBodyLimit(path){return loginPaths.has(path)?8192:900000;}
+function validQuery(url,sync){
+ if(!sync)return !url.search;
+ const keys=sync[2]==='pull'?['epoch','sinceVersion','limit']:['epoch'];
+ return [...url.searchParams.keys()].every(k=>keys.includes(k))&&
+  keys.every(k=>url.searchParams.getAll(k).length<=1);
+}
 // Reuse original routers and enforce a closed path+method policy *before*
 // passing requests to them. Same existing protocol and payloads for every app.
-export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin}){
+export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false}){
  const input={...auth,transaction,limitLogin};
- const native=createNativeRouter({...input,syncEpoch});
+ const native=createNativeRouter({...input,syncEpoch,allowWebSync:allowSync===true});
  const client=createClientLoginRouter(input);
  const cipa=createCipaMemberRouter(input);
  return async request=>{
   const u=new URL(request.url);
   // Reject cross-origin requests, query parameters, and unexpected routes.
-  if(u.origin!==origin||u.search||u.hash)return fail(400,'invalid_request');
-  if(!methods.has(u.pathname))return fail(503,'operational_api_disabled');
-  if(!identityRoute(u.pathname,request.method))return fail(405,'method_not_allowed');
+  if(u.origin!==origin||u.hash)return fail(400,'invalid_request');
+  const method=stageRouteMethod(u.pathname,allowSync===true);
+  if(!method)return fail(503,'operational_api_disabled');
+  const sync=allowSync===true&&syncPath.exec(u.pathname);
+  if(!validQuery(u,sync))return fail(400,'invalid_request');
+  if(method!==request.method)return fail(405,'method_not_allowed');
   const requestOrigin=request.headers.get('origin');
   if(requestOrigin!==null&&requestOrigin!==origin)return fail(403,'forbidden');
   if(request.method==='GET'&&request.body!==null)return fail(400,'invalid_request');
-  if(loginPaths.has(u.pathname)){
+  if(request.method==='POST'){
    const len=request.headers.get('content-length');
-   if(len!==null&&(!/^\d+$/.test(len)||Number(len)>8192))return fail(413,'payload_too_large');
+   if(len!==null&&(!/^\d+$/.test(len)||Number(len)>stageBodyLimit(u.pathname)))return fail(413,'payload_too_large');
    const encoding=request.headers.get('content-encoding');
    if(encoding!==null&&encoding!=='identity')return fail(415,'encoding_unsupported');
   }
   return await native(request)??await client(request)??await cipa(request)??fail(404,'not_found');
  };
 }
-// Still private/staged: not mounted by server.mjs. The verified production
-// issuer/audience must be confirmed against a real provider-signed token first.
-export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp,fetcher}){
+// Private identity candidate or explicitly staged production sync.
+export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp,fetcher,allowSync=false}){
  productionConfig(env);
- if(env.SST_IDENTITY_PRIVATE_CANDIDATE!=='true'||env.SST_AUTH_ISSUER!==authOrigin||
+ if((allowSync===true?env.SST_IDENTITY_SYNC_STAGE!=='true':env.SST_IDENTITY_PRIVATE_CANDIDATE!=='true')||env.SST_AUTH_ISSUER!==authOrigin||
   env.SST_AUTH_AUDIENCE!==authOrigin||env.SST_AUTH_ALGORITHMS!=='EdDSA'||
   typeof env.SST_LOGIN_LIMIT_SECRET!=='string'||Buffer.byteLength(env.SST_LOGIN_LIMIT_SECRET)<32)
   throw Error('identity_candidate_not_ready');
@@ -57,6 +71,6 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
   const auth=createNeonAuthAdapter({baseUrl:AUTH_BASE,jwksUrl:AUTH_BASE+'/.well-known/jwks.json',
    issuer:authOrigin,audience:authOrigin,algorithms:['EdDSA'],origin:ORIGIN,jose,fetcher});
   const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
-  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN}),close:()=>pool.end()};
+  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync}),close:()=>pool.end()};
  }catch(e){void pool.end();throw e;}
 }
