@@ -1,7 +1,9 @@
 // node build-original-portal-qa.mjs path/to/ClientPortal.txt > private-preview.html
 import {readFileSync} from 'node:fs';
 import {Script} from 'node:vm';
+import {adminOriginalPatches} from './admin-original-preview.mjs';
 const productionPreview=process.argv.includes('--production-preview');
+const adminPreview=productionPreview&&process.argv.includes('--admin-preview');
 const source=file=>readFileSync(new URL(file,import.meta.url),'utf8');
 let html=readFileSync(process.argv[2],'utf8').replaceAll('\r\n','\n');
 function patch(re,value){
@@ -14,7 +16,7 @@ patch(/function call\(name,args,onSuccess,onFailure\)\{[\s\S]*?\n\}/,`
 const dispatchQA=(()=>{
 ${session}
 ${bridge}
-return createPortalBridge((url,options)=>globalThis.fetch(url,options),()=>showLogin('Acesso não autorizado.'),undefined,{allowPublishedMedia:${process.argv.includes('--published-media')||productionPreview},productionPreview:${productionPreview}});
+return createPortalBridge((url,options)=>globalThis.fetch(url,options),()=>showLogin('Acesso não autorizado.'),undefined,{allowPublishedMedia:${process.argv.includes('--published-media')||productionPreview},productionPreview:${productionPreview},allowAdminPreview:${adminPreview}});
 })();
 function call(name,args,ok,fail){
  const requested=token;
@@ -111,6 +113,12 @@ if(productionPreview){
  patch("(sessionStorage.getItem('auditar_portal_mode')||'individual').replace('group-unit','group')","'individual'");
  patch("sessionStorage.getItem('auditar_portal_view')||'overview'","'overview'");
  patch("</style>",".module-off{display:none!important}</style>");
+}
+if(adminPreview){
+ adminOriginalPatches(patch);
+ patch('E-mail do cliente','E-mail de acesso');
+ patch('Prévia exclusiva para clientes individuais já cadastrados. A Central ADM ainda não está disponível nesta página.','Entre com uma conta já cadastrada. A Central ADM está disponível em integração parcial.');
+ patch('Prévia de integração • Cliente individual • Somente módulos conectados.','Prévia de integração • Cliente e Central ADM • Somente módulos conectados.');
 }
 if(html.includes('google.script.run'))throw Error('Dependência de Apps Script');
 new Script(html.split('<script>')[1].split('</script>')[0]);
