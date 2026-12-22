@@ -60,6 +60,22 @@ export async function productionDatabaseState(env,Pool){
    `)).rows[0]);
    if(grant?.client_media_permissions!==true)return 'blocked';
   }
+  if(env.SST_ADMIN_PANEL_STAGE==='true'){
+   const grant=await transaction('',async q=>(await q(`
+    SELECT coalesce(bool_and(has_function_privilege(current_user,signature,'EXECUTE')
+     AND NOT has_function_privilege('public',signature,'EXECUTE')),false) AS admin_permissions
+    FROM unnest(ARRAY[
+     'auditar_sst.admin_overview()','auditar_sst.admin_users(integer,integer)',
+     'auditar_sst.business_catalog()','auditar_sst.legacy_client_users()',
+     'auditar_sst.original_admin_pending_v1()','auditar_sst.original_panel_archived_v1()',
+     'auditar_sst.legacy_portal_admin_stats()','auditar_sst.legacy_portal_catalog(uuid,boolean)',
+     'auditar_sst.original_company_directory_v1(integer,integer)',
+     'auditar_sst.original_company_create_v3(text,text,text,text,text)',
+     'auditar_sst.original_company_edit_v1(uuid,text,text,text,text)'
+    ]) AS signature
+   `)).rows[0]);
+   if(grant?.admin_permissions!==true)return 'blocked';
+  }
   // The real SQL function raises insufficient_privilege for an anonymous
   // session. Test in a separate transaction so that expected rollback does
   // not mask the schema probe or leave an aborted connection.
@@ -70,7 +86,7 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null}){
+export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
  let pending, cached, expires=0;
  let storagePending,storageCached,storageExpires=0;
@@ -99,7 +115,7 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
   }
   if(portalPage&&req.url==='/cliente'&&['GET','HEAD'].includes(req.method))return portalPage(req,res);
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
-  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')}:{})};
+  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin':'')}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();
@@ -118,8 +134,10 @@ async function main(){
  const allowClientPanel=env.SST_CLIENT_PANEL_STAGE==='true';
  const allowClientMedia=env.SST_CLIENT_MEDIA_STAGE==='true';
  const allowPortal=env.SST_CLIENT_PORTAL_PREVIEW==='true';
+ const allowAdmin=env.SST_ADMIN_PANEL_STAGE==='true';
+ if(allowAdmin&&!allowPortal)throw Error('admin_stage_not_ready');
  if(allowPortal&&!allowClientMedia)throw Error('portal_preview_not_ready');
- const portalPage=allowPortal?loadOriginalPortalPage():null;
+ const portalPage=allowPortal?loadOriginalPortalPage(allowAdmin):null;
  if(allowClientMedia&&(!allowClientPanel||!allowMedia))throw Error('client_media_stage_not_ready');
  if(allowClientPanel&&env.SST_IDENTITY_SYNC_STAGE!=='true')throw Error('client_panel_stage_not_ready');
  if(env.SST_R2_PROD_PROBE==='true'||allowMedia){
@@ -131,9 +149,9 @@ async function main(){
   const clientIps=new WeakMap();
   candidate=createProductionIdentityCandidate({env,Pool:pg.default.Pool,jose:await import('jose'),
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
-  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia});
+  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin});
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage});
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 
