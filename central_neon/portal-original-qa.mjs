@@ -21,7 +21,7 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
   if(p.relatorios===true)out.inspections=c.inspections.map(i=>({id:i.id,title:i.title,sector:i.site,date:i.inspected_at}));
   return out;
  }
- async function run(name,[handle,id,topic,input]){
+ async function run(name,[handle,id,topic,input,evidence]){
   if(!key||handle!==key||!session.signedIn)throw Error('Entre novamente.');
   if(name==='clientPortalStartData')return {...catalog(await session.catalog()),partial:true};
   if(name==='clientPortalData'){
@@ -30,6 +30,41 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
    return {...d,companies,partial:true};
   }
   if(name==='clientPortalCompanyData')return {ok:true,company:detail(await session.company(id))};
+  if(['clientPortalSubmitEvidence','clientPortalMyEvidence','clientPortalEvidencePhoto'].includes(name)){
+   const c=await session.company(id);
+   if(c.permissions.naoConformidades!==true||c.permissions.enviarEvidencia!==true||!Array.isArray(c.findings))throw Error('Acesso não autorizado.');
+   if(name==='clientPortalMyEvidence'){
+    if(c.findingsTruncated)throw Error('Histórico incompleto. Consulte a Central.');
+    const evidences=[];
+    for(const f of c.findings){
+     const rows=await session.correctionList(id,f.id);
+     for(const row of rows)evidences.push({id:row.id,ncId:f.id,date:row.created_at,note:row.description,
+      status:({pending:'PENDENTE_VALIDACAO',submitted:'PENDENTE_VALIDACAO',approved:'VALIDADA',rejected:'REJEITADA'})[row.status]||row.status,
+      hasPhoto:row.photos.some(x=>x.kind==='after')});
+    }
+    return {ok:true,evidences:evidences.sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))};
+   }
+   const f=c.findings.find(x=>x.id===topic);
+   if(!f)throw Error('Ocorrência não publicada.');
+   if(name==='clientPortalEvidencePhoto'){
+    const rows=await session.correctionList(id,topic);
+    if(!rows.some(x=>x.id===input&&x.photos.some(p=>p.kind==='after')))throw Error('Foto não disponível.');
+    const blob=await session.correctionPhoto(id,topic,input,'after');
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    let binary='';
+    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return {ok:true,mimeType:'image/jpeg',base64:btoa(binary)};
+   }
+   if(f.status!=='open')throw Error('A ocorrência não está aberta. Atualize o painel.');
+   if(typeof input!=='string'||input.length>1000||!evidence?.operationId)throw Error('Envio inválido.');
+   const {operationId,after,reviewedForPrivacy}=evidence;
+   const description=input.trim()||(after?'Fotografia da correção enviada pelo cliente.':'');
+   if(after!==undefined){
+    if(!after||reviewedForPrivacy!==true||evidence.confirmed!==true)throw Error('Confirme a revisão da fotografia.');
+    await session.submitCorrection(id,topic,{operationId,description,after,confirmed:evidence.confirmed,reviewedForPrivacy});
+   }else await session.submitTextCorrection(id,topic,{operationId,description});
+   return {ok:true,message:'Correção enviada para validação da Auditar.'};
+  }
   if(name==='clientTreatmentEmailPrefsGet'||name==='clientTreatmentEmailPrefsSet'){
    if(name==='clientTreatmentEmailPrefsSet'&&!topic)throw Error('Preferências ausentes.');
    await session.company(id);
