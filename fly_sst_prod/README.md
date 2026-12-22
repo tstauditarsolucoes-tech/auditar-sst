@@ -78,3 +78,12 @@ homologação e exige API e página no mesmo domínio HTTPS. Não reaproveitar a
 época antiga, não habilitar o modo QA como se fosse produção, não redirecionar
 a fila do APK instalado e não modificar a interface. A versão de produção
 deve usar configuração explícita e validar os testes dos três clientes.
+
+### Publicação da etapa restrita (22/12/2026)
+
+- Fly.io implantação `2528113`, release v2, commit `5c408e3f8e82d947a8159dbb1e861326690aa789`: concluída.
+- `/api/health` respondeu `apiEnabled:true`, `stage:identity_sync`, `database:ready`, `operational:false`.
+- `/api/v1/device/session` e `/api/v1/sync/capabilities` recusaram consultas públicas sem autenticação (`authentication_required`).
+- Nova contagem após implantação: 0 identidades, 0 empresas, 0 vínculos legados, 0 operações de sincronização na produção.
+- Cloudflare R2: criado `auditar-sst-prod-media` na conta Auditar SST, classe Standard, sem domínio público R2.dev habilitado e sem domínios personalizados. Bucket separado de QA. Ainda não ligado à API; conexão de mídia e teste de leitura/escrita autorizados pendentes.
+- O APK e o Windows em uso não foram alterados; a interface Web original não está publicada neste servidor. A etapa não constitui autorização de operação integral.
