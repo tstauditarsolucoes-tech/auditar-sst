@@ -6,11 +6,11 @@ export class ClientPanelSession{
  constructor(fetcher=fetch,onRevoked=()=>{}){this.#fetch=fetcher;this.#revoked=onRevoked;}
  get signedIn(){return this.#token!==null;}
  logout(){this.#epoch++;this.#selection++;this.#token=null;this.#companies.clear();this.#company=null;this.#followupSequence++;for(const c of this.#active)c.abort();this.#active.clear();}
- async #call(path,{data,token=this.#token,protocol='client-panel-v1',scope='panel',photo=false}={}){
+ async #call(path,{data,token=this.#token,protocol='client-panel-v1',scope='panel',photo=false,publishedKind=null}={}){
   const epoch=this.#epoch,controller=new AbortController();this.#active.add(controller);
   const timer=setTimeout(()=>controller.abort(),25000);
   try{
-   const headers={Accept:photo?'application/octet-stream':'application/json'};
+   const headers={Accept:photo||publishedKind?'application/octet-stream':'application/json'};
    if(token)headers.Authorization='Bearer '+token;
    if(data)headers['Content-Type']='application/json';
    const r=await this.#fetch((scope==='company'?'/api/v1/companies/':'/api/v1/panels/client/')+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal});
@@ -19,20 +19,25 @@ export class ClientPanelSession{
    if(r.status===429)throw Error('Muitas tentativas. Tente novamente mais tarde.');
    if(!r.ok)throw Error('Central indisponível. Nenhum dado foi carregado.');
    const reader=r.body?.getReader();if(!reader)throw Error('Resposta inválida.');
-   if(photo){
+   if(photo||publishedKind){
+    const mime=r.headers.get('Content-Type');
+    const allowed=photo?mime==='application/octet-stream':publishedKind==='pdf'?mime==='application/pdf':publishedKind==='photo'&&['image/jpeg','image/png','image/webp'].includes(mime);
+    const max=photo?524288:3145728;
     const hash=r.headers.get('X-Content-SHA256'),len=r.headers.get('Content-Length');
-    if(r.headers.get('Content-Type')!=='application/octet-stream'||!/^[a-f0-9]{64}$/.test(hash??'')||!/^\d+$/.test(len??'')||Number(len)<16||Number(len)>524288){await reader.cancel();reader.releaseLock();throw Error('Fotografia inválida.');}
+    if(!allowed||!/^[a-f0-9]{64}$/.test(hash??'')||!/^\d+$/.test(len??'')||Number(len)<(photo?16:1)||Number(len)>max){await reader.cancel();reader.releaseLock();throw Error('Fotografia inválida.');}
     let size=0;const parts=[];
     try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
      if(size>Number(len)){await reader.cancel();throw Error('Fotografia inválida.');}parts.push(value);
     }}finally{reader.releaseLock();}
     if(size!==Number(len))throw Error('Fotografia incompleta.');
     const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.byteLength;}
-    if(bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)throw Error('Fotografia inválida.');
+    const starts=(...arr)=>arr.every((b,i)=>bytes[i]===b);
+    const magic=photo||mime==='image/jpeg'?starts(255,216,255)&&bytes.at(-2)===255&&bytes.at(-1)===217:mime==='image/png'?starts(137,80,78,71,13,10,26,10):mime==='image/webp'?starts(82,73,70,70)&&bytes[8]===87&&bytes[9]===69&&bytes[10]===66&&bytes[11]===80:starts(37,80,68,70,45);
+    if(!magic)throw Error('Arquivo inválido.');
     const digest=Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
     if(digest!==hash)throw Error('Integridade da fotografia não confirmada.');
     if(epoch!==this.#epoch)throw Error('Sessão encerrada.');
-    return new Blob([bytes],{type:'image/jpeg'});
+    return new Blob([bytes],{type:photo?'image/jpeg':mime});
    }
    const decoder=new TextDecoder('utf-8',{fatal:true});let size=0,text='';
    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
@@ -163,6 +168,20 @@ export class ClientPanelSession{
   const selected=this.#scope(id,'naoConformidades','enviarEvidencia');
   if(!UUID.test(finding)||!UUID.test(correction)||!['before','after'].includes(kind))throw Error('Evidência inválida.');
   const blob=await this.#call(id+'/findings/'+finding+'/correction-evidence/'+correction+'/'+kind,{scope:'company',photo:true});
+  this.#check(id,selected);return blob;
+ }
+ async portalMediaList(id,inspection){
+  const selected=this.#scope(id,'relatorios');
+  if(!UUID.test(inspection))throw Error('Inspeção inválida.');
+  const r=await this.#call(id+'/published-inspections/'+inspection+'/media',{scope:'company',protocol:null});
+  this.#check(id,selected);
+  if(!Array.isArray(r.items)||r.items.length>100||r.items.some(x=>!UUID.test(x?.assetId??'')||!['photo','pdf'].includes(x.kind)||!(x.kind==='pdf'?['application/pdf']:['image/jpeg','image/png','image/webp']).includes(x.mime)||!Number.isSafeInteger(x.size)||x.size<1||x.size>3145728||!/^[a-f0-9]{64}$/.test(x.sha256??'')))throw Error('Arquivos publicados inválidos.');
+  return r.items;
+ }
+ async portalMediaFile(id,inspection,kind,asset){
+  const selected=this.#scope(id,'relatorios');
+  if(!UUID.test(inspection)||!UUID.test(asset)||!['photo','pdf'].includes(kind))throw Error('Arquivo inválido.');
+  const blob=await this.#call(id+'/published-inspections/'+inspection+'/media/'+kind+'/'+asset,{scope:'company',publishedKind:kind});
   this.#check(id,selected);return blob;
  }
  async externalPhoto(id,finding,asset){
