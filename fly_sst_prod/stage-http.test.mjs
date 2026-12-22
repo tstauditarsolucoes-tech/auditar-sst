@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {createHash} from 'node:crypto';
+import {createPrivateMediaRoute} from '../central_neon/private-media-route.mjs';
 import {makeProductionServer} from './server.mjs';
 import {createIdentityRoutes} from './identity-runtime.mjs';
 import {createStageHttpHandler} from './stage-http.mjs';
@@ -9,13 +11,13 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='bbbbbbbb-bbbb-4bbb-b
 const token='fixture.token.signature',subject='fixture-tech';
 const profile={ok:true,account:subject,name:'Fixture',role:'tecnico',companies:[{id:company,role:'technician',legacyId:'company-fixture'}]};
 const goodHeaders={host:new URL(ORIGIN).host,'fly-client-ip':'192.0.2.10'};
-async function within(probe,handle,run){
+async function within(probe,handle,run,{allowMedia=false,storageProbe=null}={}){
  const ips=new WeakMap();
- const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips)});
+ const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia}),allowMedia,storageProbe});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const request=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{...goodHeaders,...headers,...(body?{'content-length':Buffer.byteLength(body)}:{})}},res=>{
-   const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,data:JSON.parse(Buffer.concat(chunks).toString()),headers:res.headers}));});req.on('error',reject);req.end(body);
+   const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>{const bytes=Buffer.concat(chunks);resolve({status:res.statusCode,data:res.headers['content-type']?.startsWith('application/json')?JSON.parse(bytes.toString()):null,bytes,headers:res.headers});});});req.on('error',reject);req.end(body);
  });
  try{await run(request);}finally{await new Promise(r=>server.close(r));}
 }
@@ -63,4 +65,36 @@ test('stage mounts original scoped sync API but cannot enable registration, medi
   assert.equal(calls.filter(c=>c.sql.includes('device_sync_push')).length,1);
   assert.equal((await request('/api/v1/device/companies',{method:'POST',headers,body:'{}'})).status,503);
  });
+});
+
+test('media gate preserves original binary protocol and JWT, epoch, MIME and isolation checks',async()=>{
+ const path='/api/v1/companies/'+company+'/media/pdf/fixture/'+other, url=path+'?epoch='+EPOCH;
+ const bytes=Buffer.from('%PDF-1.4 synthetic adapter test'),digest=createHash('sha256').update(bytes).digest('hex');
+ const auth={login:async()=>null,verify:async t=>t===token?subject:null};
+ let written=0,read=0;
+ const media=createPrivateMediaRoute({verify:auth.verify,syncEpoch:EPOCH,serviceFor:({scope})=>({
+  upload:async input=>{if(scope.companyId!==company)return{status:403,data:{ok:false,error:'forbidden'}};written++;assert.deepEqual(input.bytes,bytes);assert.equal(input.checksum,digest);return {status:201,data:{ok:true}};},
+  download:async()=>{if(scope.companyId!==company)return{status:403,data:{ok:false,error:'forbidden'}};read++;return{status:200,bytes,headers:{'Content-Type':'application/pdf','Content-Length':String(bytes.length),'X-Content-SHA256':digest,'Content-Disposition':'attachment; filename="auditar-media.pdf"'}};}
+ })});
+ const handle=createIdentityRoutes({auth,transaction:async()=>{throw Error('unused');},limitLogin:async()=>true,syncEpoch:EPOCH,origin:ORIGIN,allowSync:true,media});
+ const headers={authorization:'Bearer '+token,'content-type':'application/pdf','x-content-sha256':digest};
+ await within(async()=> 'ready',handle,async request=>{
+  const health=await request('/api/health');assert.equal(health.data.stage,'identity_sync_media');assert.equal(health.data.operational,false);
+  assert.equal((await request(url)).status,401);
+  assert.equal((await request(url,{method:'POST'})).status,405);
+  assert.equal((await request(url+'&epoch='+EPOCH,{headers})).status,400);
+  assert.equal((await request(url+'&token=bad',{headers})).status,400);
+  assert.equal((await request(path+'?epoch=old-epoch',{headers})).status,409);
+  assert.equal((await request(url,{method:'PUT',headers:{...headers,'content-encoding':'gzip'},body:bytes})).status,415);
+  assert.equal((await request(url,{method:'PUT',headers:{...headers,'x-content-sha256':'bad'},body:bytes})).status,400);
+  assert.equal((await request(url,{method:'PUT',headers,body:Buffer.alloc(3145729)})).status,413);
+  assert.equal((await request(url.replace(company,other),{headers})).status,403);
+  assert.equal((await request(url,{method:'PUT',headers,body:bytes})).status,201);
+  const got=await request(url,{headers});assert.equal(got.status,200);assert.deepEqual(got.bytes,bytes);
+  assert.equal(got.headers['x-content-sha256'],digest);assert.equal(got.headers['cache-control'],'private, no-store');
+  assert.equal(got.headers['content-type'],'application/pdf');assert.equal(got.headers['content-length'],String(bytes.length));assert.equal(written,1);assert.equal(read,1);
+ },{allowMedia:true,storageProbe:async()=> 'ready'});
+ await within(async()=> 'ready',handle,async request=>{assert.equal((await request(url,{headers})).status,503);},{allowMedia:true,storageProbe:async()=> 'blocked'});
+ await within(async()=> 'ready',handle,async request=>{assert.equal((await request(url,{headers})).status,503);});
+ assert.equal(written,1);assert.equal(read,1);
 });
