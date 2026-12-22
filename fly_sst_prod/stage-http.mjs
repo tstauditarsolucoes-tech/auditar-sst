@@ -1,9 +1,10 @@
-// Public adapter for strictly scoped identity + sync release stage.
+// Public adapter for strictly scoped identity + sync + gated media release stage.
 // No cookie auth, no CORS wildcard, no forwarding raw proxy headers or secrets.
 import {isIP} from 'node:net';
 import {ORIGIN} from './config.mjs';
+import {isOriginalMediaPath} from './production-media-runtime.mjs';
 import {stageRouteMethod,stageBodyLimit} from './identity-runtime.mjs';
-const allowedHeaders=new Set(['accept','authorization','content-type','content-length','content-encoding','origin','host','fly-client-ip']);
+const allowedHeaders=new Set(['accept','authorization','content-type','content-length','content-encoding','origin','host','fly-client-ip','x-content-sha256']);
 const maxPath=4096;
 const host=new URL(ORIGIN).host;
 function target(raw){
@@ -22,7 +23,7 @@ function headers(req){
  }
  return result;
 }
-export function createStageHttpHandler(handle,clientIps){
+export function createStageHttpHandler(handle,clientIps,{allowMedia=false}={}){
  if(typeof handle!=='function'||typeof clientIps?.set!=='function')throw TypeError('invalid_stage');
  let active=0;
  return async(req,res)=>{
@@ -32,7 +33,7 @@ export function createStageHttpHandler(handle,clientIps){
   };
   if(active>=2)return fail(503,'busy');
   const u=target(req.url);if(!u)return fail(404,'not_found');
-  const method=stageRouteMethod(u.pathname,true);
+  const method=stageRouteMethod(u.pathname,true,allowMedia===true,req.method);
   if(!method)return fail(503,'operational_api_disabled');
   if(req.method!==method)return fail(405,'method_not_allowed');
   let source;try{source=headers(req);}catch{return fail(400,'invalid_headers');}
@@ -45,11 +46,12 @@ export function createStageHttpHandler(handle,clientIps){
   const limit=stageBodyLimit(u.pathname),length=source.get('content-length');
   if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>limit))return fail(413,'payload_too_large');
   if(method==='GET'&&(req.headers['transfer-encoding']!==undefined||length!==undefined&&Number(length)!==0))return fail(400,'invalid_request');
+  if(method==='PUT'&&(!/^[0-9a-f]{64}$/.test(source.get('x-content-sha256')??'')||!['application/pdf','image/jpeg','image/png','image/webp'].includes(source.get('content-type'))))return fail(400,'invalid_media');
   if(method==='POST'&&source.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'invalid_content_type');
   active++;
   try{
    let body;
-   if(method==='POST'){
+   if(method==='POST'||method==='PUT'){
     const chunks=[];let size=0;
     for await(const chunk of req){
      size+=chunk.length;if(size>limit)return fail(413,'payload_too_large');
@@ -59,14 +61,25 @@ export function createStageHttpHandler(handle,clientIps){
     body=Buffer.concat(chunks,size);
    }
    const h=new Headers();
-   for(const key of ['accept','authorization','content-type','origin'])if(source.has(key))h.set(key,source.get(key));
+   for(const key of ['accept','authorization','content-type','origin','x-content-sha256'])if(source.has(key))h.set(key,source.get(key));
    if(body)h.set('content-length',String(body.length));
    const request=new Request(u,{method,headers:h,...(body?{body}:{})});
    clientIps.set(request,ip);
    const result=await handle(request);
    if(!(result instanceof Response))return fail(503,'central_unavailable');
-   res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
-   res.statusCode=result.status;res.end(Buffer.from(await result.arrayBuffer()));
+   const bytes=Buffer.from(await result.arrayBuffer());
+   const type=result.headers.get('content-type');
+   if(allowMedia&&isOriginalMediaPath(u.pathname)&&method==='GET'&&result.status===200&&['image/jpeg','image/png','image/webp','application/pdf'].includes(type)){
+    const digest=result.headers.get('x-content-sha256'),size=result.headers.get('content-length'),disposition=result.headers.get('content-disposition');
+    if(!/^[0-9a-f]{64}$/.test(digest??'')||size!==String(bytes.length)||bytes.length<1||bytes.length>3145728||!/^attachment; filename="auditar-media\.(jpg|png|webp|pdf)"$/.test(disposition??''))return fail(503,'media_unavailable');
+    res.setHeader('Content-Type',type);res.setHeader('Content-Length',size);
+    res.setHeader('X-Content-SHA256',digest);res.setHeader('Content-Disposition',disposition);
+   }else{
+    if(!type?.startsWith('application/json'))return fail(503,'central_unavailable');
+    res.setHeader('Content-Type','application/json; charset=utf-8');
+   }
+   res.setHeader('Cache-Control','private, no-store');
+   res.statusCode=result.status;res.end(bytes);
   }catch{if(!res.headersSent)fail(503,'central_unavailable');else res.destroy();}
   finally{active--;}
  };
