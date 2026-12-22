@@ -1,6 +1,6 @@
 // Private QA only. Individual client accounts. No fallback to Apps Script.
 import {ClientPanelSession} from './client-panel-session.mjs';
-export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID()){
+export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(),{allowPublishedMedia=false}={}){
  const session=new ClientPanelSession(fetcher,()=>{reset();revoked?.();});
  let key='',generation=0,queue=Promise.resolve();
  function reset(){key='';generation++;session.logout();queue=Promise.resolve();}
@@ -8,7 +8,7 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
   if(d.truncated)throw Error('Catálogo incompleto. Consulte a Central.');
   return {ok:true,user:{role:'cliente',name:d.profile.name},companies:d.companies};
  }
- function detail(c){
+ async function detail(c){
   if(c.findingsTruncated||c.inspectionsTruncated)throw Error('Dados incompletos. Consulte a Central.');
   const p=c.permissions,s=c.summary;
   const out={id:c.id,name:c.name,cnpj:c.cnpj,permissions:p,dataLevel:'partial'};
@@ -18,7 +18,20 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
    dueDate:f.due_at,recommendation:f.recommendation,
    status:({open:'Aberta',awaiting_validation:'Aguardando validação',resolved:'Resolvida'})[f.status]||f.status
   }));
-  if(p.relatorios===true)out.inspections=c.inspections.map(i=>({id:i.id,title:i.title,sector:i.site,date:i.inspected_at}));
+  if(p.relatorios===true){
+   out.inspections=c.inspections.map(i=>({id:i.id,title:i.title,sector:i.site,date:i.inspected_at}));
+   if(allowPublishedMedia){
+    // Keep existing report cards. Discover PDFs from actual shared assets,
+    // never from a synthesized filename or unverified count.
+    out.reports=[];
+    for(const i of c.inspections){
+     const files=await session.portalMediaList(c.id,i.id);
+     const pdfs=files.filter(x=>x.kind==='pdf');
+     if(!pdfs.length)out.reports.push({id:i.id,title:i.title,date:i.inspected_at,status:'Publicado',hasPdf:false});
+     for(const file of pdfs)out.reports.push({id:i.id+':'+file.assetId,title:i.title,date:i.inspected_at,status:'Publicado',hasPdf:true});
+    }
+   }
+  }
   return out;
  }
  async function run(name,[handle,id,topic,input,evidence]){
@@ -26,10 +39,33 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
   if(name==='clientPortalStartData')return {...catalog(await session.catalog()),partial:true};
   if(name==='clientPortalData'){
    const d=catalog(await session.catalog()),companies=[];
-   for(const c of d.companies)companies.push(detail(await session.company(c.id)));
+   for(const c of d.companies)companies.push(await detail(await session.company(c.id)));
    return {...d,companies,partial:true};
   }
-  if(name==='clientPortalCompanyData')return {ok:true,company:detail(await session.company(id))};
+  if(name==='clientPortalCompanyData')return {ok:true,company:await detail(await session.company(id))};
+  if(allowPublishedMedia&&['clientPortalReportPdf','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile'].includes(name)){
+   const c=await session.company(id);
+   if(c.permissions.relatorios!==true||!Array.isArray(c.inspections)||c.inspectionsTruncated)throw Error('Documentos não autorizados ou incompletos.');
+   const encode=async blob=>{
+    const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';
+    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return {ok:true,mimeType:blob.type,base64:btoa(binary)};
+   };
+   if(name==='clientPortalPhotoEvidenceList'){
+    const items=[];
+    for(const i of c.inspections){
+     for(const f of await session.portalMediaList(id,i.id))if(f.kind==='photo')items.push({id:i.id+':'+f.assetId,recordId:i.id,category:'Inspeção',title:i.title,sector:i.site,date:i.inspected_at});
+    }
+    return {ok:true,items};
+   }
+   const [inspection,asset,...rest]=String(topic??'').split(':');
+   if(rest.length||!asset||!c.inspections.some(i=>i.id===inspection))throw Error('Arquivo não publicado.');
+   const kind=name==='clientPortalReportPdf'?'pdf':'photo';
+   const files=await session.portalMediaList(id,inspection);
+   if(!files.some(f=>f.assetId===asset&&f.kind===kind))throw Error('Arquivo não publicado.');
+   const file=await encode(await session.portalMediaFile(id,inspection,kind,asset));
+   return kind==='pdf'?{...file,fileName:'Relatorio_Auditar.pdf'}:file;
+  }
   if(['clientPortalSubmitEvidence','clientPortalMyEvidence','clientPortalEvidencePhoto'].includes(name)){
    const c=await session.company(id);
    if(c.permissions.naoConformidades!==true||c.permissions.enviarEvidencia!==true||!Array.isArray(c.findings))throw Error('Acesso não autorizado.');
