@@ -146,3 +146,26 @@ test('original report cards and photographic gallery read only explicitly shared
  const im=await call('clientPortalPhotoEvidenceFile',[token,id,gallery.items[0].id]);assert.deepEqual(Buffer.from(im.base64,'base64'),bytes);
  await assert.rejects(call('clientPortalReportPdf',[token,id,inspection+':'+other]));
 });
+
+test('preview uses original module visibility based on actual permissions and shared asset counts',async()=>{
+ const inspection='dddddddd-dddd-4ddd-8ddd-dddddddddd01';
+ for(const p of [{},{naoConformidades:true,enviarEvidencia:true},{relatorios:true,indicadores:true}]){
+  const calls=[];
+  const profile={role:'cliente',name:'Fixture'};
+  const call=createPortalBridge(async(path,opts)=>{
+   calls.push(path);
+   const d={ok:true,protocol:'client-panel-v1'};
+   if(path.endsWith('/login'))return Response.json({...d,profile,token:'test.test.test',companies:[{id,name:'Teste',permissions:p}]});
+   if(path.endsWith('/'+id))return Response.json({...d,source:'published_only',company:{id,name:'Teste',permissions:p,findings:[{id:other,title:'NC',status:'open'}],inspections:[{id:inspection,title:'Sem PDF publicado'}]}});
+   if(path.endsWith('/media'))return Response.json({ok:true,items:[{assetId:other,kind:'photo',mime:'image/jpeg',size:bytes.length,sha256:'a'.repeat(64)}]});
+   throw Error('unexpected request');
+  },undefined,undefined,{allowPublishedMedia:true,productionPreview:true});
+  const {token}=await login(call);const {company:c}=await call('clientPortalCompanyData',[token,id]);
+  const m=c.panelConfig.modules;
+  assert.equal(m.training,false);assert.equal(m.cipa,false);assert.equal(m.documents,false);assert.equal(m.workforce,false);
+  assert.equal(m.actions,p.enviarEvidencia===true);assert.equal(m.corrections,p.enviarEvidencia===true);
+  assert.equal(m.reports,p.relatorios===true);
+  if(p.relatorios){assert.deepEqual(c.reports,[]);assert.equal(c.photoEvidenceSummary.total,1);}
+  else assert.ok(!c.photoEvidenceSummary&&!calls.some(x=>x.endsWith('/media')));
+ }
+});
