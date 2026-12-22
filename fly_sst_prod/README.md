@@ -32,3 +32,30 @@ privada R2 da produção, integração do Painel do Cliente original e Minha CIP
 fluxos Android/Windows/web, IA e e-mails existentes. Homologar sincronização
 online/offline com o servidor novo e só então planejar o corte do Apps Script.
 Não criar usuários ou dados reais como parte do diagnóstico.
+
+## Identidade: primeira etapa da Central original
+
+Em 22/12/2026: servidor definitivo publicado; /api/health confirmou o banco.
+No próprio servidor, a consulta à JWKS do Neon Auth retornou HTTP 200 e chave
+EdDSA/Ed25519. As consultas sem identidade de sessão técnica, catálogo de
+cliente, Minha CIPA e pull de sincronização retornaram acesso negado.
+
+`identity-runtime.mjs` reúne os três logins existentes em uma composição
+privada, preservando os contratos `sst-sync-v1`, `client-panel-v1` e
+`cipa-member-v2`. Rotas de gravação e acesso a conteúdo não são montadas.
+A API HTTP pública continua fechada. Falta validar o token assinado de uma
+conta real de teste, seu vínculo a uma empresa e a integração completa dos
+dispositivos antes de expor estas rotas.
+
+### Cliente existente, sem recriar interface
+
+Os adaptadores estão em `feature_sources/neon_original_session_v1.dart`,
+`neon_sync_transport_v1.dart`, `neon_device_auth_v1.dart`,
+`neon_browser_transport_v1.dart` e `neon_cipa_member_api_v1.dart`.
+O build original utiliza `SST_NEON_ORIGINAL_QA`, `SST_NEON_ORIGIN` e
+`SST_NEON_EPOCH`. A sessão já isola SQLite pelo hash de conta/usuário/época,
+sem reutilizar o banco antigo. O transporte Web ainda limita a época a
+homologação e exige API e página no mesmo domínio HTTPS. Não reaproveitar a
+época antiga, não habilitar o modo QA como se fosse produção, não redirecionar
+a fila do APK instalado e não modificar a interface. A versão de produção
+deve usar configuração explícita e validar os testes dos três clientes.
