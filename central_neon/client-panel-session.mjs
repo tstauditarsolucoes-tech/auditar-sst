@@ -2,18 +2,21 @@
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 export class ClientPanelSession{
- #token=null;#epoch=0;#selection=0;#companies=new Map();#company=null;#followupSequence=0;#active=new Set();#fetch;#revoked;
+ #token=null;#role=null;#epoch=0;#selection=0;#companies=new Map();#company=null;#followupSequence=0;#active=new Set();#fetch;#revoked;
  constructor(fetcher=(url,options)=>globalThis.fetch(url,options),onRevoked=()=>{}){this.#fetch=(url,options)=>fetcher(url,options);this.#revoked=onRevoked;}
  get signedIn(){return this.#token!==null;}
- logout(){this.#epoch++;this.#selection++;this.#token=null;this.#companies.clear();this.#company=null;this.#followupSequence++;for(const c of this.#active)c.abort();this.#active.clear();}
- async #call(path,{data,token=this.#token,protocol='client-panel-v1',scope='panel',photo=false,publishedKind=null}={}){
+ get role(){return this.#role;}
+ logout(){this.#epoch++;this.#selection++;this.#token=null;this.#role=null;this.#companies.clear();this.#company=null;this.#followupSequence++;for(const c of this.#active)c.abort();this.#active.clear();}
+ async #call(path,{data,token=this.#token,protocol='client-panel-v1',scope='panel',photo=false,publishedKind=null,method=data?'POST':'GET'}={}){
   const epoch=this.#epoch,controller=new AbortController();this.#active.add(controller);
   const timer=setTimeout(()=>controller.abort(),25000);
   try{
    const headers={Accept:photo||publishedKind?'application/octet-stream':'application/json'};
    if(token)headers.Authorization='Bearer '+token;
    if(data)headers['Content-Type']='application/json';
-   const r=await this.#fetch((scope==='company'?'/api/v1/companies/':'/api/v1/panels/client/')+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal});
+   const prefix={company:'/api/v1/companies/',client:'/api/v1/panels/client/',panel:'/api/v1/panels/client/',admin:'/api/v1/panels/admin/',device:'/api/v1/device/',unified:'/api/v1/panels/'}[scope];
+   if(!prefix)throw Error('Rota inválida.');
+   const r=await this.#fetch(prefix+path,{method,headers,body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal});
    if(epoch!==this.#epoch)throw Error('Sessão encerrada.');
    if(r.status===401||r.status===403){this.logout();this.#revoked();throw Error('Acesso não autorizado. Confira suas credenciais ou permissões.');}
    if(r.status===429)throw Error('Muitas tentativas. Tente novamente mais tarde.');
@@ -53,11 +56,50 @@ export class ClientPanelSession{
   if(d.profile?.role!=='cliente'||!Array.isArray(d.companies)||d.companies.length>200||d.companies.some(c=>!UUID.test(c?.id??'')||typeof c.name!=='string'))throw Error('Vínculos inválidos.');
   this.#companies=new Map(d.companies.map(c=>[c.id,c]));this.#selection++;this.#company=null;this.#followupSequence++;return d;
  }
- async login(email,password){
+ async login(email,password,unified=false){
   this.logout();const epoch=this.#epoch;
-  const d=await this.#call('login',{data:{email,password},token:null});
+  const d=await this.#call('login',{data:{email,password},token:null,...(unified?{scope:'unified',protocol:null}:{})});
   if(epoch!==this.#epoch||typeof d.token!=='string'||d.token.length>8192||!JWT.test(d.token))throw Error('Sessão inválida.');
-  this.#catalog(d);this.#token=d.token;const {token:unused,...catalog}=d;return catalog;
+  if(unified&&d.protocol==='admin-panel-v1'){
+   if(d.profile?.role!=='admin'||d.profile?.globalAdmin!==true||typeof d.profile.name!=='string')throw Error('Sessão inválida.');
+   this.#role='admin';this.#token=d.token;
+   return {ok:true,protocol:d.protocol,profile:d.profile,companies:[]};
+  }
+  if(d.protocol!=='client-panel-v1')throw Error('Sessão inválida.');
+  this.#catalog(d);this.#role='cliente';this.#token=d.token;const {token:unused,...catalog}=d;return catalog;
+ }
+ #admin(){if(!this.signedIn||this.#role!=='admin')throw Error('Acesso administrativo não autorizado.');}
+ async adminRead(path){
+  this.#admin();
+  if(!['overview','business','client-users','pending','archived','stats'].includes(path)&&!/^companies\/[0-9a-f-]{36}$/.test(path))throw Error('Consulta administrativa inválida.');
+  const r=await this.#call(path,{scope:'admin',protocol:null});this.#admin();
+  if(!r.data||typeof r.data!=='object')throw Error('Resposta administrativa inválida.');
+  return r.data;
+ }
+ async #adminPages(path){
+  this.#admin();const items=[];
+  for(let offset=0;offset<=500;offset+=100){
+   const r=await this.#call(path+'?limit=100&offset='+offset,{scope:'device',protocol:null});
+   this.#admin();
+   if(!Array.isArray(r.items)||r.items.length>100||r.items.some(x=>!UUID.test(x?.id??'')||typeof x.name!=='string'||typeof x.active!=='boolean'))throw Error('Lista administrativa inválida.');
+   items.push(...r.items);
+   if(items.length>500)throw Error('Lista excede o limite desta prévia.');
+   if(r.items.length<100)return items;
+  }
+  throw Error('Lista excede o limite desta prévia.');
+ }
+ adminDirectory(){return this.#adminPages('admin/company-directory');}
+ adminUsers(){return this.#adminPages('admin/users');}
+ async adminSaveCompany(id,data){
+  this.#admin();
+  if(id!==null&&!UUID.test(id))throw Error('Empresa inválida.');
+  const text=(s,n)=>s===null||typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=n;
+  if(!data||typeof data.name!=='string'||!text(data.name,200)||!text(data.city,120)||!text(data.uf,2)||(data.cnpj!==null&&!/^\d{14}$/.test(data.cnpj))||(id===null&&!/^[A-Za-z0-9_-]{1,80}$/.test(data.legacyId??'')))throw Error('Confira os dados da empresa.');
+  const {name,cnpj,city,uf,legacyId}=data;
+  const r=await this.#call(id?'companies/'+id:'companies',{scope:'device',protocol:null,method:id?'PUT':'POST',data:{name,cnpj,city,uf,...(id===null?{legacyId}:{})}});
+  this.#admin();
+  if(!UUID.test(r.company?.id??'')||(id&&r.company.id!==id)||typeof r.company.name!=='string')throw Error('Cadastro não confirmado.');
+  return r;
  }
  async catalog(){
   if(!this.signedIn)throw Error('Entre novamente.');
