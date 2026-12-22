@@ -106,7 +106,7 @@ function createInternalRecovery({transaction,storage,bucketName}){
 // Shared recovery for previously verified R2 objects, scoped to authorized records.
 function createFamilyRecovery({transaction,storage,family,bucketName}){
  const uuid=new RegExp('^'+u+'$');
- return async ({subject,company,recordId,kind,assetId,findingId,reportId,correctionId})=>{
+ return async ({subject,company,recordId,kind,assetId,findingId,reportId,correctionId,inspectionId})=>{
   if(typeof subject!=='string'||!subject.trim()||subject.length>512||!uuid.test(company??''))throw Error('invalid recovery scope');
   let params,expected,keyFor,allowed;
   if(family==='ronda'){
@@ -125,13 +125,20 @@ function createFamilyRecovery({transaction,storage,family,bucketName}){
    if(!uuid.test(findingId??'')||!uuid.test(correctionId??'')||!['before','after'].includes(kind))throw Error('invalid correction scope');
    params=[company,family,null,correctionId,findingId,kind];expected={companyId:company,findingId,correctionId,kind};
    keyFor=h=>'companies/'+company+'/findings/'+findingId+'/corrections/'+correctionId+'/'+kind+'/'+h+'.jpg';allowed=['image/jpeg'];
+  }else if(family==='portal'){
+   if(!uuid.test(inspectionId??'')||!uuid.test(assetId??'')||!['photo','pdf'].includes(kind))throw Error('invalid portal scope');
+   params=[company,family,inspectionId,assetId,null,kind];expected={companyId:company,inspectionId,assetId,kind};
+   keyFor=(h,m)=>{
+    if(!/^[A-Za-z0-9_-]{1,120}$/.test(m.recordId??''))throw Error('invalid portal source');
+    return 'companies/'+company+'/inspections/'+m.recordId+'/'+kind+'/'+assetId+'/'+h;
+   };allowed=kind==='pdf'?['application/pdf']:['image/jpeg','image/png','image/webp'];
   }else throw Error('invalid recovery family');
   const manifest=()=>transaction(subject,async q=>(await q(receiptSql,[...params,'recover',null,null])).rows?.[0]?.result);
   const check=m=>{
    if(m?.ok!==true||m.provider!=='cloudflare-r2'||m.verified!==true||m.reserved!==true||
       !Object.entries(expected).every(([k,v])=>m[k]===v)||!/^[0-9a-f]{64}$/.test(m.sha256??''))throw Error('invalid recovery receipt');
    size(m.size);
-   const key=keyFor(m.sha256),mime=m.mime??(allowed.length===1?allowed[0]:null);
+   const key=keyFor(m.sha256,m),mime=m.mime??(allowed.length===1?allowed[0]:null);
    if(m.objectKey!==key||!allowed.includes(mime)||!scope(bucketName,key,bucketName).types.includes(mime))throw Error('invalid recovery metadata');
    return {key,mime,size:m.size,sha256:m.sha256};
   };
@@ -189,11 +196,12 @@ function compose({binding,transaction,bucketName}){
  const recoverExternalReport=createFamilyRecovery({transaction,storage,bucketName,family:'report'});
  const recoverExternalPhoto=createFamilyRecovery({transaction,storage,bucketName,family:'photo'});
  const recoverCorrection=createFamilyRecovery({transaction,storage,bucketName,family:'correction'});
+ const recoverPortal=createFamilyRecovery({transaction,storage,bucketName,family:'portal'});
  transaction=r2ReceiptTransaction(transaction);
  return Object.freeze({
   externalPhoto:createExternalPhotoObjectBridge({transaction,storage,bucket:bucketName,enabled:true}),
   externalReport:createExternalReportObjectBridge({transaction,storage,bucket:bucketName,enabled:true}),
   internalMedia:createInternalMediaObjectBridge({transaction,storage,bucket:bucketName,enabled:true,allowSignature:true}),
-  recoverInternal,rondaPhoto,recoverRonda,recoverExternalReport,recoverExternalPhoto,recoverCorrection
+  recoverInternal,rondaPhoto,recoverRonda,recoverExternalReport,recoverExternalPhoto,recoverCorrection,recoverPortal
  });
 }
