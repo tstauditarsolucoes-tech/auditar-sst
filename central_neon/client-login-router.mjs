@@ -11,10 +11,11 @@ async function readBody(req){
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
  }catch{return null;}finally{reader.releaseLock();}
 }
-export function createClientLoginRouter({verify,login,transaction,limitLogin}){
+export function createClientLoginRouter({verify,login,transaction,limitLogin,unifiedAdminProfile=null}){
  return async req=>{
   const url=new URL(req.url);
-  if(url.pathname!=='/api/v1/panels/client/login')return null;
+  const unified=url.pathname==='/api/v1/panels/login'&&typeof unifiedAdminProfile==='function';
+  if(url.pathname!=='/api/v1/panels/client/login'&&!unified)return null;
   if(req.method!=='POST')return fail(405,'method_not_allowed');
   // Browser requests must originate from this same site. No CORS or cookies.
   const origin=req.headers.get('origin');
@@ -30,7 +31,19 @@ export function createClientLoginRouter({verify,login,transaction,limitLogin}){
    if(!s||typeof s.token!=='string'||s.token.length>8192)return fail(401,'invalid_credentials');
    let subject;try{subject=await verify(s.token);}catch{return fail(401,'invalid_credentials');}
    if(typeof subject!=='string'||!subject.trim()||subject.length>512||subject!==s.subject)return fail(401,'invalid_credentials');
-   const catalog=await transaction(subject,async q=>(await q('SELECT auditar_sst.client_panel_catalog_v1(NULL::uuid) AS result',[])).rows[0]?.result);
+   const catalog=await transaction(subject,async q=>{
+    if(unified){
+     const p=(await q('SELECT auditar_sst.panel_session_v1() AS result',[])).rows[0]?.result;
+     if(p?.ok!==true)throw Object.assign(Error('forbidden'),{code:'42501'});
+     if(p.role==='admin'){
+      const profile=await unifiedAdminProfile(q,subject);
+      return {ok:true,protocol:'admin-panel-v1',profile,companies:[]};
+     }
+     if(p.role!=='cliente')throw Object.assign(Error('forbidden'),{code:'42501'});
+    }
+    return (await q('SELECT auditar_sst.client_panel_catalog_v1(NULL::uuid) AS result',[])).rows[0]?.result;
+   });
+   if(unified&&catalog?.protocol==='admin-panel-v1'&&catalog.profile?.globalAdmin===true)return json(200,{...catalog,token:s.token});
    if(catalog?.ok!==true||catalog.protocol!=='client-panel-v1'||catalog.profile?.role!=='cliente'||!Array.isArray(catalog.companies)||catalog.companies.length>200)return fail(403,'forbidden');
    return json(200,{...catalog,token:s.token});
   }catch(e){return fail(e?.code==='42501'?403:503,e?.code==='42501'?'forbidden':'central_unavailable');}
