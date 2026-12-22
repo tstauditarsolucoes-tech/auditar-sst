@@ -38,7 +38,7 @@ test('same-origin preview document, strict script hash, no-store, no credentials
   assert.equal(await res.text(),html);assert.equal(probed,0);
   assert.equal((await fetch(base+'/cliente',{method:'HEAD'})).status,200);
   assert.equal((await fetch(base+'/cliente',{method:'POST'})).status,405);
-  assert.equal((await fetch(base+'/cliente?other=1')).status,404);
+  assert.equal((await fetch(base+'/cliente?other=1')).status,200);
   const health=await (await fetch(base+'/api/health')).json();
   assert.equal(health.portalPreview,true);assert.equal(health.operational,false);
  }finally{await new Promise(r=>s.close(r));}

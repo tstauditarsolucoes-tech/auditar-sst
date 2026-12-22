@@ -119,8 +119,16 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
    if((allowMedia&&isOriginalMediaPath(req.url.split('?')[0])||allowClientMedia&&(clientMediaIsBinary(req.url.split('?')[0])||req.method==='POST'&&clientMediaIsPath(req.url.split('?')[0])))&&(!storageProbe||await storageState()!=='ready'))return end(503,{ok:false,error:'media_unavailable'});
    return stage(req,res);
   }
-  if(firstAccessPage&&req.url==='/primeiro-acesso'&&['GET','HEAD'].includes(req.method))return firstAccessPage(req,res);
-  if(portalPage&&req.url==='/cliente'&&['GET','HEAD'].includes(req.method))return portalPage(req,res);
+  // Browser navigation may add a query or a trailing slash. Match only
+  // these public HTML routes; keep every API and authentication route exact.
+  if(['GET','HEAD'].includes(req.method)&&typeof req.url==='string'){
+   const path=req.url.split('?')[0];
+   if(portalPage&&path==='/'){
+    res.statusCode=302;res.setHeader('Location','/cliente');return res.end();
+   }
+   if(firstAccessPage&&['/primeiro-acesso','/primeiro-acesso/'].includes(path))return firstAccessPage(req,res);
+   if(portalPage&&['/cliente','/cliente/'].includes(path))return portalPage(req,res);
+  }
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
   const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin_access':'')+(firstAccessPage?'_first_access':'')}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});

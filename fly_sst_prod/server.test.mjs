@@ -62,3 +62,31 @@ test('health stays 503 with missing or failed connection and never leaks errors'
   finally{await new Promise(r=>s.close(r));}
  }
 });
+
+test('browser navigation accepts root, trailing slash and query only for enabled public HTML pages',async()=>{
+ let staged=[];
+ const page=label=>(req,res)=>{res.setHeader('Content-Type','text/html');res.end(req.method==='HEAD'?undefined:label);};
+ const server=makeProductionServer({probe:async()=> 'ready',portalPage:page('portal'),firstAccessPage:page('first access'),stage:(req,res)=>{staged.push(req.url);res.statusCode=403;res.end();}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const b='http://127.0.0.1:'+server.address().port;
+  for(const path of ['/','/?from=app','/?next=https://example.invalid']){
+   const r=await fetch(b+path,{redirect:'manual'});assert.equal(r.status,302);assert.equal(r.headers.get('location'),'/cliente');assert.equal(r.headers.get('cache-control'),'no-store');
+  }
+  for(const path of ['/cliente','/cliente/','/cliente?from=app','/cliente/?from=app']){
+   const r=await fetch(b+path);assert.equal(r.status,200);assert.equal(await r.text(),'portal');
+  }
+  for(const path of ['/primeiro-acesso','/primeiro-acesso/','/primeiro-acesso?from=app','/primeiro-acesso/?from=app']){
+   const r=await fetch(b+path);assert.equal(r.status,200);assert.equal(await r.text(),'first access');
+   assert.equal((await fetch(b+path,{method:'HEAD'})).status,200);
+  }
+  for(const path of ['/primeiro-acesso-extra','/cliente/extra','/api/health?from=app'])assert.equal((await fetch(b+path)).status,404);
+  assert.equal((await fetch(b+'/primeiro-acesso',{method:'POST'})).status,405);
+  assert.equal((await fetch(b+'/api/v1/auth/first-access/email-code?from=app',{method:'POST'})).status,403);
+  assert.deepEqual(staged,['/api/v1/auth/first-access/email-code?from=app']);
+ }finally{await new Promise(r=>server.close(r));}
+ const disabled=makeProductionServer({probe:async()=> 'ready'});
+ await new Promise(r=>disabled.listen(0,'127.0.0.1',r));
+ try{for(const path of ['/','/cliente/','/primeiro-acesso?from=app'])assert.equal((await fetch('http://127.0.0.1:'+disabled.address().port+path)).status,404);}
+ finally{await new Promise(r=>disabled.close(r));}
+});
