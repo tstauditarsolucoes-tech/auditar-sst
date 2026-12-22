@@ -25,6 +25,18 @@ patch(/function ctemCallPrefsV2[\s\S]*?\n\}/,'function ctemCallPrefsV2(...args){
 patch("sessionStorage.getItem('auditar_client_portal_session')||''","''");
 patch("sessionStorage.setItem('auditar_client_portal_session',token);","$('password').value='';");
 patch("function showLogin(message){","function showLogin(message){if(token)dispatchQA('clientPortalLogout',[token]).catch(()=>{});portalLoading=false;v57FullLoadBusy=false;");
+patch(/\$\('logout'\).onclick=.*?;\};/,"$('logout').onclick=()=>showLogin('');");
+patch("function showLogin(message){",`function showLogin(message){
+ $('auditarTreatmentsPanel').classList.add('hidden');
+ $('auditarTreatmentsToggle').setAttribute('aria-expanded','false');
+ $('auditarTreatmentsSend').disabled=false;
+ for(const id of ['companies','contextPicker','auditarTreatmentsThreads','auditarTreatmentsEvents','auditarTreatmentsTopic','auditarTreatmentsCompany'])$(id).replaceChildren();
+ for(const id of ['auditarTreatmentsMessage','auditarTreatmentsDue','password'])$(id).value='';
+ $('auditarTreatmentsStatus').textContent='';
+ auditarTreatmentRequestId='';selectedClassicId='';v55EvidenceCache={};
+`);
+patch("result.enabled?'Avisos habilitados.':'Avisos desabilitados.'","'Preferências salvas. O envio de e-mails está desativado na homologação.'");
+patch("Escolha quais acontecimentos devem gerar um aviso automático por e-mail para a SUA conta.","Na homologação, as preferências ficam salvas, mas nenhum e-mail é enviado.");
 patch('Digite seu usuário','E-mail do cliente de homologação');
 patch(/<body[^>]*>/,html.match(/<body[^>]*>/)[0]+'<aside style="background:#fff3cd;color:#453400;padding:10px">Homologação parcial • Cliente individual • Indicadores, documentos e ações podem estar incompletos. Não use para decisões operacionais.</aside>');
 html=html.replaceAll('Dados conferidos •','Dados parciais •');
