@@ -13,7 +13,7 @@ patch(/function call\(name,args,onSuccess,onFailure\)\{[\s\S]*?\n\}/,`
 const dispatchQA=(()=>{
 ${session}
 ${bridge}
-return createPortalBridge(fetch,()=>showLogin('Acesso não autorizado.'));
+return createPortalBridge(fetch,()=>showLogin('Acesso não autorizado.'),undefined,{allowPublishedMedia:${process.argv.includes('--published-media')}});
 })();
 function call(name,args,ok,fail){
  const requested=token;
