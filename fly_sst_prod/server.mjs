@@ -7,6 +7,7 @@ import {checkNativePermissions} from '../central_neon/native-preflight.mjs';
 import {createSstDatabase} from '../central_neon/native-infrastructure.mjs';
 import {createProductionIdentityCandidate} from './identity-runtime.mjs';
 import {createStageHttpHandler} from './stage-http.mjs';
+import {createProductionR2} from './r2-production.mjs';
 export async function productionDatabaseState(env,Pool){
  productionConfig(env);
  if(!env.SST_DATABASE_URL)return 'not_configured';
@@ -34,9 +35,16 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null}){
+export function makeProductionServer({probe,stage=null,storageProbe=null}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
  let pending, cached, expires=0;
+ let storagePending,storageCached,storageExpires=0;
+ const storageState=async()=>{
+  if(Date.now()<storageExpires)return storageCached;
+  if(!storagePending)storagePending=Promise.resolve().then(storageProbe).then(s=>['ready','blocked','not_configured'].includes(s)?s:'blocked',()=>'blocked')
+   .then(s=>{storageCached=s;storageExpires=Date.now()+30000;storagePending=null;return s;});
+  return storagePending;
+ };
  const state=async()=>{
   if(Date.now()<expires)return cached;
   if(!pending)pending=Promise.resolve().then(probe).then(s=>['ready','blocked','not_configured'].includes(s)?s:'blocked',()=> 'blocked')
@@ -59,7 +67,7 @@ export function makeProductionServer({probe,stage=null}){
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();
   // Ready here means ONLY the restricted database connection, not operational acceptance.
-  return end(database==='ready'?200:503,{ok:database==='ready',...base,database,operational:false});
+  return end(database==='ready'?200:503,{ok:database==='ready',...base,database,...(storageProbe?{r2:await storageState()}:{}),operational:false});
  });
  server.maxConnections=32;
  return server;
@@ -75,7 +83,12 @@ async function main(){
    trustedClientIp:request=>clientIps.get(request),allowSync:true});
   stage=createStageHttpHandler(candidate.handle,clientIps);
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage});
+ let storageProbe=null;
+ if(env.SST_R2_PROD_PROBE==='true'){
+  try{const storage=createProductionR2({env});storageProbe=()=>storage.probe();}
+  catch{storageProbe=async()=> 'not_configured';}
+ }
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 
