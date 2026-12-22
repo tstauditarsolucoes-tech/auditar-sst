@@ -1,6 +1,6 @@
 // Private QA only. Individual client accounts. No fallback to Apps Script.
 import {ClientPanelSession} from './client-panel-session.mjs';
-export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(),{allowPublishedMedia=false}={}){
+export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(),{allowPublishedMedia=false,productionPreview=false}={}){
  const session=new ClientPanelSession(fetcher,()=>{reset();revoked?.();});
  let key='',generation=0,queue=Promise.resolve();
  function reset(){key='';generation++;session.logout();queue=Promise.resolve();}
@@ -24,13 +24,33 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
     // Keep existing report cards. Discover PDFs from actual shared assets,
     // never from a synthesized filename or unverified count.
     out.reports=[];
-    for(const i of c.inspections){
-     const files=await session.portalMediaList(c.id,i.id);
+    const photos=[];
+    // Bounded concurrent reads, only within the currently selected company.
+    for(let offset=0;offset<c.inspections.length;offset+=4){
+     const batch=c.inspections.slice(offset,offset+4);
+     const lists=await Promise.all(batch.map(i=>session.portalMediaList(c.id,i.id)));
+     for(const [index,i] of batch.entries()){
+     const files=lists[index];
+     for(const f of files.filter(x=>x.kind==='photo'))photos.push({id:i.id+':'+f.assetId,recordId:i.id,category:'Inspeção',title:i.title,sector:i.site,date:i.inspected_at});
      const pdfs=files.filter(x=>x.kind==='pdf');
-     if(!pdfs.length)out.reports.push({id:i.id,title:i.title,date:i.inspected_at,status:'Publicado',hasPdf:false});
+     if(!productionPreview&&!pdfs.length)out.reports.push({id:i.id,title:i.title,date:i.inspected_at,status:'Publicado',hasPdf:false});
      for(const file of pdfs)out.reports.push({id:i.id+':'+file.assetId,title:i.title,date:i.inspected_at,status:'Publicado',hasPdf:true});
+     }
     }
+    if(productionPreview)out.photoEvidenceSummary={total:photos.length,byType:photos.length?{'Inspeção':photos.length}:{},recent:photos.slice(0,6)};
    }
+  }
+  if(productionPreview){
+   const keys=['summary','workforce','improvements','safetyObservations','actions','corrections','auditarActivities','photoEvidence','evolution','training','dds','integrations','cipa','incidents','documents','agenda','reports','history','requests','evidence','conformity'];
+   const modules=Object.fromEntries(keys.map(k=>[k,false]));
+   modules.summary=p.indicadores===true&&p.naoConformidades===true;
+   modules.actions=p.naoConformidades===true&&(p.acoesCorretivas===true||p.enviarEvidencia===true);
+   modules.safetyObservations=p.naoConformidades===true;
+   modules.corrections=modules.evidence=p.naoConformidades===true&&p.enviarEvidencia===true;
+   modules.reports=modules.photoEvidence=p.relatorios===true&&allowPublishedMedia;
+   // Do not invent missing statistics for modules not yet connected.
+   const home={summary:modules.summary&&modules.actions,actions:modules.actions&&p.indicadores===true,reports:modules.reports&&p.indicadores===true,photoEvidence:modules.photoEvidence&&p.indicadores===true};
+   out.panelConfig={audience:'gerencia',modules,home,highlights:modules.summary&&modules.actions?['actions']:[],order:keys};
   }
   return out;
  }
