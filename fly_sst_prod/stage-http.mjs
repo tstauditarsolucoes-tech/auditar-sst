@@ -23,7 +23,7 @@ function headers(req){
  }
  return result;
 }
-export function createStageHttpHandler(handle,clientIps,{allowMedia=false}={}){
+export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false}={}){
  if(typeof handle!=='function'||typeof clientIps?.set!=='function')throw TypeError('invalid_stage');
  let active=0;
  return async(req,res)=>{
@@ -33,7 +33,7 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false}={}){
   };
   if(active>=2)return fail(503,'busy');
   const u=target(req.url);if(!u)return fail(404,'not_found');
-  const method=stageRouteMethod(u.pathname,true,allowMedia===true,req.method);
+  const method=stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true);
   if(!method)return fail(503,'operational_api_disabled');
   if(req.method!==method)return fail(405,'method_not_allowed');
   let source;try{source=headers(req);}catch{return fail(400,'invalid_headers');}
