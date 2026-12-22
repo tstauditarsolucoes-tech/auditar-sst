@@ -2,6 +2,7 @@
 // No cookie auth, no CORS wildcard, no forwarding raw proxy headers or secrets.
 import {createHash} from 'node:crypto';
 import {clientMediaIsBinary} from './client-panel-media-runtime.mjs';
+import {adminJsonPut} from './admin-panel-runtime.mjs';
 import {isIP} from 'node:net';
 import {ORIGIN} from './config.mjs';
 import {isOriginalMediaPath} from './production-media-runtime.mjs';
@@ -25,7 +26,7 @@ function headers(req){
  }
  return result;
 }
-export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false,allowClientMedia=false}={}){
+export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false,allowClientMedia=false,allowAdmin=false}={}){
  if(typeof handle!=='function'||typeof clientIps?.set!=='function')throw TypeError('invalid_stage');
  let active=0;
  return async(req,res)=>{
@@ -35,7 +36,7 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
   };
   if(active>=2)return fail(503,'busy');
   const u=target(req.url);if(!u)return fail(404,'not_found');
-  const method=stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true,allowClientMedia===true);
+  const method=stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true,allowClientMedia===true,allowAdmin===true);
   if(!method)return fail(503,'operational_api_disabled');
   if(req.method!==method)return fail(405,'method_not_allowed');
   let source;try{source=headers(req);}catch{return fail(400,'invalid_headers');}
@@ -48,8 +49,9 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
   const limit=stageBodyLimit(u.pathname),length=source.get('content-length');
   if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>limit))return fail(413,'payload_too_large');
   if(method==='GET'&&(req.headers['transfer-encoding']!==undefined||length!==undefined&&Number(length)!==0))return fail(400,'invalid_request');
-  if(method==='PUT'&&(!/^[0-9a-f]{64}$/.test(source.get('x-content-sha256')??'')||!['application/pdf','image/jpeg','image/png','image/webp'].includes(source.get('content-type'))))return fail(400,'invalid_media');
-  if(method==='POST'&&source.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'invalid_content_type');
+  const jsonPut=method==='PUT'&&allowAdmin&&adminJsonPut(u.pathname);
+  if(method==='PUT'&&!jsonPut&&(!/^[0-9a-f]{64}$/.test(source.get('x-content-sha256')??'')||!['application/pdf','image/jpeg','image/png','image/webp'].includes(source.get('content-type'))))return fail(400,'invalid_media');
+  if((method==='POST'||jsonPut)&&source.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'invalid_content_type');
   active++;
   try{
    let body;
