@@ -7,6 +7,14 @@ export async function checkNativeDatabase({env,Pool}){
  let pool;
  try{
   pool=new Pool(postgresOptions(env.SST_DATABASE_URL));
+  return await checkNativePermissions(pool);
+ }catch{return {ok:false,code:'database_unavailable'};}
+ finally{if(pool)try{await pool.end();}catch{}}
+}
+// Shared read-only permission probe. The caller must validate the connection
+// for its own environment before supplying the pool. Does not own the pool.
+export async function checkNativePermissions(pool){
+ try{
   const {transaction}=createSstDatabase(pool);
   const result=await transaction('',async q=>(await q(`
    SELECT current_user = 'auditar_sst_api' AS restricted_role,
@@ -37,5 +45,4 @@ export async function checkNativeDatabase({env,Pool}){
   const checks=Object.fromEntries(required.map(k=>[k,result?.[k]===true]));
   return {ok:Object.values(checks).every(Boolean),checks};
  }catch{return {ok:false,code:'database_unavailable'};}
- finally{if(pool)try{await pool.end();}catch{}}
 }
