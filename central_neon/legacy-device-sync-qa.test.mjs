@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planLegacySync as plan} from './legacy-device-sync-qa.mjs';
+import {planLegacySync as guarded} from './legacy-device-sync-qa.mjs';
+const generation='synthetic-empty-v1';
+function plan(request,user,snapshot){
+ const verifiedInstallation={actorId:user?.id,deviceId:request.deviceId,generation,cleanStartVerified:true};
+ return guarded(request,user?{...user,verifiedInstallation}:user,{...snapshot,generation});
+}
 const actor={id:'t1',companyIds:new Set(['a','b']),writeCompanyIds:new Set(['a','b'])};
 const edit=(id,companyId)=>({table:'inspections',id,companyId,deleted:false,payload:{company_id:companyId,title:id},localVersion:1,baseServerVersion:0});
 const push=(...changes)=>({deviceId:'phone',platform:'android',action:'device_sync_push',syncProtocol:2,changes});
@@ -19,7 +24,7 @@ test('global watermark survives restart, company-local versions can coincide',()
 test('hidden records advance cursor without exposure, forged client identity ignored',()=>{
  const r=plan({...pull(40,10),__authUser:actor},{...actor,companyIds:new Set(['a'])},snapshot).response;
  assert.deepEqual(r.changes.map(x=>x.id),['1']);assert.equal(r.nextVersion,42);
- assert.throws(()=>plan(pull(0),null,snapshot),/authentication_required/);
+ assert.throws(()=>plan(pull(0),null,snapshot),/clean_installation_required/);
 });
 test('Windows edits and Android offline replay preserve the newer version',()=>{
  const x={...edit('1','a'),baseServerVersion:41,localVersion:2};
@@ -41,4 +46,21 @@ test('fail closed on unauthorized batch, cursor rollback or lost mapping',()=>{
  assert.throws(()=>plan(pull(0),actor,{version:42,rows:[...snapshot.rows,snapshot.rows[0]]}),/ambiguous/);
  assert.throws(()=>plan(push({...edit('3','b'),baseServerVersion:10}),actor,snapshot),/missing_baseline/);
  assert.throws(()=>plan({...push(),syncProtocol:1},actor,snapshot),/unsupported/);
+});
+test('blank server rejects old queues even with zero cursor and forged enrollment',()=>{
+ const empty={generation,version:0,rows:[]};
+ const verifiedInstallation={actorId:actor.id,deviceId:'phone',generation,cleanStartVerified:true};
+ const old={...push(edit('old','a')),sinceVersion:0,verifiedInstallation};
+ assert.throws(()=>guarded(old,actor,empty),/clean_installation_required/);
+ for(const mismatch of [{generation:'older'},{deviceId:'old'},{actorId:'another'},{cleanStartVerified:false}]){
+  assert.throws(()=>guarded(old,{...actor,verifiedInstallation:{...verifiedInstallation,...mismatch}},empty),/clean_installation_required/);
+ }
+ assert.deepEqual(empty.rows,[]);
+});
+test('verified empty installation starts at zero, first new record gets version one',()=>{
+ const empty={generation,version:0,rows:[]};
+ const user={...actor,verifiedInstallation:{actorId:actor.id,deviceId:'phone',generation,cleanStartVerified:true}};
+ const start=guarded({...pull(0),deviceId:'phone'},user,empty);
+ assert.deepEqual(start.response,{ok:true,version:0,nextVersion:0,hasMore:false,changes:[]});
+ assert.equal(guarded(push(edit('new','a')),user,empty).response.version,1);
 });
