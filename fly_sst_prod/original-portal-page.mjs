@@ -20,4 +20,4 @@ export function originalPortalPage(html){
   res.end(req.method==='HEAD'?undefined:body);
  };
 }
-export const loadOriginalPortalPage=()=>originalPortalPage(readFileSync(new URL('./client-portal.html',import.meta.url),'utf8'));
+export const loadOriginalPortalPage=(admin=false)=>originalPortalPage(readFileSync(new URL(admin?'./client-admin-portal.html':'./client-portal.html',import.meta.url),'utf8'));
