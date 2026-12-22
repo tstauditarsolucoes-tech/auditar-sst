@@ -101,6 +101,14 @@ export class ClientPanelSession{
   if(!UUID.test(r.company?.id??'')||(id&&r.company.id!==id)||typeof r.company.name!=='string')throw Error('Cadastro não confirmado.');
   return r;
  }
+ async adminArchivePanel(id,archived,reason=''){
+  this.#admin();
+  if(!UUID.test(id)||typeof archived!=='boolean'||typeof reason!=='string'||reason.length>1000||/[\x00-\x1f\x7f]/.test(reason))throw Error('Confira o painel e o motivo.');
+  const r=await this.#call('companies/'+id+'/archive',{scope:'admin',protocol:null,method:'PUT',data:{archived,reason:reason.trim()}});
+  this.#admin();
+  if(r.companyId!==id||r.archived!==archived||typeof r.changed!=='boolean')throw Error('Alteração não confirmada.');
+  return r;
+ }
  async adminSaveClientPermissions(id,permissions){
   this.#admin();
   const keys=['indicadores','naoConformidades','acoesCorretivas','relatorios','enviarEvidencia','tratativas'];

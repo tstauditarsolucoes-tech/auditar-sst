@@ -19,6 +19,7 @@ const paths=[
  ['^/api/v1/companies/'+id+'/findings/'+id+'/correction-evidence$', ['GET'],'evidence'],
  ['^/api/v1/companies/'+id+'/notifications/preferences$', ['GET','POST'],'notifications']
 ].map(([pattern,methods,router])=>({pattern:new RegExp(pattern),methods,router}));
+const companyScope=new RegExp('^/api/v1/(?:panels/client/)?companies/('+id+')(?:/|$)');
 const match=path=>paths.find(p=>p.pattern.test(path));
 export const clientPanelRouteMethod=(path,method,allowMedia=false)=>{if(allowMedia&&clientMediaIsPath(path))return clientMediaRouteMethod(path,method);const p=match(path);return p?(p.methods.includes(method)?method:p.methods[0]):null;};
 export const clientPanelIsPath=(path,allowMedia=false)=>!!match(path)||allowMedia&&clientMediaIsPath(path);
@@ -47,6 +48,11 @@ export function createClientPanelStage({verify,transaction,mediaOptions=null}){
     if(s!==subject)throw Object.assign(Error('forbidden'),{code:'42501'});
     const p=(await q('SELECT auditar_sst.panel_session_v1() AS result',[])).rows[0]?.result;
     if(p?.ok!==true||p.role!=='cliente')throw Object.assign(Error('forbidden'),{code:'42501'});
+    const company=companyScope.exec(u.pathname)?.[1];
+    if(company){
+     const visible=(await q('SELECT auditar_sst.client_panel_visible_v1($1::uuid) AS result',[company])).rows[0]?.result;
+     if(visible!==true)throw Object.assign(Error('forbidden'),{code:'42501'});
+    }
     return run(q);
    });
    const scopedInput={verify:async t=>t===token?subject:null,transaction:scoped};

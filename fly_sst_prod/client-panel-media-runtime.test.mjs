@@ -16,7 +16,7 @@ const photo='/api/v1/companies/'+company+'/findings/'+finding+'/external-photos/
 const report='/api/v1/companies/'+company+'/published-inspections/'+inspection+'/media/pdf/'+asset;
 const payload={operationId:asset,description:'Ajuste de teste',after:jpg.toString('base64'),confirmed:true,reviewedForPrivacy:true};
 const env={FLY_APP_NAME:APP,SST_ENVIRONMENT:'producao',NEON_BRANCH_ID:BRANCH,SST_SYNC_EPOCH:EPOCH,SST_CLIENT_MEDIA_STAGE:'true',SST_NATIVE_ENABLED:'false',SST_AUTH_BASE_URL:AUTH_BASE,SST_AUTH_JWKS_URL:AUTH_BASE+'/.well-known/jwks.json',SST_AUTH_ORIGIN:ORIGIN};
-function example({enabled=true}={}){
+function example({enabled=true,archived=false}={}){
  let reserved=false,verified=false,submitted=false,failWrite=false,denyRead=false;const objects=new Map();const reads=[];
  const add=(key,b,type)=>objects.set(key,{key,size:b.length,httpMetadata:{contentType:type},arrayBuffer:async()=>Uint8Array.from(b).buffer});
  add(kExt,jpg,'image/jpeg');add(kPdf,pdf,'application/pdf');
@@ -25,6 +25,7 @@ function example({enabled=true}={}){
  const tx=async(s,fn)=>fn(async(sql,args)=>{
   const result=x=>({rows:[{result:x}]});
   if(sql.includes('panel_session_v1'))return result({ok:true,role:s===subject?'cliente':'tecnico'});
+  if(sql.includes('client_panel_visible_v1'))return result(args[0]===company&&!archived);
   if(args?.[0]!==company)throw Object.assign(Error('forbidden'),{code:'42501'});
   if(sql.includes('finding_correction_evidence_v1')){
    if(args[2]==='submit'){submitted=true;return result({ok:true,companyId:company,findingId:finding,correctionId:cid,submissionStatus:'submitted'});}
@@ -66,4 +67,11 @@ test('shared external photo and typed published PDF require current auth and ver
  }
  f.denyRead=true;assert.equal((await f.request(photo)).status,404);assert.equal((await f.request(report)).status,404);
  assert.equal((await example({enabled:false}).request(report)).status,503);
+});
+
+test('archived client panel blocks direct PDF, photo and evidence routes before storage access',async()=>{
+ const f=example({archived:true});
+ for(const path of [photo,report,evidence+'/'+cid+'/after'])assert.equal((await f.request(path)).status,403);
+ assert.equal((await f.request(evidence,{method:'POST',data:payload})).status,403);
+ assert.equal(f.reads.length,0);
 });

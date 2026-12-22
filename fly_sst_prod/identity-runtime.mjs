@@ -32,7 +32,7 @@ export function stageRouteMethod(path,allowSync=false,allowMedia=false,requested
  const sync=allowSync&&syncPath.exec(path);
  return methods.get(path)??(sync?(sync[2]==='pull'?'GET':'POST'):null);
 }
-export function stageBodyLimit(path){return firstAccessPath(path)?4096:path==='/api/v1/panels/login'?8192:path.endsWith('/permissions')&&adminPanelPath(path)?4096:adminNativePath(path)?16384:clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
+export function stageBodyLimit(path){return firstAccessPath(path)?4096:path==='/api/v1/panels/login'?8192:(path.endsWith('/permissions')||path.endsWith('/archive'))&&adminPanelPath(path)?4096:adminNativePath(path)?16384:clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
 function validQuery(url,sync){
  if(!sync)return !url.search;
  const keys=sync[2]==='pull'?['epoch','sinceVersion','limit']:['epoch'];

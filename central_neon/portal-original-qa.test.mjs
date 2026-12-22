@@ -189,13 +189,15 @@ test('original unified ADM bridge lists real companies, saves using native contr
   if(path.startsWith('/api/v1/device/admin/company-directory?'))return Response.json({ok:true,items:[p]});
   if(path==='/api/v1/device/companies'||path==='/api/v1/device/companies/'+id)return Response.json({ok:true,company:p});
   if(path==='/api/v1/panels/admin/companies/'+id)return Response.json({ok:true,data:{ok:true,company:{...p,nonConformities:[],inspections:[]}}});
+  if(path==='/api/v1/panels/admin/companies/'+id+'/archive')return Response.json({ok:true,companyId:id,archived:JSON.parse(opts.body).archived,changed:true});
   if(path==='/api/v1/panels/admin/client-users/'+id+'/permissions')return Response.json({ok:true,id,clientPermissions:JSON.parse(opts.body)});
   if(path==='/api/v1/device/admin/technicians/'+id)return Response.json({ok:true,id,role:'tecnico',editable:true,name:'Técnico QA',active:true,companyIds:[id]});
+  if(path==='/api/v1/panels/admin/archived')return Response.json({ok:true,data:{ok:true,items:[{companyId:id}]}});
   if(path==='/api/v1/panels/admin/overview')return Response.json({ok:true,data:{companies:1}});
   throw Error('unexpected request');
  },undefined,undefined,{productionPreview:true,allowPublishedMedia:true,allowAdminPreview:true});
  const loginResult=await login(call);const {token}=loginResult;assert.equal(loginResult.user.role,'admin');assert.ok(!JSON.stringify(loginResult).includes('test.test.test'));
- const r=await call('clientPortalStartData',[token]);assert.equal(r.companies[0].id,id);
+ const r=await call('clientPortalStartData',[token]);assert.equal(r.companies[0].id,id);assert.equal(r.companies[0].portalArchived,true);
  assert.equal((await call('clientPortalCompanyData',[token,id])).company.id,id);
  assert.equal((await call('clientPortalAdminOverview',[token])).data.companies,1);
  const data={name:p.name,cnpj:null,city:p.city,uf:p.uf};
@@ -203,6 +205,8 @@ test('original unified ADM bridge lists real companies, saves using native contr
  await call('clientPortalAdminCompanySave',[token,id,data]);assert.equal(calls.at(-1).method,'PUT');
  const permissions={indicadores:true,naoConformidades:true,acoesCorretivas:true,relatorios:true,enviarEvidencia:false,tratativas:false};
  await call('clientPortalAdminSaveClientPermissions',[token,id,permissions]);assert.equal(calls.at(-1).method,'PUT');assert.deepEqual(calls.at(-1).body,permissions);
+ assert.equal((await call('clientPortalAdminArchivePanel',[token,id,'Motivo'])).archived,true);assert.deepEqual(calls.at(-1).body,{archived:true,reason:'Motivo'});
+ assert.equal((await call('clientPortalAdminRestorePanel',[token,id])).archived,false);assert.deepEqual(calls.at(-1).body,{archived:false,reason:''});
  assert.equal((await call('clientPortalAdminTechnicianDetail',[token,id])).editable,true);
  await call('clientPortalAdminTechnicianSave',[token,id,{name:'Técnico QA',active:true,companyIds:[id]}]);assert.equal(calls.at(-1).method,'PUT');
  await assert.rejects(call('clientPortalSubmitEvidence',[token,id,other,'Teste',{}]));

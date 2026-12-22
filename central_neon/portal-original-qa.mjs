@@ -58,13 +58,20 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
   if(!key||handle!==key||!session.signedIn)throw Error('Entre novamente.');
   if(session.role==='admin'){
    if(!allowAdminPreview||!adminUser)throw Error('Acesso administrativo não autorizado.');
-   if(name==='clientPortalStartData')return {ok:true,user:adminUser,companies:await session.adminDirectory(),partial:true};
+   if(name==='clientPortalStartData'){
+    const companies=await session.adminDirectory(),archived=await session.adminRead('archived');
+    if(!Array.isArray(archived.items)||archived.items.some(i=>typeof i.companyId!=='string'))throw Error('Lista de arquivados inválida.');
+    const ids=new Set(archived.items.map(i=>i.companyId));
+    return {ok:true,user:adminUser,companies:companies.map(c=>({...c,portalArchived:ids.has(c.id)})),partial:true};
+   }
    if(name==='clientPortalCompanyData')return session.adminRead('companies/'+id);
    if(name==='clientPortalAdminOverview')return {ok:true,data:await session.adminRead('overview')};
    if(name==='clientPortalAdminStats')return session.adminRead('stats');
    if(name==='clientPortalAdminUsers')return {ok:true,users:await session.adminRead('client-users'),staff:await session.adminUsers()};
    if(name==='clientPortalAdminPendingValidations')return session.adminRead('pending');
    if(name==='clientPortalAdminArchivedPanels')return session.adminRead('archived');
+   if(name==='clientPortalAdminArchivePanel')return session.adminArchivePanel(id,true,topic??'');
+   if(name==='clientPortalAdminRestorePanel')return session.adminArchivePanel(id,false,'');
    if(name==='agBootstrap')return session.adminRead('business');
    if(name==='clientPortalAdminCompanySave')return session.adminSaveCompany(id,topic);
    if(name==='clientPortalAdminSaveClientPermissions')return session.adminSaveClientPermissions(id,topic);

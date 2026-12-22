@@ -27,7 +27,10 @@ export async function productionDatabaseState(env,Pool){
     (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p'))=91 AS tables_ok,
     ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst'))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst'))=150
-         AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)) AS functions_ok
+         AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
+     OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst'))=151
+         AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
+         AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL)) AS functions_ok
   `)).rows[0]);
   if(!['database_ok','tables_ok','functions_ok'].every(k=>result?.[k]===true))return 'blocked';
   if(env.SST_MEDIA_STAGE==='true'){
@@ -53,6 +56,17 @@ export async function productionDatabaseState(env,Pool){
     ]) AS signature
    `)).rows[0]);
    if(grant?.panel_permissions!==true)return 'blocked';
+   const archive=await transaction('',async q=>(await q(`
+    SELECT CASE WHEN to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NULL THEN true
+      ELSE has_function_privilege(current_user,to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)'),'EXECUTE')
+       AND NOT has_function_privilege('public',to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)'),'EXECUTE')
+       AND has_function_privilege(current_user,'auditar_sst.original_panel_archive_change_v1(uuid,boolean,text)','EXECUTE')
+       AND NOT has_function_privilege('public','auditar_sst.original_panel_archive_change_v1(uuid,boolean,text)','EXECUTE')
+       AND NOT has_table_privilege(current_user,'auditar_sst.original_panel_archive_v1','SELECT,INSERT,UPDATE,DELETE')
+       AND NOT has_table_privilege(current_user,'auditar_sst.original_panel_archive_events_v1','SELECT,INSERT,UPDATE,DELETE')
+       END AS archive_permissions
+    `,[])).rows[0]);
+   if(archive?.archive_permissions!==true)return 'blocked';
   }
   if(env.SST_CLIENT_MEDIA_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`

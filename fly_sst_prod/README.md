@@ -264,3 +264,28 @@ As rotas são restritas ao mesmo domínio, limitadas por tamanho e pelo
 limitador de autenticação existente. Os testes locais usam resposta
 simulada do provedor, não comprovam entrega real dos e-mails. A etapa
 mantém operational:false, sem mudança nos aplicativos nativos.
+
+### Arquivamento e restauração do portal original
+
+A Central ADM volta a oferecer os controles originais de arquivar e
+restaurar painéis, apenas para administradores globais. O cadastro da
+empresa, as inspeções, as fotos, o histórico e a sincronização não são
+apagados nem inativados. O estado do portal e sua trilha são gravados
+pelas rotinas e tabelas originais de arquivo. A lista de empresas e os
+links diretos do cliente deixam de expor a empresa enquanto arquivada.
+
+A migração 20261222-client-panel-archive.sql preserva a assinatura do
+catálogo e exclui somente os painéis arquivados. A função restrita
+client_panel_visible_v1 protege, na mesma transação, as rotas de
+acompanhamento, tratativas, evidências e mídia, sem alterar as rotas
+nativas dos técnicos. O inventário aumenta em uma função (151), sem
+nova tabela ou importação de dados. O preflight verifica que as tabelas
+de arquivo e suas gravações continuam privadas.
+
+Na base de verificação isolada, os testes SQL com o papel restrito da API
+confirmaram arquivar, reaquivar idempotentemente, ocultar catálogo e
+negar acesso direto, restaurar e devolver a visibilidade. Anônimo,
+técnico e cliente não conseguiram alterar o estado. Dois eventos
+administrativos foram registrados; nenhuma empresa real foi arquivada.
+A publicação continua sendo uma prévia; a autenticação real da conta
+administrativa e o teste interativo com uma empresa real estão pendentes.

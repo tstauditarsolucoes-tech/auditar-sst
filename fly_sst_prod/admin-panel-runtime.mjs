@@ -11,15 +11,16 @@ const reads=new Map([
 ]);
 const company=new RegExp('^/api/v1/panels/admin/companies/('+UUID+')$');
 const edit=new RegExp('^/api/v1/device/companies/'+UUID+'$');
+const archive=new RegExp('^/api/v1/panels/admin/companies/('+UUID+')/archive$');
 const clientPermissionEdit=new RegExp('^/api/v1/panels/admin/client-users/('+UUID+')/permissions$');
 const technician=new RegExp('^/api/v1/device/admin/technicians/'+UUID+'$');
 export const CLIENT_PERMISSION_KEYS=['indicadores','naoConformidades','acoesCorretivas','relatorios','enviarEvidencia','tratativas'];
 const validPermissions=b=>b&&typeof b==='object'&&!Array.isArray(b)&&Object.keys(b).length===CLIENT_PERMISSION_KEYS.length&&CLIENT_PERMISSION_KEYS.every(k=>Object.hasOwn(b,k)&&typeof b[k]==='boolean');
 const directory=new Set(['/api/v1/device/admin/company-directory','/api/v1/device/admin/users']);
-export const adminPanelPath=p=>reads.has(p)||company.test(p)||clientPermissionEdit.test(p);
+export const adminPanelPath=p=>reads.has(p)||company.test(p)||clientPermissionEdit.test(p)||archive.test(p);
 export const adminNativePath=p=>directory.has(p)||p==='/api/v1/device/companies'||edit.test(p)||technician.test(p);
-export const adminJsonPut=p=>edit.test(p)||technician.test(p)||clientPermissionEdit.test(p);
-export const adminRouteMethod=(p,requested='GET')=>clientPermissionEdit.test(p)?'PUT':technician.test(p)?(requested==='PUT'?'PUT':'GET'):adminPanelPath(p)||directory.has(p)?'GET':p==='/api/v1/device/companies'?'POST':edit.test(p)?'PUT':null;
+export const adminJsonPut=p=>edit.test(p)||technician.test(p)||clientPermissionEdit.test(p)||archive.test(p);
+export const adminRouteMethod=(p,requested='GET')=>(clientPermissionEdit.test(p)||archive.test(p))?'PUT':technician.test(p)?(requested==='PUT'?'PUT':'GET'):adminPanelPath(p)||directory.has(p)?'GET':p==='/api/v1/device/companies'?'POST':edit.test(p)?'PUT':null;
 export const validAdminQuery=u=>directory.has(u.pathname)?[...u.searchParams.keys()].every(k=>['limit','offset'].includes(k))&&['limit','offset'].every(k=>u.searchParams.getAll(k).length<=1):!u.search;
 const fail=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const result=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
@@ -32,10 +33,10 @@ export async function requireAdminProfile(q,subject){
 }
 export function createAdminPanelStage({verify,transaction}){
  return async req=>{
-  const u=new URL(req.url),m=company.exec(u.pathname),edit=clientPermissionEdit.exec(u.pathname),sql=reads.get(u.pathname);
-  if(!m&&!sql&&!edit)return null;
-  if(req.method!==(edit?'PUT':'GET'))return fail(405,'method_not_allowed');
-  if(u.search||(!edit&&req.body!==null))return fail(400,'invalid_request');
+  const u=new URL(req.url),m=company.exec(u.pathname),edit=clientPermissionEdit.exec(u.pathname),archiveMatch=archive.exec(u.pathname),sql=reads.get(u.pathname);
+  if(!m&&!sql&&!edit&&!archiveMatch)return null;
+  if(req.method!==((edit||archiveMatch)?'PUT':'GET'))return fail(405,'method_not_allowed');
+  if(u.search||(!edit&&!archiveMatch&&req.body!==null))return fail(400,'invalid_request');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return fail(401,'authentication_required');
   let subject;try{subject=await verify(token);}catch{return fail(401,'authentication_required');}
@@ -43,13 +44,19 @@ export function createAdminPanelStage({verify,transaction}){
   try{
    return await transaction(subject,async q=>{
     await requireAdminProfile(q,subject);
-    if(edit){
+    if(edit||archiveMatch){
      if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||req.body===null)return fail(400,'invalid_request');
      // Bound the raw stream before decoding; stage HTTP applies the same bound.
      const reader=req.body.getReader(),parts=[];let size=0,b;
      try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();return fail(413,'payload_too_large');}parts.push(Buffer.from(value));}
       b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts,size)));
      }catch{return fail(400,'invalid_request');}finally{reader.releaseLock();}
+     if(archiveMatch){
+      if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==2||typeof b.archived!=='boolean'||typeof b.reason!=='string'||b.reason.length>1000||/[\x00-\x1f\x7f]/.test(b.reason))return fail(400,'invalid_request');
+      const d=(await q('SELECT auditar_sst.original_panel_archive_change_v1($1::uuid,$2::boolean,$3::text) AS result',[archiveMatch[1],b.archived,b.reason.trim()])).rows[0]?.result;
+      if(d?.ok!==true||d.archived!==b.archived||typeof d.changed!=='boolean')return fail(503,'admin_unavailable');
+      return result(200,{ok:true,companyId:archiveMatch[1],archived:d.archived,changed:d.changed});
+     }
      if(!validPermissions(b))return fail(400,'invalid_permissions');
      const d=(await q('SELECT auditar_sst.original_client_permissions_edit_v1($1::uuid,$2::jsonb) AS result',[edit[1],JSON.stringify(b)])).rows[0]?.result;
      if(d?.ok!==true||d.id!==edit[1]||!CLIENT_PERMISSION_KEYS.every(k=>d.clientPermissions?.[k]===b[k]))return fail(503,'admin_unavailable');

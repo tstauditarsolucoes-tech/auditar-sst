@@ -7,7 +7,7 @@ import {ORIGIN,EPOCH} from './config.mjs';
 const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa2',finding='ffffffff-ffff-4fff-8fff-ffffffffff01',correction='dddddddd-dddd-4ddd-8ddd-dddddddddd02';
 const permissions={indicadores:true,naoConformidades:true,acoesCorretivas:true,relatorios:true,enviarEvidencia:true,tratativas:true};
 const token='fixture.token.signature',subject='synthetic-client',staff='synthetic-staff',staffToken='staff.token.signature';
-function fixture({enabled=true}={}){
+function fixture({enabled=true,archived=false}={}){
  const calls=[];let messages=0,corrected=false;
  const data={id:company,name:'Fixture',permissions,summary:{inspections:1,open:1,overdue:0,resolved:0,awaitingValidation:0},findings:[{id:finding,title:'Publicado',status:'open'}],inspections:[{id:other,title:'Relatório publicado'}]};
  const catalog={ok:true,protocol:'client-panel-v1',profile:{role:'cliente',name:'Fixture'},companies:[{id:company,name:'Fixture',permissions}]};
@@ -18,6 +18,7 @@ function fixture({enabled=true}={}){
   if(sql.includes('panel_session_v1'))return response({ok:true,role:s===subject?'cliente':'tecnico'});
   if(sql.includes('client_panel_catalog_v1')&&!args[0])return response(catalog);
   if(args?.[0]!==company)throw Object.assign(Error('forbidden'),{code:'42501'});
+  if(sql.includes('client_panel_visible_v1'))return response(!archived);
   if(sql.includes('client_panel_catalog_v1'))return response({ok:true,protocol:catalog.protocol,source:'published_only',company:data});
   if(sql.includes('company_followup_v1'))return response({ok:true,protocol:'company-followup-v1',companyId:company,items:[],total:0});
   if(sql.includes('finding_action_v1'))return response({ok:true,companyId:company,findingId:finding,history:[],revision:1,canEdit:false});
@@ -69,4 +70,15 @@ test('original browser adapter consumes the staged contracts without persisting 
  const e=await dispatch('clientPortalSubmitEvidence',[login.token,company,finding,'Ajustado',{operationId:correction}]);assert.ok(e.ok);
  assert.equal((await dispatch('clientPortalMyEvidence',[login.token,company])).evidences[0].id,correction);
  await dispatch('clientPortalLogout',[login.token]);await assert.rejects(dispatch('clientPortalData',[login.token]));
+});
+
+
+test('archived company is denied before all scoped client panel operations, including direct URLs',async()=>{
+ const f=fixture({archived:true}),b='/api/v1/companies/'+company;
+ for(const path of ['/api/v1/panels/client/companies/'+company,b+'/followup',b+'/findings/'+finding+'/action',b+'/treatments/topics',b+'/treatments/GERAL/events',b+'/notifications/preferences',b+'/findings/'+finding+'/correction-evidence']){
+  assert.equal((await f.req(path)).status,403,path);
+ }
+ assert.equal((await f.req(b+'/treatments/GERAL/events',{method:'POST',body:{type:'mensagem',message:'Fixture',requestId:'fixture_12345'}})).status,403);
+ assert.equal(f.messages,0);
+ assert.ok(f.calls.every(x=>x.sql.includes('panel_session_v1')||x.sql.includes('client_panel_visible_v1')));
 });

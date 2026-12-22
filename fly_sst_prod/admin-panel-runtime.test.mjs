@@ -17,6 +17,7 @@ function fixture(role='admin',global=true){
   if(sql.includes('original_company_create_v3')||sql.includes('original_company_edit_v1'))return {rows:[{result:{ok:true,company:{id,...p},created:true}}]};
   if(sql.includes('admin_overview'))return {rows:[{result:{companies:1,activeUsers:2,pendingCorrections:0}}]};
   if(sql.includes('legacy_portal_catalog'))return {rows:[{result:{ok:true,company:{id,...p,nonConformities:[],inspections:[]}}}]};
+  if(sql.includes('original_panel_archive_change_v1'))return {rows:[{result:{ok:true,changed:true,archived:args[1]}}]};
   if(sql.includes('original_client_permissions_edit_v1'))return {rows:[{result:{ok:true,id:args[0],clientPermissions:JSON.parse(args[1])}}]};
   if(sql.includes('original_technician_detail_v1'))return {rows:[{result:{ok:true,id:args[0],role:'tecnico',name:'Fixture',active:true,editable:true,companyIds:[id]}}]};
   if(sql.includes('original_technician_edit_v1'))return {rows:[{result:{ok:true,id:args[0],role:'tecnico',name:args[1],companyIds:args[2],active:args[3]}}]};
@@ -75,4 +76,24 @@ test('original technician edit and six client permissions only: role, method and
  }
  assert.equal(f.calls.filter(x=>x.sql.includes('original_client_permissions_edit_v1')).length,1);
  assert.equal(f.calls.filter(x=>x.sql.includes('original_technician_edit_v1')).length,1);
+});
+
+
+test('archive and restore are exact, explicit administrative mutations only',async()=>{
+ const f=fixture(),path='/api/v1/panels/admin/companies/'+id+'/archive';
+ for(const archived of [true,false]){
+  const r=await f.request(path,'PUT',{archived,reason:'Verificação'});
+  assert.equal(r.status,200);
+  assert.deepEqual(await r.json(),{ok:true,companyId:id,archived,changed:true});
+ }
+ assert.equal((await f.request(path,'PUT',{archived:true,reason:'',delete:true})).status,400);
+ assert.equal((await f.request(path+'?force=true','PUT',{archived:true,reason:''})).status,400);
+ assert.equal((await f.request(path,'POST',{archived:true,reason:''})).status,405);
+ assert.equal((await f.request(path,'PUT',{archived:true,reason:''},null)).status,401);
+ for(const [role,global] of [['cliente',false],['tecnico',false],['admin',false]]){
+  const bad=fixture(role,global);
+  assert.equal((await bad.request(path,'PUT',{archived:true,reason:''})).status,403);
+  assert.equal(bad.calls.some(c=>c.sql.includes('original_panel_archive_change_v1')),false);
+ }
+ assert.deepEqual(f.calls.filter(c=>c.sql.includes('original_panel_archive_change_v1')).map(c=>c.args),[[id,true,'Verificação'],[id,false,'Verificação']]);
 });

@@ -38,9 +38,10 @@ export function adminOriginalPatches(patch){
  patch(/function v53CompanyCard\(c\)\{[\s\S]*?\n\}/,`function v53CompanyCard(c){
  const box=vNode('article','v53-company'),top=vNode('div','v53-company-top'),name=vNode('div');
  name.append(vNode('h4','',c.name),vNode('div','meta',[c.cnpj||'',c.city,c.uf].filter(Boolean).join(' • ')));
- top.append(name,vNode('span','v53-status',c.active?'Cadastrada':'Inativa'));box.append(top);
+ top.append(name,vNode('span','v53-status',c.active?(c.portalArchived?'Painel arquivado':'Cadastrada'):'Inativa'));box.append(top);
  const actions=vNode('div','v53-company-actions');
  if(c.active)actions.append(vButton('Consultar painel',()=>v53OpenCompany(c.id),'secondary'),vButton('Editar cadastro',()=>previewCompanyForm(c),'secondary'));
+ if(c.active)actions.append(vButton(c.portalArchived?'Restaurar painel':'Arquivar painel',()=>previewArchivePanel(c.id,c.name,!c.portalArchived),'secondary'));
  actions.append(vButton('Consultar acessos',()=>v53AdminAccess(c.id),'secondary'));box.append(actions);return box;
  }`);
  patch("v53AdminHeader('Empresas','Gerencie os painéis individuais publicados para cada cliente.');","v53AdminHeader('Empresas','Consulte e edite os cadastros no servidor central.');");
@@ -82,16 +83,16 @@ export function adminOriginalPatches(patch){
  call('clientPortalAdminPendingValidations',[token],r=>{if(seq!==adminViewSeq)return;host.replaceChildren();const sec=vNode('section','v53-section');sec.append(vNode('h3','','Correções pendentes'));const rows=r.items||[];v57AdminPendingCount=rows.length;v57AdminRefreshNav();rows.forEach(i=>{const x=vNode('div','record-line');x.append(vNode('b','',i.companyName),vNode('small','',[formatPortalDate(i.date),i.hasPhoto?'Com foto':'Sem foto'].join(' • ')),vNode('p','',i.note||''));sec.append(x);});if(!rows.length)sec.append(vNode('p','muted','Nenhuma correção aguardando validação.'));host.append(sec);},e=>{if(seq===adminViewSeq)host.replaceChildren(vNode('p','error',e));});
  }`);
  patch(/function v53AdminArchived\(\)\{[^\n]+\}/,`function v53AdminArchived(){
- const seq=++adminViewSeq;v53AdminView='archived';v53AdminHeader('Painéis arquivados','Consulta dos painéis arquivados. Restauração ainda indisponível.');v53AdminBar(false);
+ const seq=++adminViewSeq;v53AdminView='archived';v53AdminHeader('Painéis arquivados','Os painéis arquivados ficam ocultos do cliente. Os dados do aplicativo permanecem preservados.');v53AdminBar(false);
  const host=$('companies');host.replaceChildren(vNode('p','notice','Consultando arquivados…'));
- call('clientPortalAdminArchivedPanels',[token],r=>{if(seq!==adminViewSeq)return;host.replaceChildren();const sec=vNode('section','v53-section');sec.append(vNode('h3','','Arquivados'));(r.items||[]).forEach(i=>{const x=vNode('div','record-line');x.append(vNode('b','',i.name),vNode('small','',[i.cnpj,formatPortalDate(i.archivedAt)].filter(Boolean).join(' • ')),vNode('p','',i.reason||''));sec.append(x);});if(!r.items?.length)sec.append(vNode('p','muted','Nenhum painel arquivado.'));host.append(sec);},e=>{if(seq===adminViewSeq)host.replaceChildren(vNode('p','error',e));});
+ call('clientPortalAdminArchivedPanels',[token],r=>{if(seq!==adminViewSeq)return;host.replaceChildren();const sec=vNode('section','v53-section');sec.append(vNode('h3','','Arquivados'));(r.items||[]).forEach(i=>{const x=vNode('div','record-line');x.append(vNode('b','',i.name),vNode('small','',[i.cnpj,formatPortalDate(i.archivedAt)].filter(Boolean).join(' • ')),vNode('p','',i.reason||''),vButton('Restaurar painel',()=>previewArchivePanel(i.companyId,i.name,false),'secondary'));sec.append(x);});if(!r.items?.length)sec.append(vNode('p','muted','Nenhum painel arquivado.'));host.append(sec);},e=>{if(seq===adminViewSeq)host.replaceChildren(vNode('p','error',e));});
  }`);
  patch(/function v53AdminGroups\(\)\{[\s\S]*?\n\}/,`function v53AdminGroups(){
  const seq=++adminViewSeq;v53AdminView='groups';v53AdminHeader('Grupos empresariais','Consulta dos grupos e estabelecimentos já cadastrados. Edição ainda indisponível.');v53AdminBar(false);
  const host=$('companies');host.replaceChildren(vNode('p','notice','Consultando grupos…'));
  call('agBootstrap',[token],r=>{if(seq!==adminViewSeq)return;host.replaceChildren();(r.groups||[]).forEach(g=>{const sec=vNode('section','v53-section');sec.append(vNode('h3','',g.name));if(g.notes)sec.append(vNode('p','',g.notes));const units=(r.units||[]).filter(u=>u.groupId===g.id);units.forEach(u=>{const x=vNode('div','record-line');x.append(vNode('b','',u.name),vNode('small','',[u.cnpj,u.city,u.state].filter(Boolean).join(' • ')));sec.append(x);});if(!units.length)sec.append(vNode('p','muted','Nenhum estabelecimento cadastrado.'));host.append(sec);});if(!r.groups?.length)host.append(vNode('p','notice','Nenhum grupo cadastrado.'));},e=>{if(seq===adminViewSeq)host.replaceChildren(vNode('p','error',e));});
  }`);
- patch("function v57Modal(title,bodyText){",previewCompanyForm.toString()+'\n'+previewClientPermissionForm.toString()+'\n'+previewTechnicianForm.toString()+"\nfunction v57Modal(title,bodyText){");
+ patch("function v57Modal(title,bodyText){",previewCompanyForm.toString()+'\n'+previewClientPermissionForm.toString()+'\n'+previewTechnicianForm.toString()+'\n'+previewArchivePanel.toString()+"\nfunction v57Modal(title,bodyText){");
 }
 
 function previewCompanyForm(company){
@@ -157,4 +158,24 @@ function previewTechnicianForm(id){
    },err=>{if(valid()){save.disabled=false;cancel.disabled=false;status.textContent=err;status.className='error';}});
   };
  },err=>{if(valid()){status.textContent=err;status.className='error';}});
+}
+
+
+function previewArchivePanel(id,name,archived){
+ const owner=token,seq=adminViewSeq,modal=v57Modal(archived?'Arquivar painel':'Restaurar painel',archived?'O painel ficará oculto do cliente. Os dados, fotos, histórico e sincronização serão preservados.':'O painel voltará a ficar disponível aos clientes já autorizados.');
+ modal.dialog.append(vNode('p','',name));
+ const form=document.createElement('form'),reason=document.createElement('input');reason.maxLength=1000;reason.placeholder='Motivo (opcional)';
+ if(archived){const label=document.createElement('label');label.textContent='Motivo';label.append(reason);form.append(label);}
+ const status=vNode('p','muted'),row=vNode('div','row'),cancel=vButton('Cancelar',()=>modal.overlay.remove()),save=vButton(archived?'Arquivar painel':'Restaurar painel',()=>{},'');save.type='submit';
+ row.append(cancel,save);form.append(status,row);modal.dialog.append(form);
+ const current=()=>token===owner&&adminViewSeq===seq&&modal.overlay.isConnected;
+ form.onsubmit=e=>{
+  e.preventDefault();if(!current()||save.disabled)return;
+  save.disabled=true;cancel.disabled=true;status.textContent='Salvando…';
+  call(archived?'clientPortalAdminArchivePanel':'clientPortalAdminRestorePanel',[owner,id,reason.value],r=>{
+   if(!current())return;save.disabled=false;cancel.disabled=false;
+   if(r?.ok!==true||r.companyId!==id||r.archived!==archived){status.textContent='Alteração não confirmada.';return;}
+   modal.overlay.remove();const c=v53AdminCompanies.find(c=>c.id===id);if(c)c.portalArchived=archived;v53AdminOpen(archived?'archived':'companies');setMessage(archived?'Painel arquivado. Dados preservados.':'Painel restaurado.');
+  },err=>{if(current()){save.disabled=false;cancel.disabled=false;status.textContent=err;status.className='error';}});
+ };
 }
