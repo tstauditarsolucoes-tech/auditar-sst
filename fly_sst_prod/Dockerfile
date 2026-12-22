@@ -1,0 +1,11 @@
+FROM node:22-alpine
+WORKDIR /app
+COPY central_neon/package.json ./package.json
+RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund
+COPY central_neon/ ./central_neon/
+COPY fly_sst_prod/ ./fly_sst_prod/
+RUN node --test fly_sst_prod/server.test.mjs central_neon/native-preflight.test.mjs central_neon/native-hosting.test.mjs
+ENV NODE_ENV=production PORT=8080
+USER node
+EXPOSE 8080
+CMD ["node","fly_sst_prod/server.mjs"]
