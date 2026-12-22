@@ -11,9 +11,9 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='bbbbbbbb-bbbb-4bbb-b
 const token='fixture.token.signature',subject='fixture-tech';
 const profile={ok:true,account:subject,name:'Fixture',role:'tecnico',companies:[{id:company,role:'technician',legacyId:'company-fixture'}]};
 const goodHeaders={host:new URL(ORIGIN).host,'fly-client-ip':'192.0.2.10'};
-async function within(probe,handle,run,{allowMedia=false,storageProbe=null}={}){
+async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false}={}){
  const ips=new WeakMap();
- const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia}),allowMedia,storageProbe});
+ const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel}),allowMedia,storageProbe,allowClientPanel});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const request=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{...goodHeaders,...headers,...(body?{'content-length':Buffer.byteLength(body)}:{})}},res=>{
@@ -97,4 +97,20 @@ test('media gate preserves original binary protocol and JWT, epoch, MIME and iso
  await within(async()=> 'ready',handle,async request=>{assert.equal((await request(url,{headers})).status,503);},{allowMedia:true,storageProbe:async()=> 'blocked'});
  await within(async()=> 'ready',handle,async request=>{assert.equal((await request(url,{headers})).status,503);});
  assert.equal(written,1);assert.equal(read,1);
+});
+
+
+test('public HTTP adapter admits only staged client paths; original sync and media gates preserved',async()=>{
+ let calls=0;
+ await within(async()=> 'ready',async req=>{calls++;assert.ok(req.url.startsWith(ORIGIN+'/api/v1/'));return Response.json({ok:true});},async request=>{
+  const base='/api/v1/companies/'+company;
+  const h=await request('/api/health');assert.equal(h.data.stage,'identity_sync_client_panel');assert.equal(h.data.operational,false);
+  assert.equal((await request('/api/v1/panels/client/companies')).status,200);
+  assert.equal((await request(base+'/treatments/GERAL/events',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,200);
+  assert.equal((await request(base+'/notifications/preferences',{method:'POST',headers:{'content-type':'application/json'},body:'x'.repeat(4097)})).status,413);
+  assert.equal((await request(base+'/findings/'+other+'/correction-evidence',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,405);
+  assert.equal((await request('/api/v1/panels/admin/overview')).status,503);
+  assert.equal((await request(base+'/media/pdf/fixture/'+other)).status,503);
+  assert.equal(calls,2);
+ },{allowClientPanel:true});
 });
