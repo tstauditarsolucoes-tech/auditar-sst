@@ -8,6 +8,8 @@
 !fly_sst_qa/native-bridge.mjs
 !fly_sst_qa/native-bridge.test.mjs
 !fly_sst_qa/Dockerfile
+!fly_sst_prod/
+!fly_sst_prod/**
 !fly.toml
 **/.env
 **/.env.*
