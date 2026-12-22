@@ -87,3 +87,14 @@ deve usar configuração explícita e validar os testes dos três clientes.
 - Nova contagem após implantação: 0 identidades, 0 empresas, 0 vínculos legados, 0 operações de sincronização na produção.
 - Cloudflare R2: criado `auditar-sst-prod-media` na conta Auditar SST, classe Standard, sem domínio público R2.dev habilitado e sem domínios personalizados. Bucket separado de QA. Ainda não ligado à API; conexão de mídia e teste de leitura/escrita autorizados pendentes.
 - O APK e o Windows em uso não foram alterados; a interface Web original não está publicada neste servidor. A etapa não constitui autorização de operação integral.
+
+### R2 privado — conexão real (22/12/2026)
+
+- Release v4, implantação `2528604`, commit `fc2718a9436c3822045cd96595d1c62f49c29cda`: concluída.
+- Credencial Cloudflare exclusivamente de leitura/gravação de objetos no bucket `auditar-sst-prod-media` (não conta inteira), apenas em segredos Fly; sem valores no Git.
+- A primeira gravação do marcador diagnóstico ocorreu; a leitura inicial detectou resposta gzip/chunked. Corrigido com requisição de identidade e leitura limitada por streaming, mantendo conferência do SHA-256 e tamanho.
+- Verificação no servidor real: escrita confirmada, duas tentativas repetidas receberam 412, leitura exata retornou 200; único objeto no bucket é o marcador diagnóstico de 70 bytes, sem dados de clientes.
+- `/api/health` retornou `database:ready`, `r2:ready`, `apiEnabled:true`, `operational:false`.
+- Banco de produção: 0 usuários, empresas, registros do dispositivo, arquivos e recibos R2. Nenhum dado histórico transferido.
+- `production-media-runtime.mjs` prepara o contrato original de fotos, PDFs, assinatura e Ronda, com gravação no banco e cópia privada verificada. Não montado na API pública; rota e adaptador testados com objetos simulados. SQL real na base isolada permitiu o registro da própria empresa e negou a outra. O teste de ponta a ponta do upload/download da mídia real permanece pendente; a credencial da base isolada não foi transferida à produção. Limites originais de arquivo e quota continuam aplicáveis.
+- Próximas etapas: homologar a rota de mídia em ambiente separado, montar rotas originais completas e conectar interfaces existentes. Não alterar APK instalado nem ativar cadastro público.
