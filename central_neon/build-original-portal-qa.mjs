@@ -14,7 +14,7 @@ patch(/function call\(name,args,onSuccess,onFailure\)\{[\s\S]*?\n\}/,`
 const dispatchQA=(()=>{
 ${session}
 ${bridge}
-return createPortalBridge(fetch,()=>showLogin('Acesso não autorizado.'),undefined,{allowPublishedMedia:${process.argv.includes('--published-media')||productionPreview},productionPreview:${productionPreview}});
+return createPortalBridge((url,options)=>globalThis.fetch(url,options),()=>showLogin('Acesso não autorizado.'),undefined,{allowPublishedMedia:${process.argv.includes('--published-media')||productionPreview},productionPreview:${productionPreview}});
 })();
 function call(name,args,ok,fail){
  const requested=token;
@@ -50,6 +50,7 @@ html=html.replaceAll('Dados conferidos •','Dados parciais •');
 if(productionPreview){
  // Preserve the original UI, but only show modules backed by the central API.
  html=html.replace('E-mail do cliente de homologação','E-mail do cliente');
+ patch(/<p class="muted">Administrador da Auditar:[\s\S]*?<\/p>/,'<p class="muted">Prévia exclusiva para clientes individuais já cadastrados. A Central ADM ainda não está disponível nesta página.</p>');
  html=html.replace('Homologação parcial • Cliente individual • Indicadores, documentos e ações podem estar incompletos. Não use para decisões operacionais.','Prévia de integração • Cliente individual • Somente módulos conectados. Não use para decisões operacionais.');
  html=html.replaceAll('na homologação','nesta prévia');
  patch("let portalLoading=false;","let portalLoading=false,previewSelection=0;");
