@@ -105,3 +105,34 @@ O health continua informando `operational:false`. A homologação HTTP
 autenticada em cliente real, relatórios, Painel do Cliente, Minha CIPA e
 versões Android/Windows/Web ainda é necessária. Nenhum aparelho foi
 redirecionado e nenhum dado antigo foi importado.
+
+
+### Painel do Cliente — integração progressiva (22/12/2026)
+
+O estágio `SST_CLIENT_PANEL_STAGE=true` reaproveita os roteadores
+e contratos do painel original, com sessão JWT verificada e papel
+cliente ativo revalidado dentro da transação SQL. Somente o catálogo
+e detalhes de empresas vinculadas (inspeções publicadas), acompanhamento,
+plano de ação somente leitura, tratativas, envio de correção textual,
+histórico de evidências e preferências de aviso estão admitidos.
+As preferências não enviam e-mails. As rotas de administrador, grupos,
+arquivamento, publicação, download/envio de fotos do painel, documentos
+e validação técnica continuam fechadas até integração própria.
+
+Verificação SQL real na branch isolada: cliente sintético vinculado
+somente à empresa A, inspeção publicada e rascunho, uma ocorrência
+em cada. Catálogo, detalhe e acompanhamento retornaram exclusivamente
+a publicação; empresa B, técnico no catálogo de cliente e anônimo
+receberam 42501; histórico do rascunho recebeu P0002. Tratativa e
+correção textual idempotentes, estado aguardando validação confirmado.
+Preferências retornaram entrega desconfigurada; não testada entrega real.
+O sujeito foi simulado no papel SQL da API, não houve login real desse
+cliente no ambiente definitivo. O teste do adaptador de navegador
+original usa respostas sintéticas dos roteadores reais.
+
+A interface existente foi localizada e o seu compilador parcial validado:
+`build-original-portal-qa.mjs` com o HTML original do cliente.
+Não publicar a prévia parcial como painel completo, nem recriar o
+layout. Completar a ligação das funções restantes e testar o HTML
+original autenticado antes da abertura operacional. Sem clientes
+ou registros importados na produção e sem mudanças no APK instalado.
