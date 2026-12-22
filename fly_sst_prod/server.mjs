@@ -9,7 +9,7 @@ import {createProductionIdentityCandidate} from './identity-runtime.mjs';
 import {createStageHttpHandler} from './stage-http.mjs';
 import {createProductionR2} from './r2-production.mjs';
 import {clientMediaIsPath,clientMediaIsBinary} from './client-panel-media-runtime.mjs';
-import {loadOriginalPortalPage} from './original-portal-page.mjs';
+import {loadOriginalPortalPage,loadFirstAccessPage} from './original-portal-page.mjs';
 import {isOriginalMediaPath} from './production-media-runtime.mjs';
 export async function productionDatabaseState(env,Pool){
  productionConfig(env);
@@ -92,7 +92,7 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false}){
+export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
  let pending, cached, expires=0;
  let storagePending,storageCached,storageExpires=0;
@@ -119,9 +119,10 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
    if((allowMedia&&isOriginalMediaPath(req.url.split('?')[0])||allowClientMedia&&(clientMediaIsBinary(req.url.split('?')[0])||req.method==='POST'&&clientMediaIsPath(req.url.split('?')[0])))&&(!storageProbe||await storageState()!=='ready'))return end(503,{ok:false,error:'media_unavailable'});
    return stage(req,res);
   }
+  if(firstAccessPage&&req.url==='/primeiro-acesso'&&['GET','HEAD'].includes(req.method))return firstAccessPage(req,res);
   if(portalPage&&req.url==='/cliente'&&['GET','HEAD'].includes(req.method))return portalPage(req,res);
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
-  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin_access':'')}:{})};
+  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin_access':'')+(firstAccessPage?'_first_access':'')}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();
@@ -141,9 +142,11 @@ async function main(){
  const allowClientMedia=env.SST_CLIENT_MEDIA_STAGE==='true';
  const allowPortal=env.SST_CLIENT_PORTAL_PREVIEW==='true';
  const allowAdmin=env.SST_ADMIN_PANEL_STAGE==='true';
+ const allowFirstAccess=env.SST_FIRST_ACCESS_STAGE==='true';
+ if(allowFirstAccess&&!allowAdmin)throw Error('first_access_stage_not_ready');
  if(allowAdmin&&!allowPortal)throw Error('admin_stage_not_ready');
  if(allowPortal&&!allowClientMedia)throw Error('portal_preview_not_ready');
- const portalPage=allowPortal?loadOriginalPortalPage(allowAdmin):null;
+ const portalPage=allowPortal?loadOriginalPortalPage(allowAdmin,allowFirstAccess):null;
  if(allowClientMedia&&(!allowClientPanel||!allowMedia))throw Error('client_media_stage_not_ready');
  if(allowClientPanel&&env.SST_IDENTITY_SYNC_STAGE!=='true')throw Error('client_panel_stage_not_ready');
  if(env.SST_R2_PROD_PROBE==='true'||allowMedia){
@@ -155,9 +158,9 @@ async function main(){
   const clientIps=new WeakMap();
   candidate=createProductionIdentityCandidate({env,Pool:pg.default.Pool,jose:await import('jose'),
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
-  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin});
+  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess});
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin});
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage():null});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 

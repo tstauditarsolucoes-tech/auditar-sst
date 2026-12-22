@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primeiro acesso • Auditar SST</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f7;color:#1a2e36;font:16px/1.5 system-ui,-apple-system,sans-serif}header{background:#143e48;color:white;padding:24px 20px}header div{max-width:600px;margin:auto}header b{font-size:22px;letter-spacing:.02em}header small{display:block;color:#b9d5d9;margin-top:4px}main{max-width:600px;margin:28px auto;padding:0 16px 32px}h1{font-size:25px;margin:0 0 8px}h2{font-size:18px;margin:0 0 12px}p{margin:0 0 16px;color:#40575f}section{padding:20px;background:white;border:1px solid #dce5e7;border-radius:12px;margin:16px 0}label{display:block;font-weight:600;margin:12px 0 6px}input{width:100%;border:1px solid #9eb3b9;border-radius:7px;background:white;font:inherit;padding:12px;color:#1a2e36}input:focus{outline:2px solid #217c80;outline-offset:2px}button{width:100%;padding:12px;border:0;border-radius:7px;background:#165e65;color:#fff;font:600 16px system-ui;margin:12px 0 0;min-height:44px}button.secondary{background:#e5f0f1;color:#164b52}button:disabled{opacity:.55;cursor:wait}a{color:#165e65;font-weight:600}small{color:#40575f}#message{padding:12px;background:#eef5f5;border-radius:7px;margin-top:12px;white-space:normal}#message:empty{display:none}.error{color:#9e2c24!important}.success{color:#196b3e!important}.note{font-size:14px;color:#40575f}form{margin:0}footer{margin-top:24px}
+</style>
+</head>
+<body>
+<header><div><b>Auditar SST</b><small>Prévia de integração • Central ADM</small></div></header>
+<main>
+<h1>Primeiro acesso administrativo</h1>
+<p>Confirme seu e-mail e defina a senha. Use somente a conta pré-cadastrada pela Auditar.</p>
+<label for="email">E-mail administrativo</label>
+<input id="email" type="email" autocomplete="email" maxlength="254" required placeholder="Seu e-mail de acesso">
+<section>
+<h2>1. Confirmar e-mail</h2>
+<p class="note">O código será enviado pelo provedor de autenticação. Se o e-mail já foi confirmado, siga para a etapa 2.</p>
+<button type="button" id="emailCode" class="secondary">Enviar código de confirmação</button>
+<form id="verifyForm">
+<label for="verifyOtp">Código recebido</label>
+<input id="verifyOtp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
+<button type="submit">Confirmar e-mail</button>
+</form>
+</section>
+<section>
+<h2>2. Definir senha</h2>
+<p class="note">Solicite um novo código para criar sua senha. Use pelo menos 12 caracteres.</p>
+<button type="button" class="secondary" id="passwordCode">Enviar código para definir senha</button>
+<form id="passwordForm">
+<label for="passwordOtp">Código recebido</label>
+<input id="passwordOtp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
+<label for="newPassword">Nova senha</label>
+<input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+<label for="confirmPassword">Confirmar nova senha</label>
+<input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+<button type="submit">Salvar senha</button>
+</form>
+</section>
+<div id="message" role="status" aria-live="polite"></div>
+<footer><p class="note">Depois de concluir as duas etapas, avise a Auditar para liberar seu perfil administrativo. A liberação não é automática.</p><a href="/cliente">Voltar ao painel</a></footer>
+</main>
+<script>
+(()=>{
+ const $=id=>document.getElementById(id),buttons=[...document.querySelectorAll('button')];
+ let busy=false;
+ function info(text,error=false){const m=$('message');m.textContent=text;m.className=error?'error':'success';m.scrollIntoView({block:'nearest'});}
+ async function run(operation,data,success){
+  if(busy||!$('email').reportValidity())return;
+  busy=true;buttons.forEach(b=>b.disabled=true);
+  info('Processando…');
+  try{
+   const r=await fetch('/api/v1/auth/first-access/'+operation,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({email:$('email').value,...data}),cache:'no-store',credentials:'omit',redirect:'error'});
+   const d=await r.json();
+   if(r.ok&&d.ok){info(success);return true;}
+   const messages={first_access_unavailable:'Primeiro acesso não disponível para esta conta. Confirme o e-mail ou procure a Auditar.',too_many_attempts:'Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.',invalid_code:'Confira o código digitado.',invalid_password:'Use uma senha de 12 a 128 caracteres.',code_or_password_rejected:'Código inválido ou expirado, ou senha não aceita. Solicite um novo código.',provider_unavailable:'Não foi possível confirmar esta operação. Tente novamente em instantes.'};
+   info(messages[d.error]||'Não foi possível concluir. Confira os dados.',true);
+  }catch{info('Não foi possível conectar ao servidor. Tente novamente.',true);}
+  finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  return false;
+ }
+ $('emailCode').onclick=()=>run('email-code',{},'Solicitação aceita. Confira a caixa de entrada e o spam.');
+ $('verifyForm').onsubmit=async e=>{e.preventDefault();if(await run('verify-email',{otp:$('verifyOtp').value},'E-mail confirmado. Agora defina a senha na etapa 2.'))$('verifyOtp').value='';};
+ $('passwordCode').onclick=()=>run('password-code',{},'Solicitação aceita. Confira o novo código no e-mail.');
+ $('passwordForm').onsubmit=async e=>{e.preventDefault();
+  if($('newPassword').value!==$('confirmPassword').value){info('As senhas não são iguais.',true);return;}
+  if(await run('set-password',{otp:$('passwordOtp').value,password:$('newPassword').value},'Senha definida. Se o e-mail já estiver confirmado, avise a Auditar para concluir a ativação.')){
+   $('passwordOtp').value='';$('newPassword').value='';$('confirmPassword').value='';
+  }
+ };
+})();
+</script>
+</body>
+</html>

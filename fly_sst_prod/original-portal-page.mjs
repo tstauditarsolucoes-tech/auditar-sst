@@ -20,4 +20,13 @@ export function originalPortalPage(html){
   res.end(req.method==='HEAD'?undefined:body);
  };
 }
-export const loadOriginalPortalPage=(admin=false)=>originalPortalPage(readFileSync(new URL(admin?'./client-admin-portal.html':'./client-portal.html',import.meta.url),'utf8'));
+export const loadOriginalPortalPage=(admin=false,firstAccess=false)=>{
+ let html=readFileSync(new URL(admin?'./client-admin-portal.html':'./client-portal.html',import.meta.url),'utf8');
+ if(admin&&firstAccess){
+  const re=/(<form id="loginForm">[\s\S]*?<\/form>)/;
+  if(!re.test(html))throw Error('login_form_missing');
+  html=html.replace(re,'$1<p class="muted"><a href="/primeiro-acesso">Primeiro acesso administrativo</a></p>');
+ }
+ return originalPortalPage(html);
+};
+export const loadFirstAccessPage=()=>originalPortalPage(readFileSync(new URL('./first-access.html',import.meta.url),'utf8'));

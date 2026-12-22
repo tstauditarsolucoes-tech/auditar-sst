@@ -1,0 +1,42 @@
+app = "auditar-sst-prod"
+primary_region = "iad"
+[build]
+  dockerfile = "fly_sst_prod/Dockerfile"
+[env]
+  SST_ENVIRONMENT = "producao"
+  SST_NATIVE_ENABLED = "false"
+  SST_IDENTITY_SYNC_STAGE = "true"
+  SST_R2_PROD_PROBE = "true"
+  SST_MEDIA_STAGE = "true"
+  SST_CLIENT_PANEL_STAGE = "true"
+  SST_CLIENT_MEDIA_STAGE = "true"
+  SST_CLIENT_PORTAL_PREVIEW = "true"
+  SST_ADMIN_PANEL_STAGE = "true"
+  SST_FIRST_ACCESS_STAGE = "true"
+  SST_FIRST_ACCESS_EMAIL_SHA256 = "e495f1468c61426ce649de05fcfcc3e61190da8b26e0641bc9d10a8c9246d95b"
+  SST_FIRST_ACCESS_SUBJECT = "9f9bce83-31e4-4258-9529-72fbffe5a658"
+  SST_AUTH_ISSUER = "https://ep-shy-haze-bemmfxt1.neonauth.c-9.us-east-2.aws.neon.tech"
+  SST_AUTH_AUDIENCE = "https://ep-shy-haze-bemmfxt1.neonauth.c-9.us-east-2.aws.neon.tech"
+  SST_AUTH_ALGORITHMS = "EdDSA"
+  NEON_BRANCH_ID = "br-solitary-poetry-be269aeb"
+  SST_SYNC_EPOCH = "sst-producao-limpa-20261222"
+  SST_AUTH_BASE_URL = "https://ep-shy-haze-bemmfxt1.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth"
+  SST_AUTH_JWKS_URL = "https://ep-shy-haze-bemmfxt1.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/.well-known/jwks.json"
+  SST_AUTH_ORIGIN = "https://auditar-sst-prod.fly.dev"
+  PORT = "8080"
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "20s"
+  method = "GET"
+  path = "/api/live"
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"

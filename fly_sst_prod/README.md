@@ -247,3 +247,20 @@ Os testes locais incluem o contrato HTTP e o adaptador original.
 A autenticação real de produção e a primeira conta administrativa
 ainda exigem configuração de senha e verificação de e-mail pelo
 provedor, sem credenciais provisionadas diretamente no banco.
+
+### Primeiro acesso administrativo temporário
+
+A página /primeiro-acesso permite somente a conta previamente criada no
+provedor de autenticação e identificada pela configuração privada do
+servidor. Usa dois códigos independentes enviados pelo provedor:
+verificação de e-mail e definição de senha. Senha e códigos não são
+gravados pela API SST; a sessão do provedor não é encaminhada ao navegador.
+A conta ainda não tem perfil SST nem permissões administrativas. O recurso
+se desabilita para esse usuário após a criação controlada da identidade
+SST pelo proprietário do banco, depois de confirmar a verificação e a
+credencial. Não é um cadastro público, nem substitui o portal original.
+
+As rotas são restritas ao mesmo domínio, limitadas por tamanho e pelo
+limitador de autenticação existente. Os testes locais usam resposta
+simulada do provedor, não comprovam entrega real dos e-mails. A etapa
+mantém operational:false, sem mudança nos aplicativos nativos.
