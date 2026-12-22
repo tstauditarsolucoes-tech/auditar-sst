@@ -2,7 +2,7 @@
 import {createHash} from 'node:crypto';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hash=/^[0-9a-f]{64}$/;
-const bucket='auditar-sst-homologacao';
+const qaBucket='auditar-sst-homologacao';
 const digest=b=>createHash('sha256').update(b).digest('hex');
 function magic(b,m){
  if(m==='application/pdf')return b.length>=16&&b.subarray(0,5).toString()==='%PDF-';
@@ -10,7 +10,7 @@ function magic(b,m){
  if(m==='image/png')return b.length>=8&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
  return m==='image/webp'&&b.length>=12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP';
 }
-export function createInternalMediaObjectBridge({transaction,storage,enabled=false,allowSignature=false}){
+export function createInternalMediaObjectBridge({transaction,storage,enabled=false,allowSignature=false,bucket=qaBucket}){
  return async ({subject,company,recordId,kind,assetId,findingId,correctionId,confirmedNewDataSource})=>{
   const correction=correctionId!==undefined;
   if(enabled!==true||confirmedNewDataSource!==true||typeof subject!=='string'||!subject.trim()||subject.length>512||!uuid.test(company))throw Error('invalid scope');
