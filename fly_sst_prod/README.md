@@ -1,17 +1,18 @@
 # Auditar SST — servidor definitivo em preparação
 
-Candidato separado da homologação, reaproveitando o preflight e as permissões
-da Central original. Não é ainda um sistema operacional. Sem novos módulos
+Servidor separado da homologação, reaproveitando o preflight e as permissões
+da Central original. A etapa restrita de identidade e sincronização não
+representa ainda a liberação integral do sistema. Sem novos módulos
 funcionais ou migração de dados.
 
-- App proposto: `auditar-sst-prod`, organização Fly.io Auditar SST.
+- App definitivo: `auditar-sst-prod`, organização Fly.io Auditar SST.
 - Banco: projeto Neon existente, branch `br-solitary-poetry-be269aeb`, com 91 tabelas
   e 149 funções. A conexão precisa usar apenas `auditar_sst_native_login`, nunca
   owner, com TLS verificado. Nenhuma senha deve entrar no repositório.
 - A época `sst-producao-limpa-20261222` separa uma instalação limpa de filas antigas.
   Não mudar os aparelhos atuais para essa época antes do teste e da decisão de corte.
 - /api/live verifica o processo; /api/health responde 503 até validar o banco real.
-  Mesmo quando responde 200, mostra `operational:false`; não libera operação pública.
+  Mesmo quando responde 200, mostra `operational:false` até a homologação integral.
 - Validação: testes locais de configuração, restrição de papel/host, inventário,
   sessão anônima negada, isolamento da homologação e falha segura.
 
@@ -42,10 +43,28 @@ cliente, Minha CIPA e pull de sincronização retornaram acesso negado.
 
 `identity-runtime.mjs` reúne os três logins existentes em uma composição
 privada, preservando os contratos `sst-sync-v1`, `client-panel-v1` e
-`cipa-member-v2`. Rotas de gravação e acesso a conteúdo não são montadas.
-A API HTTP pública continua fechada. Falta validar o token assinado de uma
-conta real de teste, seu vínculo a uma empresa e a integração completa dos
-dispositivos antes de expor estas rotas.
+`cipa-member-v2`. Na etapa `SST_IDENTITY_SYNC_STAGE=true`, monta somente os logins existentes,
+sessão técnica, capacidades e pull/push por empresa. Web exige a autorização
+específica que já existe no banco. Cadastros, publicação, conteúdo dos painéis,
+mídia, IA e e-mails não são liberados. A configuração de produção exige
+origem, emissor/audiência e época exclusivos, login por papel restrito, TLS
+validado e segredo próprio de limitação de tentativas.
+ 
+### Evidência real na base de verificação
+- Conta fictícia criada apenas em `sst-clean-schema-verification-20261222`.
+- Neon Auth retornou JWT EdDSA assinado, emissor e audiência iguais à origem
+  do provedor e 900 segundos de validade.
+- Antes da verificação de e-mail a Central devolveu 403. Para o teste, o
+  responsável pela fixture marcou apenas a conta fictícia como verificada
+  no banco isolado; entrega de e-mail real não foi testada.
+- Login técnico 200 com uma empresa atribuída, capacidades e época conferidas.
+- Android push → Windows pull → Windows push → Web pull → Web push →
+  Android pull, chamadas reais ao roteador e PostgreSQL isolado.
+- Repetição idempotente, empresa não autorizada negada, época antiga negada,
+  conflito de atualização protegido.
+- Testes executados por simulação do protocolo; não são builds Flutter
+  homologados em aparelhos físicos. Nenhum registro foi enviado à produção.
+
 
 ### Cliente existente, sem recriar interface
 
