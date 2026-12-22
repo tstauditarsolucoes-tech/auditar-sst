@@ -9,6 +9,7 @@ import {createProductionIdentityCandidate} from './identity-runtime.mjs';
 import {createStageHttpHandler} from './stage-http.mjs';
 import {createProductionR2} from './r2-production.mjs';
 import {clientMediaIsPath,clientMediaIsBinary} from './client-panel-media-runtime.mjs';
+import {loadOriginalPortalPage} from './original-portal-page.mjs';
 import {isOriginalMediaPath} from './production-media-runtime.mjs';
 export async function productionDatabaseState(env,Pool){
  productionConfig(env);
@@ -69,7 +70,7 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false}){
+export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
  let pending, cached, expires=0;
  let storagePending,storageCached,storageExpires=0;
@@ -96,13 +97,14 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
    if((allowMedia&&isOriginalMediaPath(req.url.split('?')[0])||allowClientMedia&&(clientMediaIsBinary(req.url.split('?')[0])||req.method==='POST'&&clientMediaIsPath(req.url.split('?')[0])))&&(!storageProbe||await storageState()!=='ready'))return end(503,{ok:false,error:'media_unavailable'});
    return stage(req,res);
   }
+  if(portalPage&&req.url==='/cliente'&&['GET','HEAD'].includes(req.method))return portalPage(req,res);
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
-  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')}:{})};
+  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();
   // Ready here means ONLY the restricted database connection, not operational acceptance.
-  return end(database==='ready'?200:503,{ok:database==='ready',...base,database,...(storageProbe?{r2:await storageState()}:{}),operational:false});
+  return end(database==='ready'?200:503,{ok:database==='ready',...base,database,...(storageProbe?{r2:await storageState()}:{}),...(portalPage?{portalPreview:true}:{}),operational:false});
  });
  server.maxConnections=32;
  return server;
@@ -115,6 +117,9 @@ async function main(){
  const allowMedia=env.SST_MEDIA_STAGE==='true';
  const allowClientPanel=env.SST_CLIENT_PANEL_STAGE==='true';
  const allowClientMedia=env.SST_CLIENT_MEDIA_STAGE==='true';
+ const allowPortal=env.SST_CLIENT_PORTAL_PREVIEW==='true';
+ if(allowPortal&&!allowClientMedia)throw Error('portal_preview_not_ready');
+ const portalPage=allowPortal?loadOriginalPortalPage():null;
  if(allowClientMedia&&(!allowClientPanel||!allowMedia))throw Error('client_media_stage_not_ready');
  if(allowClientPanel&&env.SST_IDENTITY_SYNC_STAGE!=='true')throw Error('client_panel_stage_not_ready');
  if(env.SST_R2_PROD_PROBE==='true'||allowMedia){
@@ -128,7 +133,7 @@ async function main(){
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
   stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia});
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia});
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 
