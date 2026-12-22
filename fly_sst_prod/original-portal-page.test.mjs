@@ -43,3 +43,13 @@ test('same-origin preview document, strict script hash, no-store, no credentials
   assert.equal(health.portalPreview,true);assert.equal(health.operational,false);
  }finally{await new Promise(r=>s.close(r));}
 });
+test('admin preview is separately built with original navigation and unified role login',()=>{
+ const admin=execFileSync(process.execPath,[path('../central_neon/build-original-portal-qa.mjs'),path('./original-client-portal.html'),'--production-preview','--admin-preview'],{encoding:'utf8'});
+ assert.ok(admin.includes('allowAdminPreview:true'));
+ assert.ok(admin.includes('Cliente e Central ADM'));
+ assert.ok(admin.includes('previewCompanyForm'));
+ assert.ok(admin.includes('Edição de acessos ainda indisponível'));
+ assert.ok(!admin.includes('google.script.run'));
+ assert.ok(html.includes('allowAdminPreview:false'));
+ assert.equal(typeof originalPortalPage(admin),'function');
+});
