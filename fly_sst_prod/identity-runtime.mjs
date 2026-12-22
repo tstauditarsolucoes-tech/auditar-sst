@@ -21,13 +21,13 @@ const syncPath=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 const loginPaths=new Set([...methods].filter(([,m])=>m==='POST').map(([p])=>p));
 const fail=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export function identityRoute(path,method){return methods.get(path)===method;}
-export function stageRouteMethod(path,allowSync=false,allowMedia=false,requestedMethod='GET',allowClientPanel=false){
- if(allowClientPanel&&clientPanelIsPath(path))return clientPanelRouteMethod(path,requestedMethod);
+export function stageRouteMethod(path,allowSync=false,allowMedia=false,requestedMethod='GET',allowClientPanel=false,allowClientMedia=false){
+ if(allowClientPanel&&clientPanelIsPath(path,allowClientMedia))return clientPanelRouteMethod(path,requestedMethod,allowClientMedia);
  if(allowMedia&&isOriginalMediaPath(path))return requestedMethod==='PUT'?'PUT':'GET';
  const sync=allowSync&&syncPath.exec(path);
  return methods.get(path)??(sync?(sync[2]==='pull'?'GET':'POST'):null);
 }
-export function stageBodyLimit(path){return clientPanelIsPath(path)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
+export function stageBodyLimit(path){return clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
 function validQuery(url,sync){
  if(!sync)return !url.search;
  const keys=sync[2]==='pull'?['epoch','sinceVersion','limit']:['epoch'];
@@ -36,7 +36,7 @@ function validQuery(url,sync){
 }
 // Reuse original routers and enforce a closed path+method policy *before*
 // passing requests to them. Same existing protocol and payloads for every app.
-export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null}){
+export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null,allowClientMedia=false}){
  const input={...auth,transaction,limitLogin};
  const native=createNativeRouter({...input,syncEpoch,allowWebSync:allowSync===true});
  const client=createClientLoginRouter(input);
@@ -46,8 +46,8 @@ export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,orig
   // Reject cross-origin requests, query parameters, and unexpected routes.
   if(u.origin!==origin||u.hash)return fail(400,'invalid_request');
   const mediaPath=typeof media==='function'&&isOriginalMediaPath(u.pathname);
-  const panelPath=typeof clientPanel==='function'&&clientPanelIsPath(u.pathname);
-  const method=stageRouteMethod(u.pathname,allowSync===true,mediaPath,request.method,panelPath);
+  const panelPath=typeof clientPanel==='function'&&clientPanelIsPath(u.pathname,allowClientMedia);
+  const method=stageRouteMethod(u.pathname,allowSync===true,mediaPath,request.method,panelPath,allowClientMedia);
   if(!method)return fail(503,'operational_api_disabled');
   const sync=allowSync===true&&syncPath.exec(u.pathname);
   if(panelPath?!validClientPanelQuery(u):mediaPath?[...u.searchParams.keys()].some(k=>k!=='epoch')||u.searchParams.getAll('epoch').length>1:!validQuery(u,sync))return fail(400,'invalid_request');
@@ -81,7 +81,9 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
    issuer:authOrigin,audience:authOrigin,algorithms:['EdDSA'],origin:ORIGIN,jose,fetcher});
   const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
   const media=env.SST_MEDIA_STAGE==='true'?createProductionMediaRoute({env,verify:auth.verify,transaction,binding:mediaBinding}):null;
-  const clientPanel=env.SST_CLIENT_PANEL_STAGE==='true'?createClientPanelStage({verify:auth.verify,transaction}):null;
-  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel}),close:()=>pool.end()};
+  const allowClientMedia=env.SST_CLIENT_MEDIA_STAGE==='true';
+  if(allowClientMedia&&env.SST_CLIENT_PANEL_STAGE!=='true')throw Error('client_media_requires_panel');
+  const clientPanel=env.SST_CLIENT_PANEL_STAGE==='true'?createClientPanelStage({verify:auth.verify,transaction,mediaOptions:allowClientMedia?{env,binding:mediaBinding}:null}):null;
+  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia}),close:()=>pool.end()};
  }catch(e){void pool.end();throw e;}
 }
