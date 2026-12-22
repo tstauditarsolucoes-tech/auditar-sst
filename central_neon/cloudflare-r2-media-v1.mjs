@@ -1,10 +1,11 @@
-// QA-only storage adapter for existing authorized Neon media bridges.
+// Private storage adapter for existing authorized Neon media bridges.
+// Preserve the QA default and require an explicit production constructor.
 import {createHash} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 import {createExternalPhotoObjectBridge} from './external-photo-object-bridge-v1.mjs';
 import {createExternalReportObjectBridge} from './external-report-object-bridge-v1.mjs';
 import {createInternalMediaObjectBridge} from './internal-correction-media-object-bridge-v1.mjs';
-const bucketName='auditar-sst-homologacao',MAX=3*1024*1024;
+const QA_BUCKET='auditar-sst-homologacao',PROD_BUCKET='auditar-sst-prod-media',MAX=3*1024*1024;
 const u='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',h='([0-9a-f]{64})';
 const patterns=[
  [new RegExp('^companies/'+u+'/ronda/ronda-'+u+'/photo/'+u+'/'+h+'$'),['image/jpeg','image/png']],
@@ -16,17 +17,18 @@ const patterns=[
  [new RegExp('^companies/'+u+'/inspections/[A-Za-z0-9_-]{1,120}/signature/'+u+'/'+h+'$'),['image/jpeg','image/png']]
 ];
 const digest=b=>createHash('sha256').update(b).digest('hex');
-function scope(bucket,key){
+function scope(bucket,key,bucketName){
  if(bucket!==bucketName||typeof key!=='string')throw Error('invalid R2 scope');
  for(const [p,types] of patterns){const m=p.exec(key);if(m)return {hash:m[1],types};}
  throw Error('invalid R2 scope');
 }
 function size(n){if(!Number.isSafeInteger(n)||n<1||n>MAX)throw Error('invalid R2 size');}
-export function createR2BridgeStorage(binding){
+export function createR2BridgeStorage(binding,bucketName=QA_BUCKET){
+ if(![QA_BUCKET,PROD_BUCKET].includes(bucketName))throw Error('invalid R2 bucket');
  if(typeof binding?.put!=='function'||typeof binding?.get!=='function')throw Error('R2 binding unavailable');
  return Object.freeze({
   async put({bucket,key,body,contentType,ifNoneMatch}){
-   const s=scope(bucket,key);
+   const s=scope(bucket,key,bucketName);
    if(!Buffer.isBuffer(body)||!s.types.includes(contentType)||ifNoneMatch!=='*')throw Error('invalid R2 write');
    size(body.length);
    if(digest(body)!==s.hash)throw Error('R2 hash mismatch');
@@ -35,7 +37,7 @@ export function createR2BridgeStorage(binding){
    if(result?.key!==key||result.size!==body.length)throw Error('invalid R2 acknowledgement');
   },
   async get({bucket,key,maxBytes,expectedContentType}){
-   const s=scope(bucket,key);size(maxBytes);
+   const s=scope(bucket,key,bucketName);size(maxBytes);
    if(expectedContentType!==undefined&&!s.types.includes(expectedContentType))throw Error('invalid expected R2 content type');
    const obj=await binding.get(key);
    if(!obj||obj.key!==key||obj.size!==maxBytes||!s.types.includes(obj.httpMetadata?.contentType)||(expectedContentType!==undefined&&obj.httpMetadata?.contentType!==expectedContentType)||typeof obj.arrayBuffer!=='function'){
@@ -78,7 +80,7 @@ function r2ReceiptTransaction(transaction){
  }));
 }
 // Recovery requires a verified receipt, current authorization and exact record scope.
-function createInternalRecovery({transaction,storage}){
+function createInternalRecovery({transaction,storage,bucketName}){
  const uuid=new RegExp('^'+u+'$');
  return async ({subject,company,recordId,kind,assetId})=>{
   if(typeof subject!=='string'||!subject.trim()||subject.length>512||!uuid.test(company??'')||
@@ -91,7 +93,7 @@ function createInternalRecovery({transaction,storage}){
       !/^[0-9a-f]{64}$/.test(m.sha256??''))throw Error('invalid recovery receipt');
    size(m.size);
    const key='companies/'+company+'/inspections/'+recordId+'/'+kind+'/'+assetId+'/'+m.sha256;
-   if(m.objectKey!==key||!scope(bucketName,key).types.includes(m.mime))throw Error('invalid recovery metadata');
+   if(m.objectKey!==key||!scope(bucketName,key,bucketName).types.includes(m.mime))throw Error('invalid recovery metadata');
    return key;
   };
   const first=await manifest(),key=check(first);
@@ -102,7 +104,7 @@ function createInternalRecovery({transaction,storage}){
  };
 }
 // Shared recovery for previously verified R2 objects, scoped to authorized records.
-function createFamilyRecovery({transaction,storage,family}){
+function createFamilyRecovery({transaction,storage,family,bucketName}){
  const uuid=new RegExp('^'+u+'$');
  return async ({subject,company,recordId,kind,assetId,findingId,reportId,correctionId})=>{
   if(typeof subject!=='string'||!subject.trim()||subject.length>512||!uuid.test(company??''))throw Error('invalid recovery scope');
@@ -130,7 +132,7 @@ function createFamilyRecovery({transaction,storage,family}){
       !Object.entries(expected).every(([k,v])=>m[k]===v)||!/^[0-9a-f]{64}$/.test(m.sha256??''))throw Error('invalid recovery receipt');
    size(m.size);
    const key=keyFor(m.sha256),mime=m.mime??(allowed.length===1?allowed[0]:null);
-   if(m.objectKey!==key||!allowed.includes(mime)||!scope(bucketName,key).types.includes(mime))throw Error('invalid recovery metadata');
+   if(m.objectKey!==key||!allowed.includes(mime)||!scope(bucketName,key,bucketName).types.includes(mime))throw Error('invalid recovery metadata');
    return {key,mime,size:m.size,sha256:m.sha256};
   };
   const first=check(await manifest());
@@ -140,7 +142,7 @@ function createFamilyRecovery({transaction,storage,family}){
   return {bytes,meta:{...expected,mime:first.mime,size:first.size,sha256:first.sha256}};
  };
 }
-function createRondaCopy({transaction,storage}){
+function createRondaCopy({transaction,storage,bucketName}){
  const uuid=new RegExp('^'+u+'$');
  return async ({subject,company,recordId,kind,assetId,confirmedNewDataSource})=>{
   if(confirmedNewDataSource!==true||typeof subject!=='string'||!subject.trim()||subject.length>512||
@@ -171,18 +173,27 @@ function createRondaCopy({transaction,storage}){
 // No HTTP routes are opened here. Reuse verified-subject SQL transactions.
 export function createCloudflareMediaBridges({env,transaction}){
  if(env?.SST_ENVIRONMENT!=='homologacao'||env.SST_R2_SHADOW_ENABLED!=='true'||env.SST_R2_PROVIDER_RECEIPTS_QA!=='true'||typeof transaction!=='function')throw Error('R2 shadow disabled');
- const storage=createR2BridgeStorage(env.SST_MEDIA);
- const recoverInternal=createInternalRecovery({transaction,storage});
- const rondaPhoto=createRondaCopy({transaction,storage});
- const recoverRonda=createFamilyRecovery({transaction,storage,family:'ronda'});
- const recoverExternalReport=createFamilyRecovery({transaction,storage,family:'report'});
- const recoverExternalPhoto=createFamilyRecovery({transaction,storage,family:'photo'});
- const recoverCorrection=createFamilyRecovery({transaction,storage,family:'correction'});
+ return compose({binding:env.SST_MEDIA,transaction,bucketName:QA_BUCKET});
+}
+// Production and QA never share a physical bucket or credentials. The
+// host must provide a production-only binding; receipt checks remain identical.
+export function createProductionCloudflareMediaBridges({env,transaction,binding}){
+ if(env?.FLY_APP_NAME!=='auditar-sst-prod'||env.SST_ENVIRONMENT!=='producao'||env.NEON_BRANCH_ID!=='br-solitary-poetry-be269aeb'||env.SST_SYNC_EPOCH!=='sst-producao-limpa-20261222'||typeof transaction!=='function')throw Error('production R2 disabled');
+ return compose({binding,transaction,bucketName:PROD_BUCKET});
+}
+function compose({binding,transaction,bucketName}){
+ const storage=createR2BridgeStorage(binding,bucketName);
+ const recoverInternal=createInternalRecovery({transaction,storage,bucketName});
+ const rondaPhoto=createRondaCopy({transaction,storage,bucketName});
+ const recoverRonda=createFamilyRecovery({transaction,storage,bucketName,family:'ronda'});
+ const recoverExternalReport=createFamilyRecovery({transaction,storage,bucketName,family:'report'});
+ const recoverExternalPhoto=createFamilyRecovery({transaction,storage,bucketName,family:'photo'});
+ const recoverCorrection=createFamilyRecovery({transaction,storage,bucketName,family:'correction'});
  transaction=r2ReceiptTransaction(transaction);
  return Object.freeze({
-  externalPhoto:createExternalPhotoObjectBridge({transaction,storage,enabled:true}),
-  externalReport:createExternalReportObjectBridge({transaction,storage,enabled:true}),
-  internalMedia:createInternalMediaObjectBridge({transaction,storage,enabled:true,allowSignature:true}),
+  externalPhoto:createExternalPhotoObjectBridge({transaction,storage,bucket:bucketName,enabled:true}),
+  externalReport:createExternalReportObjectBridge({transaction,storage,bucket:bucketName,enabled:true}),
+  internalMedia:createInternalMediaObjectBridge({transaction,storage,bucket:bucketName,enabled:true,allowSignature:true}),
   recoverInternal,rondaPhoto,recoverRonda,recoverExternalReport,recoverExternalPhoto,recoverCorrection
  });
 }
