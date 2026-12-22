@@ -20,9 +20,9 @@ test('TLS strict, role and production endpoint pinned',()=>{
 });
 test('database probe fails closed, closes connection, and never writes application records',async()=>{
  let ended=0,queries=[];
- const mock=(permissions,installed,anonymousCode='42501',receipt=true)=>class{
+ const mock=(permissions,installed,anonymousCode='42501',receipt=true,panel=true)=>class{
   constructor(o){assert.equal(o.ssl.rejectUnauthorized,true);}
-  async connect(){return {query:async sql=>{queries.push(sql);if(sql.includes('device_session() AS result')){if(anonymousCode)throw Object.assign(Error('denied'),{code:anonymousCode});return {rows:[{result:{ok:true}}]};}return {rows:sql.includes('restricted_role')?[permissions]:sql.includes('tables_ok')?[installed]:sql.includes('receipt_private')?[{receipt_private:receipt}]:[]};},release(){}};}
+  async connect(){return {query:async sql=>{queries.push(sql);if(sql.includes('device_session() AS result')){if(anonymousCode)throw Object.assign(Error('denied'),{code:anonymousCode});return {rows:[{result:{ok:true}}]};}return {rows:sql.includes('restricted_role')?[permissions]:sql.includes('tables_ok')?[installed]:sql.includes('receipt_private')?[{receipt_private:receipt}]:sql.includes('panel_permissions')?[{panel_permissions:panel}]:[]};},release(){}};}
   async end(){ended++;}
  };
  assert.equal(await productionDatabaseState(env,mock(good,schema)),'ready');
@@ -32,7 +32,9 @@ test('database probe fails closed, closes connection, and never writes applicati
  assert.equal(await productionDatabaseState({...env,SST_DATABASE_URL:''},mock(good,schema)),'not_configured');
  assert.equal(await productionDatabaseState({...env,SST_MEDIA_STAGE:'true'},mock(good,schema,'42501',true)),'ready');
  assert.equal(await productionDatabaseState({...env,SST_MEDIA_STAGE:'true'},mock(good,schema,'42501',false)),'blocked');
- assert.equal(ended,6);
+ assert.equal(await productionDatabaseState({...env,SST_CLIENT_PANEL_STAGE:'true'},mock(good,schema,'42501',true,true)),'ready');
+ assert.equal(await productionDatabaseState({...env,SST_CLIENT_PANEL_STAGE:'true'},mock(good,schema,'42501',true,false)),'blocked');
+ assert.equal(ended,8);
  assert.equal(queries.some(q=>/^\s*(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i.test(q)),false);
 });
 test('public health shows only database state; operational routes never execute',async()=>{
