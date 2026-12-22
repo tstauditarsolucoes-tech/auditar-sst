@@ -13,6 +13,8 @@ test('the uploaded original UI builds without Apps Script and includes an explic
  assert.ok(html.includes('Prévia de integração'));
  assert.ok(html.includes('id="loginForm"'));
  assert.ok(html.includes('productionPreview:true'));
+ assert.ok(html.includes('createPortalBridge((url,options)=>globalThis.fetch(url,options)'));
+ assert.ok(!html.includes('Administrador da Auditar: utilize'));
  assert.ok(html.includes('clientPortalCompanyData'));
  assert.ok(!html.includes('google.script.run'));
  assert.ok(!html.includes("sessionStorage.setItem('auditar_client_portal_session',token)"));
