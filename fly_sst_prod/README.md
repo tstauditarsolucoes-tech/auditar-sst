@@ -136,3 +136,37 @@ Não publicar a prévia parcial como painel completo, nem recriar o
 layout. Completar a ligação das funções restantes e testar o HTML
 original autenticado antes da abertura operacional. Sem clientes
 ou registros importados na produção e sem mudanças no APK instalado.
+
+### Arquivos do Painel do Cliente — etapa privada (22/12/2026)
+
+O estágio `SST_CLIENT_MEDIA_STAGE=true` admite o envio e recuperação
+das fotos de correção do próprio cliente, leitura de fotos externas
+expressamente compartilhadas e lista/download de fotos e PDFs de
+inspeções publicadas e compartilhadas. As demais permissões de edição,
+publicação, compartilhamento técnico, assinatura interna, ADM e grupos
+continuam fechadas. PDFs externos completos continuam restritos à equipe
+técnica; a entrega do PDF ao cliente usa a publicação explícita existente.
+As rotas verificam JPG/PNG/WebP/PDF conforme o contrato, tamanho, SHA-256,
+JWT, papel, empresa e regras originais. Nenhum URL público do R2.
+
+A migração `central_neon/migrations/20261222-client-r2-receipt.sql` mantém
+a mesma função, assinatura e permissões: a regra técnica permanece e o
+cliente só usa as funções originais de autorização para sua correção e
+mídia expressamente compartilhada. O cliente não pode reservar/verificar
+objetos de terceiros, PDFs internos ou fotos externas; a leitura exige
+comprovante verificado. Sem alteração do inventário de 149 funções.
+
+Teste real na base isolada: JPEG sintético de 632 bytes enviado e recuperado
+do R2 QA, recibo confirmado, técnico autorizado também recuperou a própria
+empresa; outro cliente da mesma empresa e outra empresa não puderam
+ver a correção. Foto externa não compartilhada negada até compartilhar;
+PDF interno verificado negado até compartilhar explicitamente. O PDF
+de teste interno é a fixture de 41 bytes, não é relatório renderizável.
+Produção com zero identidades, empresas e recibos na verificação.
+Teste do navegador e JWT real com cliente implantado ainda pendentes.
+
+O adaptador original suporta os cartões de PDFs e galeria de fotos por
+inspeção, usando apenas ativos efetivamente compartilhados. O compilador
+da interface original aceita a opção `--published-media` para conferir
+esse suporte em prévia parcial. A interface completa ainda não publicada:
+não confundir o estágio de API com liberação operacional.
