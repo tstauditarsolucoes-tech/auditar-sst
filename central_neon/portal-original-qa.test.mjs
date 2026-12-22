@@ -179,3 +179,26 @@ test('fetch transport is called unbound, compatible with browser-native fetch',a
  });
  assert.equal((await login(call)).ok,true);
 });
+test('original unified ADM bridge lists real companies, saves using native contract and refuses client-only operations',async()=>{
+ const p={id,name:'Empresa QA',cnpj:null,city:'Teresina',uf:'PI',active:true};
+ const calls=[];
+ const call=createPortalBridge(async(path,opts)=>{
+  calls.push({path,method:opts.method,body:opts.body?JSON.parse(opts.body):null});
+  if(path==='/api/v1/panels/login')return Response.json({ok:true,protocol:'admin-panel-v1',profile:{role:'admin',name:'QA ADM',globalAdmin:true},companies:[],token:'test.test.test'});
+  assert.equal(opts.headers.Authorization,'Bearer test.test.test');
+  if(path.startsWith('/api/v1/device/admin/company-directory?'))return Response.json({ok:true,items:[p]});
+  if(path==='/api/v1/device/companies'||path==='/api/v1/device/companies/'+id)return Response.json({ok:true,company:p});
+  if(path==='/api/v1/panels/admin/companies/'+id)return Response.json({ok:true,data:{ok:true,company:{...p,nonConformities:[],inspections:[]}}});
+  if(path==='/api/v1/panels/admin/overview')return Response.json({ok:true,data:{companies:1}});
+  throw Error('unexpected request');
+ },undefined,undefined,{productionPreview:true,allowPublishedMedia:true,allowAdminPreview:true});
+ const loginResult=await login(call);const {token}=loginResult;assert.equal(loginResult.user.role,'admin');assert.ok(!JSON.stringify(loginResult).includes('test.test.test'));
+ const r=await call('clientPortalStartData',[token]);assert.equal(r.companies[0].id,id);
+ assert.equal((await call('clientPortalCompanyData',[token,id])).company.id,id);
+ assert.equal((await call('clientPortalAdminOverview',[token])).data.companies,1);
+ const data={name:p.name,cnpj:null,city:p.city,uf:p.uf};
+ await call('clientPortalAdminCompanySave',[token,null,{...data,legacyId:'fixture'}]);assert.equal(calls.at(-1).method,'POST');
+ await call('clientPortalAdminCompanySave',[token,id,data]);assert.equal(calls.at(-1).method,'PUT');
+ await assert.rejects(call('clientPortalSubmitEvidence',[token,id,other,'Teste',{}]));
+ await call('clientPortalLogout',[token]);await assert.rejects(call('clientPortalAdminOverview',[token]));
+});
