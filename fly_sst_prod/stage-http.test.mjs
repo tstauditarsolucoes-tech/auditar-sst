@@ -11,9 +11,9 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='bbbbbbbb-bbbb-4bbb-b
 const token='fixture.token.signature',subject='fixture-tech';
 const profile={ok:true,account:subject,name:'Fixture',role:'tecnico',companies:[{id:company,role:'technician',legacyId:'company-fixture'}]};
 const goodHeaders={host:new URL(ORIGIN).host,'fly-client-ip':'192.0.2.10'};
-async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false}={}){
+async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false}={}){
  const ips=new WeakMap();
- const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel}),allowMedia,storageProbe,allowClientPanel});
+ const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia}),allowMedia,storageProbe,allowClientPanel,allowClientMedia});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const request=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{...goodHeaders,...headers,...(body?{'content-length':Buffer.byteLength(body)}:{})}},res=>{
@@ -113,4 +113,17 @@ test('public HTTP adapter admits only staged client paths; original sync and med
   assert.equal((await request(base+'/media/pdf/fixture/'+other)).status,503);
   assert.equal(calls,2);
  },{allowClientPanel:true});
+});
+
+
+test('HTTP adapter forwards private client download bytes, refuses tampered hashes and respects the separate gate',async()=>{
+ const bytes=Buffer.from('%PDF-1.4 synthetic only'),digest=createHash('sha256').update(bytes).digest('hex');
+ const path='/api/v1/companies/'+company+'/published-inspections/'+other+'/media/pdf/'+company;
+ const response=req=>new Response(bytes,{headers:{'content-type':'application/pdf','content-length':String(bytes.length),'x-content-sha256':req.headers.get('authorization')==='Bearer bad.hash.token'?'0'.repeat(64):digest,'content-disposition':'attachment; filename="auditar-evidencia.pdf"'}});
+ await within(async()=> 'ready',response,async request=>{
+  const got=await request(path);assert.equal(got.status,200);assert.deepEqual(got.bytes,bytes);assert.equal(got.headers['x-content-sha256'],digest);
+  assert.equal((await request(path,{headers:{authorization:'Bearer bad.hash.token'}})).status,503);
+  assert.equal((await request(path,{method:'PUT'})).status,405);
+ },{allowClientPanel:true,allowClientMedia:true,storageProbe:async()=> 'ready'});
+ await within(async()=> 'ready',response,async request=>assert.equal((await request(path)).status,503),{allowClientPanel:true});
 });
