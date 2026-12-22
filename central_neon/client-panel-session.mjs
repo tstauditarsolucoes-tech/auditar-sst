@@ -97,6 +97,16 @@ export class ClientPanelSession{
   if(d.companyId!==id||d.findingId!==finding||d.canEdit!==false||!Array.isArray(d.history)||d.history.length>30)throw Error('Plano inválido.');
   return d;
  }
+ async emailPreferences(id,data){
+  const selected=this.#scope(id,'tratativas');
+  const flags=['enabled','correcoes','apoio','respostas','validacoes'];
+  const valid=d=>d&&flags.every(k=>typeof d[k]==='boolean')&&!d.correcoes&&!d.apoio;
+  if(data!==undefined&&(!valid(data)||Object.keys(data).length!==flags.length))throw Error('Preferências inválidas.');
+  const r=await this.#call(id+'/notifications/preferences',{scope:'company',protocol:null,data});
+  this.#check(id,selected);
+  if(r.data?.ok!==true||!valid(r.data)||typeof r.data.email!=='string'||r.data.deliveryConfigured!==false)throw Error('Preferências indisponíveis.');
+  return r.data;
+ }
  async topics(id){
   const selected=this.#scope(id,'tratativas');
   const r=await this.#call(id+'/treatments/topics',{scope:'company',protocol:null});
