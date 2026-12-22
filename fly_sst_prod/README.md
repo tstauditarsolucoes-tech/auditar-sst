@@ -218,3 +218,32 @@ no cadastro de empresa. Produção conferida: zero identidades, zero
 empresas, 149 funções e permissões SQL aprovadas. Ainda falta
 homologação HTTP com conta real de administrador. Não ativar operação
 comercial por causa desse estágio; `operational:false` permanece.
+
+### Edição de acessos originais — etapa seguinte
+
+A Central ADM original passa a editar as seis permissões já existentes
+do cliente, sem alterar senha, papel, empresa vinculada ou identidade.
+A edição técnica usa as rotinas originais de detalhe e edição: nome,
+empresas atribuídas e estado ativo/inativo. Só técnicos cadastrados no
+fluxo original e editáveis pelo SQL podem ser alterados. A interface
+não permite criar contas ou editar administrador nesta etapa.
+
+A migração 20261222-client-permissions-edit.sql acrescenta uma função
+restrita, com as seis chaves booleanas exatas e validação de identidade
+e de todas as empresas do cliente, preservando as demais permissões.
+A função não é pública. Nenhuma tabela nova nem importação de dados.
+O preflight aceita o inventário anterior durante a implantação e o
+inventário de 150 funções exclusivamente com essa assinatura; confere
+a permissão privada da nova função quando instalada. A operação de
+edição não pode confirmar sucesso antes da instalação da função.
+
+Na base isolada, uma identidade administrativa sintética sem
+credencial utilizável confirmou a edição das permissões: relatório
+desmarcado tornou a coleção de inspeções indisponível ao cliente.
+Anônimo, técnico, cliente e administrador sem escopo foram negados.
+O perfil técnico existente foi editado no mesmo banco isolado,
+depois de associar sua inscrição sintética à fixture de ADM.
+Os testes locais incluem o contrato HTTP e o adaptador original.
+A autenticação real de produção e a primeira conta administrativa
+ainda exigem configuração de senha e verificação de e-mail pelo
+provedor, sem credenciais provisionadas diretamente no banco.

@@ -67,6 +67,9 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
    if(name==='clientPortalAdminArchivedPanels')return session.adminRead('archived');
    if(name==='agBootstrap')return session.adminRead('business');
    if(name==='clientPortalAdminCompanySave')return session.adminSaveCompany(id,topic);
+   if(name==='clientPortalAdminSaveClientPermissions')return session.adminSaveClientPermissions(id,topic);
+   if(name==='clientPortalAdminTechnicianDetail')return session.adminTechnician(id);
+   if(name==='clientPortalAdminTechnicianSave')return session.adminTechnician(id,topic);
    throw Error('Operação administrativa ainda não integrada nesta prévia.');
   }
   if(name==='clientPortalStartData')return {...catalog(await session.catalog()),partial:true};

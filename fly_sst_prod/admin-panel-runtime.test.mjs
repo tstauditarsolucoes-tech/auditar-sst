@@ -17,6 +17,9 @@ function fixture(role='admin',global=true){
   if(sql.includes('original_company_create_v3')||sql.includes('original_company_edit_v1'))return {rows:[{result:{ok:true,company:{id,...p},created:true}}]};
   if(sql.includes('admin_overview'))return {rows:[{result:{companies:1,activeUsers:2,pendingCorrections:0}}]};
   if(sql.includes('legacy_portal_catalog'))return {rows:[{result:{ok:true,company:{id,...p,nonConformities:[],inspections:[]}}}]};
+  if(sql.includes('original_client_permissions_edit_v1'))return {rows:[{result:{ok:true,id:args[0],clientPermissions:JSON.parse(args[1])}}]};
+  if(sql.includes('original_technician_detail_v1'))return {rows:[{result:{ok:true,id:args[0],role:'tecnico',name:'Fixture',active:true,editable:true,companyIds:[id]}}]};
+  if(sql.includes('original_technician_edit_v1'))return {rows:[{result:{ok:true,id:args[0],role:'tecnico',name:args[1],companyIds:args[2],active:args[3]}}]};
   if(sql.includes('legacy_client_users'))return {rows:[{result:[]}]};
   throw Error('unexpected SQL '+sql);
  });
@@ -49,4 +52,27 @@ test('ADM private reads and company create/edit reuse original SQL: unauthorized
   const f=fixture(role,g);assert.equal((await f.request(overview)).status,403);assert.equal((await f.request(create,'POST',{...p,legacyId:'qa-denied'})).status,403);
   assert.equal(f.calls.some(x=>x.sql.includes('original_company_create_v3')||x.sql.includes('admin_overview')),false);
  }
+});
+
+test('original technician edit and six client permissions only: role, method and input validated',async()=>{
+ const f=fixture(),c='/api/v1/panels/admin/client-users/'+id+'/permissions',t='/api/v1/device/admin/technicians/'+id;
+ const perms={indicadores:true,naoConformidades:true,acoesCorretivas:false,relatorios:true,enviarEvidencia:false,tratativas:false};
+ const tech={name:'Técnico QA',companyIds:[id],active:true};
+ assert.equal((await f.request(c,'PUT',perms,null)).status,401);
+ assert.equal((await f.request(c,'POST',perms)).status,405);
+ assert.equal((await f.request(c,'PUT',{...perms,role:'admin'})).status,400);
+ assert.equal((await f.request(c,'PUT',{...perms,tratativas:'true'})).status,400);
+ assert.equal((await f.request(c+'?admin=1','PUT',perms)).status,400);
+ assert.deepEqual((await (await f.request(c,'PUT',perms)).json()).clientPermissions,perms);
+ assert.equal((await f.request(t)).status,200);
+ assert.equal((await f.request(t,'PUT',tech)).status,200);
+ assert.equal((await f.request(t,'PUT',{...tech,role:'admin'})).status,400);
+ assert.equal((await f.request(t,'PUT',{...tech,companyIds:[]})).status,400);
+ for(const [role,g] of [['cliente',false],['tecnico',false],['admin',false]]){
+  const denied=fixture(role,g);
+  for(const [path,body] of [[c,perms],[t,tech]])assert.equal((await denied.request(path,'PUT',body)).status,403);
+  assert.equal(denied.calls.some(x=>x.sql.includes('original_client_permissions_edit_v1')||x.sql.includes('original_technician_edit_v1')),false);
+ }
+ assert.equal(f.calls.filter(x=>x.sql.includes('original_client_permissions_edit_v1')).length,1);
+ assert.equal(f.calls.filter(x=>x.sql.includes('original_technician_edit_v1')).length,1);
 });

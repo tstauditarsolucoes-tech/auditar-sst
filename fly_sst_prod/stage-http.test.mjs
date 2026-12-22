@@ -138,3 +138,17 @@ test('ADM JSON PUT is admitted only for exact company edit path, without relaxin
   assert.equal(hit,1);
  },{allowAdmin:true,allowMedia:true,storageProbe:async()=> 'ready'});
 });
+test('new original access edits admit JSON PUT only for explicit paths; gated and bounded',async()=>{
+ const path='/api/v1/panels/admin/client-users/'+company+'/permissions',tech='/api/v1/device/admin/technicians/'+company,body='{"fixture":true}';
+ let hit=0;
+ await within(async()=> 'ready',async req=>{hit++;assert.equal(req.method,'PUT');return Response.json({ok:true});},async request=>{
+  for(const p of [path,tech]){
+   assert.equal((await request(p,{method:'PUT',headers:{'content-type':'application/json'},body})).status,200);
+   assert.equal((await request(p,{method:'PUT',headers:{'content-type':'application/octet-stream'},body})).status,415);
+  }
+  assert.equal((await request(path,{method:'PUT',headers:{'content-type':'application/json'},body:'x'.repeat(4097)})).status,413);
+  assert.equal((await request(path,{method:'POST',headers:{'content-type':'application/json'},body})).status,405);
+  assert.equal(hit,2);
+ },{allowAdmin:true});
+ await within(async()=> 'ready',async()=>{throw Error('disabled');},async request=>assert.equal((await request(path,{method:'PUT',headers:{'content-type':'application/json'},body})).status,503));
+});

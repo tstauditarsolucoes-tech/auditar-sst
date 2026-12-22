@@ -25,7 +25,9 @@ export async function productionDatabaseState(env,Pool){
   const result=await transaction('',async q=>(await q(`
    SELECT current_database()='neondb' AS database_ok,
     (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p'))=91 AS tables_ok,
-    (SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst'))=149 AS functions_ok
+    ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst'))=149
+     OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst'))=150
+         AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)) AS functions_ok
   `)).rows[0]);
   if(!['database_ok','tables_ok','functions_ok'].every(k=>result?.[k]===true))return 'blocked';
   if(env.SST_MEDIA_STAGE==='true'){
@@ -63,7 +65,10 @@ export async function productionDatabaseState(env,Pool){
   if(env.SST_ADMIN_PANEL_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`
     SELECT coalesce(bool_and(has_function_privilege(current_user,signature,'EXECUTE')
-     AND NOT has_function_privilege('public',signature,'EXECUTE')),false) AS admin_permissions
+     AND NOT has_function_privilege('public',signature,'EXECUTE')),false)
+     AND case when to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NULL THEN true
+     ELSE has_function_privilege(current_user,to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)'),'EXECUTE')
+      AND NOT has_function_privilege('public',to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)'),'EXECUTE') END AS admin_permissions
     FROM unnest(ARRAY[
      'auditar_sst.admin_overview()','auditar_sst.admin_users(integer,integer)',
      'auditar_sst.business_catalog()','auditar_sst.legacy_client_users()',
@@ -71,7 +76,8 @@ export async function productionDatabaseState(env,Pool){
      'auditar_sst.legacy_portal_admin_stats()','auditar_sst.legacy_portal_catalog(uuid,boolean)',
      'auditar_sst.original_company_directory_v1(integer,integer)',
      'auditar_sst.original_company_create_v3(text,text,text,text,text)',
-     'auditar_sst.original_company_edit_v1(uuid,text,text,text,text)'
+     'auditar_sst.original_company_edit_v1(uuid,text,text,text,text)',
+     'auditar_sst.original_technician_detail_v1(uuid)','auditar_sst.original_technician_edit_v1(uuid,text,uuid[],boolean)'
     ]) AS signature
    `)).rows[0]);
    if(grant?.admin_permissions!==true)return 'blocked';
@@ -115,7 +121,7 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
   }
   if(portalPage&&req.url==='/cliente'&&['GET','HEAD'].includes(req.method))return portalPage(req,res);
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
-  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin':'')}:{})};
+  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin_access':'')}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();

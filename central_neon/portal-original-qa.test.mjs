@@ -189,6 +189,8 @@ test('original unified ADM bridge lists real companies, saves using native contr
   if(path.startsWith('/api/v1/device/admin/company-directory?'))return Response.json({ok:true,items:[p]});
   if(path==='/api/v1/device/companies'||path==='/api/v1/device/companies/'+id)return Response.json({ok:true,company:p});
   if(path==='/api/v1/panels/admin/companies/'+id)return Response.json({ok:true,data:{ok:true,company:{...p,nonConformities:[],inspections:[]}}});
+  if(path==='/api/v1/panels/admin/client-users/'+id+'/permissions')return Response.json({ok:true,id,clientPermissions:JSON.parse(opts.body)});
+  if(path==='/api/v1/device/admin/technicians/'+id)return Response.json({ok:true,id,role:'tecnico',editable:true,name:'Técnico QA',active:true,companyIds:[id]});
   if(path==='/api/v1/panels/admin/overview')return Response.json({ok:true,data:{companies:1}});
   throw Error('unexpected request');
  },undefined,undefined,{productionPreview:true,allowPublishedMedia:true,allowAdminPreview:true});
@@ -199,6 +201,10 @@ test('original unified ADM bridge lists real companies, saves using native contr
  const data={name:p.name,cnpj:null,city:p.city,uf:p.uf};
  await call('clientPortalAdminCompanySave',[token,null,{...data,legacyId:'fixture'}]);assert.equal(calls.at(-1).method,'POST');
  await call('clientPortalAdminCompanySave',[token,id,data]);assert.equal(calls.at(-1).method,'PUT');
+ const permissions={indicadores:true,naoConformidades:true,acoesCorretivas:true,relatorios:true,enviarEvidencia:false,tratativas:false};
+ await call('clientPortalAdminSaveClientPermissions',[token,id,permissions]);assert.equal(calls.at(-1).method,'PUT');assert.deepEqual(calls.at(-1).body,permissions);
+ assert.equal((await call('clientPortalAdminTechnicianDetail',[token,id])).editable,true);
+ await call('clientPortalAdminTechnicianSave',[token,id,{name:'Técnico QA',active:true,companyIds:[id]}]);assert.equal(calls.at(-1).method,'PUT');
  await assert.rejects(call('clientPortalSubmitEvidence',[token,id,other,'Teste',{}]));
  await call('clientPortalLogout',[token]);await assert.rejects(call('clientPortalAdminOverview',[token]));
 });

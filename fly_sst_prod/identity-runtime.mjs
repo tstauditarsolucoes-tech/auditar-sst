@@ -24,13 +24,13 @@ const fail=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cach
 export function identityRoute(path,method){return methods.get(path)===method;}
 export function stageRouteMethod(path,allowSync=false,allowMedia=false,requestedMethod='GET',allowClientPanel=false,allowClientMedia=false,allowAdmin=false){
  if(allowAdmin&&path==='/api/v1/panels/login')return 'POST';
- if(allowAdmin&&(adminPanelPath(path)||adminNativePath(path)))return adminRouteMethod(path);
+ if(allowAdmin&&(adminPanelPath(path)||adminNativePath(path)))return adminRouteMethod(path,requestedMethod);
  if(allowClientPanel&&clientPanelIsPath(path,allowClientMedia))return clientPanelRouteMethod(path,requestedMethod,allowClientMedia);
  if(allowMedia&&isOriginalMediaPath(path))return requestedMethod==='PUT'?'PUT':'GET';
  const sync=allowSync&&syncPath.exec(path);
  return methods.get(path)??(sync?(sync[2]==='pull'?'GET':'POST'):null);
 }
-export function stageBodyLimit(path){return path==='/api/v1/panels/login'?8192:adminNativePath(path)?16384:clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
+export function stageBodyLimit(path){return path==='/api/v1/panels/login'?8192:path.endsWith('/permissions')&&adminPanelPath(path)?4096:adminNativePath(path)?16384:clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
 function validQuery(url,sync){
  if(!sync)return !url.search;
  const keys=sync[2]==='pull'?['epoch','sinceVersion','limit']:['epoch'];

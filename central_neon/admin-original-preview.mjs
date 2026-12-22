@@ -64,15 +64,15 @@ export function adminOriginalPatches(patch){
  },e=>{if(seq===adminViewSeq)host.replaceChildren(vNode('p','error',e));});
  }`);
  patch(/function v53AdminAccess\(companyId\)\{[\s\S]*?\n\}/,`function v53AdminAccess(companyId){
- const seq=++adminViewSeq;v53AdminView='access';v53AdminHeader('Acessos de clientes','Consulta dos vínculos e perfis cadastrados. Edição de acessos ainda indisponível.');v53AdminBar(false);
+ const seq=++adminViewSeq;v53AdminView='access';v53AdminHeader('Acessos de clientes','Gerencie permissões de clientes e os vínculos de técnicos já cadastrados.');v53AdminBar(false);
  const host=$('companies');host.replaceChildren(vNode('p','notice','Consultando contas…'));
  call('clientPortalAdminUsers',[token],r=>{
   if(seq!==adminViewSeq)return;
   host.replaceChildren();if(companyId)host.append(vButton('← Todas as contas',()=>v53AdminAccess()));
   const sec=vNode('section','v53-section');sec.append(vNode('h3','','Contas de clientes'));
   const rows=(r.users||[]).filter(x=>!companyId||(x.companyIds||[]).includes(companyId));
-  rows.forEach(u=>{const x=vNode('div','record-line');x.append(vNode('b','',u.name),vNode('small','',[u.email,u.active?'Identidade ativa':'Identidade inativa'].filter(Boolean).join(' • ')),vNode('p','',(u.companyIds||[]).map(v53CompanyName).join(' • ')||'Sem vínculo listado'));const labels=Object.entries(u.clientPermissions||{}).filter(([,v])=>v===true).map(([k])=>k);if(labels.length)x.append(vNode('small','','Permissões registradas: '+labels.join(', ')));sec.append(x);});if(!rows.length)sec.append(vNode('p','muted','Nenhuma conta de cliente cadastrada.'));host.append(sec);
-  if(!companyId){const staff=vNode('section','v53-section');staff.append(vNode('h3','','Usuários da Auditar'));const users=(r.staff||[]).filter(u=>u.role!=='cliente');users.forEach(u=>{const x=vNode('div','record-line');x.append(vNode('b','',u.name),vNode('small','',[u.role||'Sem perfil',u.active&&u.legacyActive?'Ativo':'Inativo'].join(' • ')));staff.append(x);});if(!users.length)staff.append(vNode('p','muted','Nenhum usuário cadastrado.'));host.append(staff);}
+  rows.forEach(u=>{const x=vNode('div','record-line');x.append(vNode('b','',u.name),vNode('small','',[u.email,u.active?'Identidade ativa':'Identidade inativa'].filter(Boolean).join(' • ')),vNode('p','',(u.companyIds||[]).map(v53CompanyName).join(' • ')||'Sem vínculo listado'));const labels=Object.entries(u.clientPermissions||{}).filter(([,v])=>v===true).map(([k])=>k);if(labels.length)x.append(vNode('small','','Permissões registradas: '+labels.join(', ')));x.append(vButton('Editar permissões',()=>previewClientPermissionForm(u)));sec.append(x);});if(!rows.length)sec.append(vNode('p','muted','Nenhuma conta de cliente cadastrada.'));host.append(sec);
+  if(!companyId){const staff=vNode('section','v53-section');staff.append(vNode('h3','','Usuários da Auditar'));const users=(r.staff||[]).filter(u=>u.role!=='cliente');users.forEach(u=>{const x=vNode('div','record-line');x.append(vNode('b','',u.name),vNode('small','',[u.role||'Sem perfil',u.active&&u.legacyActive?'Ativo':'Inativo'].join(' • ')));if(u.role==='tecnico')x.append(vButton('Editar técnico',()=>previewTechnicianForm(u.id)));staff.append(x);});if(!users.length)staff.append(vNode('p','muted','Nenhum usuário cadastrado.'));host.append(staff);}
  },e=>{if(seq===adminViewSeq)host.replaceChildren(vNode('p','error',e));});
  }`);
  // Original functions are one-line declarations; replace only their source line.
@@ -91,7 +91,7 @@ export function adminOriginalPatches(patch){
  const host=$('companies');host.replaceChildren(vNode('p','notice','Consultando grupos…'));
  call('agBootstrap',[token],r=>{if(seq!==adminViewSeq)return;host.replaceChildren();(r.groups||[]).forEach(g=>{const sec=vNode('section','v53-section');sec.append(vNode('h3','',g.name));if(g.notes)sec.append(vNode('p','',g.notes));const units=(r.units||[]).filter(u=>u.groupId===g.id);units.forEach(u=>{const x=vNode('div','record-line');x.append(vNode('b','',u.name),vNode('small','',[u.cnpj,u.city,u.state].filter(Boolean).join(' • ')));sec.append(x);});if(!units.length)sec.append(vNode('p','muted','Nenhum estabelecimento cadastrado.'));host.append(sec);});if(!r.groups?.length)host.append(vNode('p','notice','Nenhum grupo cadastrado.'));},e=>{if(seq===adminViewSeq)host.replaceChildren(vNode('p','error',e));});
  }`);
- patch("function v57Modal(title,bodyText){",previewCompanyForm.toString()+"\nfunction v57Modal(title,bodyText){");
+ patch("function v57Modal(title,bodyText){",previewCompanyForm.toString()+'\n'+previewClientPermissionForm.toString()+'\n'+previewTechnicianForm.toString()+"\nfunction v57Modal(title,bodyText){");
 }
 
 function previewCompanyForm(company){
@@ -111,4 +111,50 @@ function previewCompanyForm(company){
    if(token!==owner||seq!==adminViewSeq)return;save.disabled=false;cancel.disabled=false;if(!r?.ok){status.textContent='Cadastro não confirmado.';return;}modal.overlay.remove();v53AdminView='companies';load(false);
   },err=>{if(token===owner&&seq===adminViewSeq){save.disabled=false;cancel.disabled=false;status.textContent=err;status.className='error';}});
  };
+}
+
+function previewClientPermissionForm(user){
+ const owner=token,seq=adminViewSeq,modal=v57Modal('Editar permissões • '+user.name,'Alterações aplicadas aos vínculos existentes desta conta.');
+ const form=document.createElement('form'),fields={};
+ const labels={indicadores:'Indicadores',naoConformidades:'Não conformidades',acoesCorretivas:'Ações corretivas',relatorios:'Relatórios',enviarEvidencia:'Enviar evidências',tratativas:'Tratativas'};
+ for(const [key,label] of Object.entries(labels)){
+  const l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.checked=user.clientPermissions?.[key]===true;l.append(i,document.createTextNode(' '+label));form.append(l);fields[key]=i;
+ }
+ const status=vNode('p','muted'),row=vNode('div','row'),cancel=vButton('Cancelar',()=>modal.overlay.remove()),save=vButton('Salvar permissões',()=>{},'');save.type='submit';row.append(cancel,save);form.append(status,row);modal.dialog.append(form);
+ form.onsubmit=e=>{
+  e.preventDefault();if(token!==owner||seq!==adminViewSeq||save.disabled||!modal.overlay.isConnected)return;
+  const data=Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.checked]));
+  save.disabled=true;cancel.disabled=true;status.textContent='Salvando…';
+  call('clientPortalAdminSaveClientPermissions',[token,user.id,data],r=>{
+   if(token!==owner||seq!==adminViewSeq)return;save.disabled=false;cancel.disabled=false;
+   if(!r?.ok){status.textContent='Alteração não confirmada.';return;}
+   modal.overlay.remove();v53AdminAccess();setMessage('Permissões atualizadas.');
+  },err=>{if(token===owner&&seq===adminViewSeq){save.disabled=false;cancel.disabled=false;status.textContent=err;status.className='error';}});
+ };
+}
+function previewTechnicianForm(id){
+ const owner=token,seq=adminViewSeq,modal=v57Modal('Editar técnico','Carregando cadastro…');
+ const status=vNode('p','muted');modal.dialog.append(status);
+ const valid=()=>token===owner&&seq===adminViewSeq&&modal.overlay.isConnected;
+ call('clientPortalAdminTechnicianDetail',[token,id],r=>{
+  if(!valid())return;
+  if(r.editable!==true){status.textContent='Este cadastro não pode ser editado por esta conta.';modal.dialog.append(vButton('Fechar',()=>modal.overlay.remove()));return;}
+  status.textContent='';const form=document.createElement('form');
+  const nl=document.createElement('label'),name=document.createElement('input');nl.textContent='Nome';name.required=true;name.minLength=3;name.maxLength=200;name.value=r.name;nl.append(name);form.append(nl);
+  const al=document.createElement('label'),active=document.createElement('input');active.type='checkbox';active.checked=r.active;al.append(active,document.createTextNode(' Conta ativa'));form.append(al,vNode('strong','','Empresas vinculadas'));
+  const fields=[];
+  v53AdminCompanies.filter(c=>c.active||r.companyIds.includes(c.id)).forEach(c=>{const l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.checked=r.companyIds.includes(c.id);l.append(i,document.createTextNode(' '+c.name+(c.active?'':' (inativa)')));form.append(l);fields.push([c.id,i]);});
+  if(r.companyIds.some(cid=>!fields.some(([id])=>id===cid))){status.textContent='Vínculos incompletos; edição bloqueada.';return;}
+  const row=vNode('div','row'),cancel=vButton('Cancelar',()=>modal.overlay.remove()),save=vButton('Salvar cadastro',()=>{},'');save.type='submit';row.append(cancel,save);form.append(row);modal.dialog.append(form);
+  form.onsubmit=e=>{
+   e.preventDefault();if(!valid()||save.disabled)return;
+   const companyIds=fields.filter(([,i])=>i.checked).map(([id])=>id);
+   if(!companyIds.length){status.textContent='Selecione ao menos uma empresa.';return;}
+   save.disabled=true;cancel.disabled=true;status.textContent='Salvando…';
+   call('clientPortalAdminTechnicianSave',[token,id,{name:name.value.trim(),companyIds,active:active.checked}],r=>{
+    if(!valid())return;save.disabled=false;cancel.disabled=false;if(!r?.ok){status.textContent='Alteração não confirmada.';return;}
+    modal.overlay.remove();v53AdminAccess();setMessage('Cadastro técnico atualizado.');
+   },err=>{if(valid()){save.disabled=false;cancel.disabled=false;status.textContent=err;status.className='error';}});
+  };
+ },err=>{if(valid()){status.textContent=err;status.className='error';}});
 }

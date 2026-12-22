@@ -101,6 +101,27 @@ export class ClientPanelSession{
   if(!UUID.test(r.company?.id??'')||(id&&r.company.id!==id)||typeof r.company.name!=='string')throw Error('Cadastro não confirmado.');
   return r;
  }
+ async adminSaveClientPermissions(id,permissions){
+  this.#admin();
+  const keys=['indicadores','naoConformidades','acoesCorretivas','relatorios','enviarEvidencia','tratativas'];
+  if(!UUID.test(id)||!permissions||Object.keys(permissions).length!==keys.length||!keys.every(k=>typeof permissions[k]==='boolean'))throw Error('Permissões inválidas.');
+  const r=await this.#call('client-users/'+id+'/permissions',{scope:'admin',protocol:null,method:'PUT',data:permissions});
+  this.#admin();
+  if(r.id!==id||!keys.every(k=>r.clientPermissions?.[k]===permissions[k]))throw Error('Alteração não confirmada.');
+  return r;
+ }
+ async adminTechnician(id,data){
+  this.#admin();
+  if(!UUID.test(id))throw Error('Usuário inválido.');
+  const opts={scope:'device',protocol:null};
+  if(data!==undefined){
+   if(!data||typeof data.name!=='string'||typeof data.active!=='boolean'||!Array.isArray(data.companyIds)||data.companyIds.length<1||data.companyIds.length>100||!data.companyIds.every(c=>UUID.test(c))||new Set(data.companyIds).size!==data.companyIds.length)throw Error('Confira o cadastro.');
+   Object.assign(opts,{method:'PUT',data:{name:data.name,active:data.active,companyIds:data.companyIds}});
+  }
+  const r=await this.#call('admin/technicians/'+id,opts);this.#admin();
+  if(r.id!==id||((data!==undefined||r.editable===true)&&(r.role!=='tecnico'||typeof r.name!=='string'||typeof r.active!=='boolean'||!Array.isArray(r.companyIds)||!r.companyIds.every(c=>UUID.test(c)))))throw Error('Cadastro não confirmado.');
+  return r;
+ }
  async catalog(){
   if(!this.signedIn)throw Error('Entre novamente.');
   return this.#catalog(await this.#call('companies'));
