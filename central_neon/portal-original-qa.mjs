@@ -1,9 +1,9 @@
 // Private QA only. Individual client accounts. No fallback to Apps Script.
 import {ClientPanelSession} from './client-panel-session.mjs';
-export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(),{allowPublishedMedia=false,productionPreview=false}={}){
+export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(),{allowPublishedMedia=false,productionPreview=false,allowAdminPreview=false}={}){
  const session=new ClientPanelSession(fetcher,()=>{reset();revoked?.();});
- let key='',generation=0,queue=Promise.resolve();
- function reset(){key='';generation++;session.logout();queue=Promise.resolve();}
+ let key='',generation=0,queue=Promise.resolve(),adminUser=null;
+ function reset(){adminUser=null;key='';generation++;session.logout();queue=Promise.resolve();}
  function catalog(d){
   if(d.truncated)throw Error('Catálogo incompleto. Consulte a Central.');
   return {ok:true,user:{role:'cliente',name:d.profile.name},companies:d.companies};
@@ -56,6 +56,19 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
  }
  async function run(name,[handle,id,topic,input,evidence]){
   if(!key||handle!==key||!session.signedIn)throw Error('Entre novamente.');
+  if(session.role==='admin'){
+   if(!allowAdminPreview||!adminUser)throw Error('Acesso administrativo não autorizado.');
+   if(name==='clientPortalStartData')return {ok:true,user:adminUser,companies:await session.adminDirectory(),partial:true};
+   if(name==='clientPortalCompanyData')return session.adminRead('companies/'+id);
+   if(name==='clientPortalAdminOverview')return {ok:true,data:await session.adminRead('overview')};
+   if(name==='clientPortalAdminStats')return session.adminRead('stats');
+   if(name==='clientPortalAdminUsers')return {ok:true,users:await session.adminRead('client-users'),staff:await session.adminUsers()};
+   if(name==='clientPortalAdminPendingValidations')return session.adminRead('pending');
+   if(name==='clientPortalAdminArchivedPanels')return session.adminRead('archived');
+   if(name==='agBootstrap')return session.adminRead('business');
+   if(name==='clientPortalAdminCompanySave')return session.adminSaveCompany(id,topic);
+   throw Error('Operação administrativa ainda não integrada nesta prévia.');
+  }
   if(name==='clientPortalStartData')return {...catalog(await session.catalog()),partial:true};
   if(name==='clientPortalData'){
    const d=catalog(await session.catalog()),companies=[];
@@ -138,7 +151,9 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
   if(name==='agUnifiedLogin'){
    reset();const g=generation;
    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(args[0]))throw Error('Use o e-mail de cliente individual na homologação.');
-   const d=catalog(await session.login(...args));
+   const raw=await session.login(args[0],args[1],allowAdminPreview);
+   const d=raw.protocol==='admin-panel-v1'&&allowAdminPreview?{ok:true,user:{role:'admin',name:raw.profile.name},companies:[]}:catalog(raw);
+   if(d.user.role==='admin')adminUser=d.user;
    if(g!==generation)throw Error('Sessão encerrada.');
    key=makeId();return {ok:true,user:d.user,portalMode:'individual',token:key};
   }
