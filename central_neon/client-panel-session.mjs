@@ -3,7 +3,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 export class ClientPanelSession{
  #token=null;#epoch=0;#selection=0;#companies=new Map();#company=null;#followupSequence=0;#active=new Set();#fetch;#revoked;
- constructor(fetcher=fetch,onRevoked=()=>{}){this.#fetch=fetcher;this.#revoked=onRevoked;}
+ constructor(fetcher=(url,options)=>globalThis.fetch(url,options),onRevoked=()=>{}){this.#fetch=(url,options)=>fetcher(url,options);this.#revoked=onRevoked;}
  get signedIn(){return this.#token!==null;}
  logout(){this.#epoch++;this.#selection++;this.#token=null;this.#companies.clear();this.#company=null;this.#followupSequence++;for(const c of this.#active)c.abort();this.#active.clear();}
  async #call(path,{data,token=this.#token,protocol='client-panel-v1',scope='panel',photo=false,publishedKind=null}={}){
