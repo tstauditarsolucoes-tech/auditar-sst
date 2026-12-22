@@ -64,3 +64,16 @@ test('original media route requires JWT and matching epoch, only acknowledges ve
  broken=true;
  assert.equal((await h(put())).status,503);assert.equal((await h(new Request(url,{headers:{authorization:'Bearer a.b.c'}}))).status,503);
 });
+
+test('chunked reads remain bounded and verify the exact bytes',async()=>{
+ const f=fake();
+ const r=createProductionR2({env,fetcher:async(url,opt)=>{
+  const res=await f.fetcher(url,opt);
+  if(opt.method==='GET'&&res.ok){assert.equal(opt.headers['accept-encoding'],'identity');
+   return new Response(res.body,{status:200,headers:{'content-type':res.headers.get('content-type'),'transfer-encoding':'chunked'}});
+  }
+  return res;
+ }});
+ assert.deepEqual(await r.verifyConnection(),{ok:true,write:true,read:true,immutable:true});
+ assert.equal(await r.probe(),'ready');
+});
