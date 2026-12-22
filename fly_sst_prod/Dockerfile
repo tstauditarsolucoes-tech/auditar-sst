@@ -4,7 +4,7 @@ COPY central_neon/package.json ./package.json
 RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund
 COPY central_neon/ ./central_neon/
 COPY fly_sst_prod/ ./fly_sst_prod/
-RUN node --test fly_sst_prod/server.test.mjs fly_sst_prod/identity-runtime.test.mjs central_neon/native-preflight.test.mjs central_neon/native-hosting.test.mjs
+RUN node --test fly_sst_prod/server.test.mjs fly_sst_prod/identity-runtime.test.mjs fly_sst_prod/stage-http.test.mjs central_neon/native-preflight.test.mjs central_neon/native-hosting.test.mjs
 ENV NODE_ENV=production PORT=8080
 USER node
 EXPOSE 8080
