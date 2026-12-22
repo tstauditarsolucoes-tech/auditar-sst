@@ -169,3 +169,13 @@ test('preview uses original module visibility based on actual permissions and sh
   else assert.ok(!c.photoEvidenceSummary&&!calls.some(x=>x.endsWith('/media')));
  }
 });
+
+test('fetch transport is called unbound, compatible with browser-native fetch',async()=>{
+ const call=createPortalBridge(function(path,opts){
+  assert.equal(this,undefined);
+  assert.equal(path,'/api/v1/panels/client/login');
+  assert.equal(opts.credentials,'omit');
+  return Promise.resolve(Response.json({ok:true,protocol:'client-panel-v1',profile:{role:'cliente',name:'Fixture'},companies:[],token:'test.test.test'}));
+ });
+ assert.equal((await login(call)).ok,true);
+});
