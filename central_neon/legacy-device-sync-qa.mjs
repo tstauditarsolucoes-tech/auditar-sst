@@ -13,7 +13,17 @@ function wire(r){
  const {table,id,deleted,serverVersion,sourceDevice,sourcePlatform,updatedAt,payload,companyId,updatedByUser}=r;
  return {table,id,deleted,serverVersion,sourceDevice,sourcePlatform,updatedAt,payload:deleted?null:payload,companyId,updatedByUser};
 }
+// Only server-side enrollment can attest a clean installation. A zero cursor
+// alone does not prove that the offline queue is empty. No automatic reset.
 export function planLegacySync(request,actor,snapshot,now=new Date().toISOString()){
+ const binding=actor?.verifiedInstallation;
+ requireValue(typeof snapshot?.generation==='string'&&snapshot.generation.trim().length>=16&&
+  binding?.generation===snapshot.generation&&binding.actorId===actor.id&&
+  binding.deviceId===request.deviceId&&binding.cleanStartVerified===true,
+  'clean_installation_required');
+ return planBatch(request,actor,snapshot,now);
+}
+function planBatch(request,actor,snapshot,now=new Date().toISOString()){
  requireValue(actor?.id&&actor.companyIds instanceof Set,'authentication_required');
  const deviceId=request.deviceId?.trim();
  requireValue(deviceId&&deviceId.length<=200);
