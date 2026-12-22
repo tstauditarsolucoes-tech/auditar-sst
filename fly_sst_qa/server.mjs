@@ -3,7 +3,7 @@ import process from 'node:process';
 import {createHash,createHmac} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
-// Diagnostic-only Fly host. No customer API or media routes are mounted.
+// QA diagnostics and a scoped admin access check only.
 // Reuse the SST native read-only preflight; do not change auth or sync.
 export function configuration(env) {
   if (env.SST_ENVIRONMENT !== 'homologacao' || env.SST_NATIVE_ENABLED !== 'false') {
@@ -62,12 +62,13 @@ export async function r2State(env, request=fetch) {
   } catch { return 'blocked'; }
 }
 
-export function makeServer({database = 'not_configured',r2='not_configured'} = {}) {
+export function makeServer({database = 'not_configured',r2='not_configured',access=null} = {}) {
   return http.createServer({maxHeaderSize: 8192, requestTimeout: 10000, headersTimeout: 5000}, (req, res) => {
     res.setHeader('Content-Type','application/json; charset=utf-8');
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
     const respond = (status, body) => { res.statusCode=status; res.end(JSON.stringify(body)); };
+    if(req.url==='/acesso' && access)return access(req,res);
     if (req.method !== 'GET') return respond(405,{ok:false,error:'method_not_allowed'});
     if (req.url === '/api/live') return respond(200,{ok:true,service:'auditar-sst-fly-qa',environment:'homologacao',apiEnabled:false});
     if (req.url !== '/api/health') return respond(404,{ok:false,error:'not_found'});
@@ -84,7 +85,12 @@ async function main() {
     const {checkNativeDatabase}=await import('./central_neon/native-preflight.mjs');
     return checkNativeDatabase({env:e,Pool:pg.default.Pool});
   }),r2State(env)]);
-  const server=makeServer({database,r2});
+  let access=null;
+  if(database==="ready" && env.SST_LOGIN_LIMIT_SECRET){
+    const {createAccess}=await import("./access.mjs");
+    access=createAccess(env,(await import("pg")).default.Pool,await import("jose"));
+  }
+  const server=makeServer({database,r2,access});
   server.maxConnections=32;
   server.listen(config.port,'0.0.0.0',()=>console.log('SST: diagnóstico de homologação iniciado. API operacional fechada.'));
   for(const signal of ['SIGTERM','SIGINT']) process.once(signal,()=>server.close(()=>process.exit(0)));
