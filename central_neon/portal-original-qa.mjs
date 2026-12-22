@@ -30,6 +30,11 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
    return {...d,companies,partial:true};
   }
   if(name==='clientPortalCompanyData')return {ok:true,company:detail(await session.company(id))};
+  if(name==='clientTreatmentEmailPrefsGet'||name==='clientTreatmentEmailPrefsSet'){
+   if(name==='clientTreatmentEmailPrefsSet'&&!topic)throw Error('Preferências ausentes.');
+   await session.company(id);
+   return session.emailPreferences(id,name==='clientTreatmentEmailPrefsSet'?topic:undefined);
+  }
   if(['clientPortalTreatmentTopics','clientPortalTreatmentList','clientPortalTreatmentPost'].includes(name)){
    await session.company(id);
    if(name==='clientPortalTreatmentTopics')return session.topics(id);
