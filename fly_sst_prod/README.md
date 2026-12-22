@@ -170,3 +170,21 @@ inspeção, usando apenas ativos efetivamente compartilhados. O compilador
 da interface original aceita a opção `--published-media` para conferir
 esse suporte em prévia parcial. A interface completa ainda não publicada:
 não confundir o estágio de API com liberação operacional.
+
+### Interface original — prévia conectada (22/12/2026)
+
+O HTML entregue pelo usuário permanece como fonte em
+`fly_sst_prod/original-client-portal.html`. O Docker compila essa fonte
+com o adaptador original e `--production-preview`, sem executar
+Google Apps Script. A rota `GET /cliente` serve apenas o documento
+de login quando `SST_CLIENT_PORTAL_PREVIEW=true`; todas as consultas
+e escritas usam as rotas restritas do mesmo servidor. Cache desativado,
+CSP com hash do script, nenhum cookie de autenticação e JWT em memória.
+O cliente individual precisa estar previamente cadastrado e autorizado.
+A página consulta só a empresa selecionada, e módulos indisponíveis
+são ocultados em vez de apresentar zeros artificiais. Fotos e PDFs
+significam apenas os ativos explicitamente publicados e compartilhados.
+A caixa de entrada agregada, e-mail, logotipo da empresa, indicadores
+detalhados e módulos administrativos, de grupos, treinamentos e CIPA
+ainda não estão integrados à interface. A prévia não equivale a
+homologação operacional; a API continua com `operational:false`.
