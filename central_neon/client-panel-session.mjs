@@ -97,6 +97,14 @@ export class ClientPanelSession{
   if(d.companyId!==id||d.findingId!==finding||d.canEdit!==false||!Array.isArray(d.history)||d.history.length>30)throw Error('Plano inválido.');
   return d;
  }
+ async topics(id){
+  const selected=this.#scope(id,'tratativas');
+  const r=await this.#call(id+'/treatments/topics',{scope:'company',protocol:null});
+  this.#check(id,selected);
+  const d=r.data;
+  if(d?.ok!==true||!Array.isArray(d.topics)||d.topics.length>251||d.topics.some(t=>typeof t?.title!=='string'||(t.id!=='GERAL'&&(!UUID.test(t.id)||this.#company.permissions.naoConformidades!==true))))throw Error('Assuntos inválidos.');
+  return d;
+ }
  async timeline(id,topic){
   const selected=this.#scope(id,'tratativas',...(topic==='GERAL'?[]:['naoConformidades']));
   if(topic!=='GERAL'&&!UUID.test(topic))throw Error('Ocorrência inválida.');
