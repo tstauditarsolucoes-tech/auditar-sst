@@ -1,10 +1,12 @@
-// Definitive server candidate, diagnostic only until end-to-end approval.
-// Reuses the original Central permission probe; contains no public operational routes.
+// Definitive server: restricted database and explicitly gated identity/sync.
+// The complete operational product is not released yet.
 import http from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {productionConfig,productionPostgresOptions} from './config.mjs';
 import {checkNativePermissions} from '../central_neon/native-preflight.mjs';
 import {createSstDatabase} from '../central_neon/native-infrastructure.mjs';
+import {createProductionIdentityCandidate} from './identity-runtime.mjs';
+import {createStageHttpHandler} from './stage-http.mjs';
 export async function productionDatabaseState(env,Pool){
  productionConfig(env);
  if(!env.SST_DATABASE_URL)return 'not_configured';
@@ -32,8 +34,8 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe}){
- if(typeof probe!=='function')throw Error('production_probe_required');
+export function makeProductionServer({probe,stage=null}){
+ if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
  let pending, cached, expires=0;
  const state=async()=>{
   if(Date.now()<expires)return cached;
@@ -47,8 +49,12 @@ export function makeProductionServer({probe}){
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
   const end=(status,body)=>{res.statusCode=status;res.end(JSON.stringify(body));};
+  if(stage&&typeof req.url==='string'&&req.url.startsWith('/api/v1/')){
+   if(await state()!=='ready')return end(503,{ok:false,error:'central_unavailable'});
+   return stage(req,res);
+  }
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
-  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:false};
+  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();
@@ -62,9 +68,17 @@ async function main(){
  const env=process.env;
  const {port}=productionConfig(env);
  const pg=await import('pg');
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool)});
- server.listen(port,'0.0.0.0',()=>console.log('Auditar SST: servidor definitivo em preparação; API operacional bloqueada.'));
- for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(()=>process.exit(0)));
+ let stage=null,candidate=null;
+ if(env.SST_IDENTITY_SYNC_STAGE==='true'){
+  const clientIps=new WeakMap();
+  candidate=createProductionIdentityCandidate({env,Pool:pg.default.Pool,jose:await import('jose'),
+   trustedClientIp:request=>clientIps.get(request),allowSync:true});
+  stage=createStageHttpHandler(candidate.handle,clientIps);
+ }
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage});
+ server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
+ for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
+
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
  main().catch(()=>{console.error('Auditar SST: ambiente de produção inválido.');process.exitCode=1;});
