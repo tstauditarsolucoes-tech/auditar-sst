@@ -1,0 +1,34 @@
+name: QA SST - finalized inspection publication
+on:
+  push:
+    branches:
+      - qa/sst-publication-finalized-20261223
+permissions:
+  contents: read
+jobs:
+  publication-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: qa_synthetic_only
+          POSTGRES_DB: publication_qa
+        options: >-
+          --health-cmd "pg_isready -U postgres -d publication_qa"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test existing API and production gate
+        run: node --test central_neon/native-router.test.mjs fly_sst_prod/stage-http.test.mjs
+      - name: Test SQL with synthetic records and existing API grant
+        shell: bash
+        run: |
+          set -euo pipefail
+          cid="${{ job.services.postgres.id }}"
+          for file in central_neon/qa/publication-finalized-fixture.sql central_neon/migrations/20261223-publication-finalized-guard.sql central_neon/qa/publication-finalized-test.sql; do
+            docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d publication_qa < "$file"
+          done
