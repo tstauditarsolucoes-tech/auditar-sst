@@ -211,6 +211,26 @@ try{
   async function pressLabel(label){
     const variants=[page.getByRole('button',{name:label,exact:true}),page.getByText(label,{exact:true}),page.getByLabel(label,{exact:true})];
     for(const x of variants){if(await x.count()){await x.first().click({timeout:10000});return;}}
+    // Flutter's decorator combines a label and hint in one semantic
+    // widget. Use its rendered bounding box if no exact locator exists.
+    const point=await page.evaluate(label=>{
+      const hits=[];
+      function scan(root){
+        for(const e of root.querySelectorAll('*')){
+          if(e.shadowRoot)scan(e.shadowRoot);
+          if(e.tagName.toLowerCase()!=='flt-semantics')continue;
+          const labelText=[e.getAttribute('aria-label'),e.textContent].filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
+          if(!labelText.includes(label))continue;
+          const b=e.getBoundingClientRect();
+          if(b.width<10||b.height<10||b.bottom<0||b.top>innerHeight||b.right<0||b.left>innerWidth)continue;
+          hits.push({x:Math.max(0,Math.min(innerWidth-1,b.left+b.width/2)),y:Math.max(0,Math.min(innerHeight-1,b.top+b.height/2)),size:b.width*b.height,len:labelText.length});
+        }
+      }
+      scan(document);
+      hits.sort((a,b)=>a.len-b.len||a.size-b.size);
+      return hits[0]??null;
+    },label);
+    if(point){await page.mouse.click(point.x,point.y);return;}
     throw Error('Original UI control not located: '+label);
   }
   async function capture(step){
@@ -226,8 +246,8 @@ try{
   await capture('new-inspection');
   // Fill using native Flutter semantic text field, as in the validated login.
   const technician=page.getByRole('textbox',{name:/T.cnico respons.vel/i}).first();
-  if(await technician.count())assert.ok(await enter(technician,'QA TECNICO'));
-  await pressLabel('Pesquisar empresa');
+  // The existing default technician is populated from the verified profile.
+  await page.mouse.click(720,158); // Verified actual company search field in the original 1440x900 form.
   await waitUntil(async()=>/EMPRESA SINTETICA QA/.test((await collect()).join(' ')),15,'Fixture company missing');
   await pressLabel('EMPRESA SINTETICA QA');
   await waitUntil(async()=>/Pesquisar setor/.test((await collect()).join(' ')),20,'Central sector not available in original inspection form');
