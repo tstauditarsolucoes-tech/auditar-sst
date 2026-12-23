@@ -2,10 +2,25 @@
 // No JWT enters the old auth file, SQLite, or Apps Script transport.
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'neon_device_auth_v1.dart';
 import 'neon_original_auth_native_v1.dart'
   if (dart.library.js_interop) 'neon_original_auth_web_v1.dart';
-const neonOriginalQa=bool.fromEnvironment('SST_NEON_ORIGINAL_QA',defaultValue:false);
+// Keep the existing central-mode gates in the original screens. A bad
+// production configuration must still block the legacy path, never fall back.
+const neonOriginalQaMode=bool.fromEnvironment('SST_NEON_ORIGINAL_QA',defaultValue:false);
+const neonOriginalWebProduction=bool.fromEnvironment('SST_NEON_ORIGINAL_WEB_PRODUCTION',defaultValue:false);
+const neonOriginalQa=neonOriginalQaMode||neonOriginalWebProduction;
+const neonWebProductionOrigin='https://auditar-sst-prod.fly.dev';
+const neonWebProductionEpoch='sst-producao-limpa-20261222';
+bool originalCentralConfigAllowed({required bool qa,required bool production,required bool web,required String origin,required String epoch}){
+  if(qa==production)return false;
+  if(production)return web&&origin==neonWebProductionOrigin&&epoch==neonWebProductionEpoch;
+  // QA must not connect to the production tenant, even with a valid HTTPS URL.
+  final configured=Uri.tryParse(origin);
+  return configured!=null&&configured.scheme=='https'&&configured.host.isNotEmpty&&
+    configured.origin!=neonWebProductionOrigin&&epoch!=neonWebProductionEpoch;
+}
 const neonOriginalOrigin=String.fromEnvironment('SST_NEON_ORIGIN');
 const neonOriginalEpoch=String.fromEnvironment('SST_NEON_EPOCH');
 // Exact, case-independent-safe QA database identity. The digest binds the
@@ -32,7 +47,10 @@ class NeonOriginalSession {
   static NeonDeviceAuth? get auth=>_auth;
   static bool get signedIn=>_auth?.profile!=null;
   static Future<DeviceProfile> login(String identifier,String password)async{
-    if(!neonOriginalQa)throw StateError('Migração não habilitada.');
+    if(!originalCentralConfigAllowed(qa:neonOriginalQaMode,production:neonOriginalWebProduction,web:kIsWeb,origin:neonOriginalOrigin,epoch:neonOriginalEpoch)){
+      close();
+      throw StateError('Configuração do servidor SST não autorizada.');
+    }
     if(!identifier.contains('@'))throw StateError('Nesta homologação, utilize o e-mail completo.');
     close();
     final configured=Uri.parse(neonOriginalOrigin);

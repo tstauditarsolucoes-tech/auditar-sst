@@ -14,10 +14,14 @@ import 'neon_sync_transport_v1.dart';
 import 'neon_original_signature_sender_native_v1.dart'
  if (dart.library.js_interop) 'neon_original_signature_sender_web_v1.dart';
 
-const neonOriginalSaveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SAVE_QA',defaultValue:false);
+const neonOriginalSaveQa=neonOriginalWebProduction
+ ? bool.fromEnvironment('SST_NEON_ORIGINAL_WEB_SAVE',defaultValue:false)
+ : bool.fromEnvironment('SST_NEON_ORIGINAL_SAVE_QA',defaultValue:false);
 const neonOriginalSignatureQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SIGNATURE_QA',defaultValue:false);
 const neonOriginalSignatureUploadQa=bool.fromEnvironment('SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA',defaultValue:false);
-const neonOriginalReceiveQa=bool.fromEnvironment('SST_NEON_ORIGINAL_RECEIVE_QA',defaultValue:false);
+const neonOriginalReceiveQa=neonOriginalWebProduction
+ ? bool.fromEnvironment('SST_NEON_ORIGINAL_WEB_RECEIVE',defaultValue:false)
+ : bool.fromEnvironment('SST_NEON_ORIGINAL_RECEIVE_QA',defaultValue:false);
 const _qaDb=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_DB_NAME');
 const _platform=String.fromEnvironment('SST_NEON_ORIGINAL_SAVE_PLATFORM');
 class NeonOriginalInspectionInsert {

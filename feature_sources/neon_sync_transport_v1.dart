@@ -77,7 +77,7 @@ class CentralBatch {
   }) {
     if (!_uuid.hasMatch(companyId) || !_epoch.hasMatch(epoch) ||
         !_uuid.hasMatch(operationId) || !_id(deviceId) ||
-        (!const ['android','windows'].contains(platform) && !(platform=='web' && (epoch.startsWith('sst-qa-') || epoch=='sst-homologacao-20261208-v1'))) ||
+        (!const ['android','windows'].contains(platform) && !(platform=='web' && (const bool.fromEnvironment('SST_NEON_ORIGINAL_WEB_PRODUCTION') ? epoch=='sst-producao-limpa-20261222' : (epoch.startsWith('sst-qa-') || epoch=='sst-homologacao-20261208-v1')))) ||
         changes.isEmpty || changes.length > 250) _bad('invalid_batch');
     final versions = <String,int>{};
     for (final row in changes) {
