@@ -322,7 +322,7 @@ try{
   await pressLabel('Concluir');
   await waitUntil(async()=>/Finalizar e gerar relat.rio/.test((await collect()).join(' ')),20,'Original finalization did not resume');
   await pressLabel('Finalizar e gerar relatório');
-  await waitUntil(async()=>/Relat.rios/.test((await collect()).join(' '))&&/Relat.rio Completo/.test((await collect()).join(' ')),45,'Original report screen did not open after signed finalization');
+  await waitUntil(async()=>/Relat.rio da vistoria/.test((await collect()).join(' '))&&/Conformes/.test((await collect()).join(' ')),45,'Original report screen did not open after signed finalization');
   await capture('report-screen');
   await waitUntil(()=>pushes.some(x=>x.table==='inspections'&&x.id===inspection.id&&x.payload.status==='Finalizada'&&x.payload.report_signature_mode==='app'),110,'Signed finalized inspection did not sync');
   const finalRecord=pushes.findLast(x=>x.table==='inspections'&&x.id===inspection.id&&x.payload.status==='Finalizada');
@@ -338,6 +338,10 @@ try{
   await capture('final-inspection-synced');
   // Use current original full report action; preview is opened only after
   // the app internally validates the bytes and PDF magic signature.
+  for(let i=0;i<16&&!/Gerar \/ compartilhar/.test((await collect()).join(' '));i++){
+    await page.mouse.move(700,700);await page.mouse.wheel(0,420);await page.waitForTimeout(450);
+  }
+  await capture('report-actions');
   await pressLabel('Gerar / compartilhar');
   for(let i=0;i<55;i++){
     const joined=(await collect()).join(' ');
