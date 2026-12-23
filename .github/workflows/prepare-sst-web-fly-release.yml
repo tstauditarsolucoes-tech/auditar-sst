@@ -1,0 +1,116 @@
+name: SST - prepare verified original Web preview for Fly
+on:
+  push:
+    branches: ['feature/sst-web-fly-20261222']
+    paths:
+      - '.github/workflows/prepare-sst-web-fly-release.yml'
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: sst-original-fly-web-release
+  cancel-in-progress: false
+jobs:
+  materialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SOURCE_RUN: '51229534342'
+      SOURCE_SHA: '2a8ac777689c1078a757d9c2734762a2215bdf00'
+      ROLE_RUN: '51239350674'
+      ROLE_SHA: '84c9e6e2d1d1cc07f81365e79c44f32c81ab7ff5'
+      RELEASE_BRANCH: 'integration/sst-fly-producao-20261222'
+      PREVIOUS_RELEASE: '9ceceb55676537b067cc22b578ff0584d9c89626'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Confirm exact source and synthetic role verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > /tmp/sst-source.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > /tmp/sst-source-jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ROLE_RUN" > /tmp/sst-role.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ROLE_RUN/jobs?per_page=100" > /tmp/sst-role-jobs.json
+          python3 - <<'PY'
+          import os,json
+          source=json.load(open('/tmp/sst-source.json'))
+          roles=json.load(open('/tmp/sst-role.json'))
+          assert source['head_sha']==os.environ['SOURCE_SHA'] and source['status']=='completed'
+          assert roles['head_sha']==os.environ['ROLE_SHA'] and roles['conclusion']=='success'
+          sj={j['name']:j['conclusion'] for j in json.load(open('/tmp/sst-source-jobs.json'))['jobs']}
+          rj={j['name']:j['conclusion'] for j in json.load(open('/tmp/sst-role-jobs.json'))['jobs']}
+          assert all(sj.get(n)=='success' for n in ['catalog','windows','web-runtime','web-candidate'])
+          assert all(rj.get(n)=='success' for n in ['role (admin)','role (tecnico)'])
+          PY
+          git merge-base --is-ancestor "$ROLE_SHA" HEAD
+          test "$(git rev-parse "origin/$RELEASE_BRANCH")" = "$PREVIOUS_RELEASE"
+          git merge-base --is-ancestor "$PREVIOUS_RELEASE" HEAD
+      - name: Recover exact original package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17622260856/zip" > /tmp/sst-candidate.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17620709690/zip" > /tmp/sst-evidence.zip
+          echo '3a7dc8360cbb3f2a425b1542ddd5103711511d948c87d94cdc00aad12caa0085  /tmp/sst-candidate.zip' | sha256sum -c -
+          echo 'e9e4246ed5cff869f7c495024cbb8bbef791a83a8722f8c4839ef8ccc84ad1a1  /tmp/sst-evidence.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,stat
+          from pathlib import PurePosixPath,Path
+          target=Path('fly_sst_prod/technician-web')
+          assert not target.exists()
+          with zipfile.ZipFile('/tmp/sst-candidate.zip') as z:
+              assert sum(i.file_size for i in z.infolist())<180*1024*1024
+              for i in z.infolist():
+                  p=PurePosixPath(i.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and chr(92) not in i.filename
+                  assert not stat.S_ISLNK(i.external_attr>>16)
+              z.extractall(target)
+          with zipfile.ZipFile('/tmp/sst-evidence.zip') as z:
+              Path('fly_sst_prod/technician-web-manifest.json').write_bytes(z.read('web-package-manifest.json'))
+          PY
+          python3 tools/package_original_fly_web_v1.py --verify fly_sst_prod/technician-web --manifest fly_sst_prod/technician-web-manifest.json --commit "$SOURCE_SHA"
+          node --input-type=module -e "import {loadOriginalTechnicianWeb} from './fly_sst_prod/technician-web-page.mjs'; loadOriginalTechnicianWeb(process.env.SOURCE_SHA);"
+      - name: Configure only the technical Web preview
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,tomllib
+          for name in ['fly.production.toml','fly_sst_prod/fly.toml']:
+              p=Path(name)
+              s=p.read_text()
+              conf=tomllib.loads(s)
+              assert conf['app']=='auditar-sst-prod'
+              env=conf['env']
+              assert env['SST_NATIVE_ENABLED']=='false'
+              assert env['SST_CLIENT_PORTAL_PREVIEW']=='true'
+              for key in ['SST_TECH_PUBLICATION_STAGE','SST_TECH_WEB_ENROLL_STAGE','SST_TECH_WEB_PREVIEW','SST_WEB_CANDIDATE_COMMIT']:
+                  assert key not in env
+              s=s.replace('[env]\n','[env]\n  SST_TECH_WEB_PREVIEW = "true"\n  SST_WEB_CANDIDATE_COMMIT = "'+os.environ['SOURCE_SHA']+'"\n',1)
+              assert tomllib.loads(s)['env']['SST_TECH_WEB_PREVIEW']=='true'
+              p.write_text(s)
+          PY
+          test "$(git diff --name-only | sort | tr '\n' ' ')" = 'fly.production.toml fly_sst_prod/fly.toml '
+      - name: Build and test exact Fly image
+        run: |
+          set -euo pipefail
+          docker build -f fly_sst_prod/Dockerfile -t sst-original-web-preview:verified .
+          docker run --rm --entrypoint node -e SST_WEB_CANDIDATE_COMMIT="$SOURCE_SHA" sst-original-web-preview:verified --input-type=module -e "import {loadOriginalTechnicianWeb} from './fly_sst_prod/technician-web-page.mjs'; loadOriginalTechnicianWeb(process.env.SST_WEB_CANDIDATE_COMMIT); console.log('VERIFIED_ORIGINAL_WEB_IMAGE_OK');"
+      - name: Prepare existing linked release branch with fast-forward only
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add fly.production.toml fly_sst_prod/fly.toml
+          git add -f fly_sst_prod/technician-web fly_sst_prod/technician-web-manifest.json
+          git diff --cached --check -- fly.production.toml fly_sst_prod/fly.toml
+          git commit -m 'Stage verified original SST Web preview alongside client portal'
+          git fetch origin "$RELEASE_BRANCH"
+          test "$(git rev-parse FETCH_HEAD)" = "$PREVIOUS_RELEASE"
+          git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+          echo "Prepared release commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+# Preview only: no database migration, no secret changes, no full operational release.
