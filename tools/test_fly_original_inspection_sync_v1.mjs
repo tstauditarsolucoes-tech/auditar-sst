@@ -290,10 +290,10 @@ try{
   await capture('signature-screen');
   // Native unsigned option, not a change to the original signature requirements.
   await pressLabel('Emitir sem assinatura');
-  await waitUntil(async()=>!/Limpar nova assinatura/.test((await collect()).join(' ')),15,'Unsigned report mode did not take effect');
+  await waitUntil(async()=>/Permite gerar o relat.rio sem assinatura quando necess.rio/.test((await collect()).join(' '))&&/O relat.rio ser. emitido sem assinatura/.test((await collect()).join(' ')),15,'Unsigned report mode did not take effect');
   await capture('unsigned-mode');
   await pressLabel('Finalizar e gerar relatório');
-  await waitUntil(async()=>/Relat.rios/.test((await collect()).join(' '))&&/Relat.rio Completo/.test((await collect()).join(' ')),45,'Original report screen did not open');
+  await waitUntil(async()=>/Relat.rio da vistoria/.test((await collect()).join(' '))&&/Conformes/.test((await collect()).join(' ')),45,'Original report screen did not open');
   await capture('report-screen');
   await waitUntil(()=>pushes.some(x=>x.table==='inspections'&&x.id===inspection.id&&x.payload.status==='Finalizada'&&x.payload.report_signature_mode==='none'),110,'Finalized inspection did not sync');
   const finalRecord=pushes.findLast(x=>x.table==='inspections'&&x.id===inspection.id&&x.payload.status==='Finalizada');
@@ -303,6 +303,10 @@ try{
   await capture('final-inspection-synced');
   // Use current original full report action; preview is opened only after
   // the app internally validates the bytes and PDF magic signature.
+  for(let i=0;i<16&&!/Gerar \/ compartilhar/.test((await collect()).join(' '));i++){
+    await page.mouse.move(700,700);await page.mouse.wheel(0,420);await page.waitForTimeout(450);
+  }
+  await capture('report-actions');
   await pressLabel('Gerar / compartilhar');
   for(let i=0;i<55;i++){
     const joined=(await collect()).join(' ');
