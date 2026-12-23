@@ -286,15 +286,14 @@ try{
   assert.equal(inspection.payload.sector_id,sector);
   await capture('inspection-synced');
   // Exercise the real original Gallery control with a generated QA photograph.
-  await page.mouse.click(544,636); // original first item: Parcial
+  await pressLabel('PARCIAL'); // original first item, via actual semantic control
   await page.waitForTimeout(600);
-  for(let i=0;i<8&&!/EVID.NCIAS FOTOGR.FICAS/.test((await collect()).join(' '));i++){
+  for(let i=0;i<8&&!/Galeria/.test((await collect()).join(' '));i++){
     await page.mouse.move(700,700);await page.mouse.wheel(0,300);await page.waitForTimeout(400);
   }
   await capture('photo-picker');
-  const fileChooser=page.waitForEvent('filechooser',{timeout:15000});
-  await pressLabel('Galeria');
-  const chooser=await fileChooser;
+  assert.match((await collect()).join(' '),/Galeria/,'Original Gallery control not visible');
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:15000}),pressLabel('Galeria')]);
   await chooser.setFiles({name:'synthetic-evidence.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAKAAAAB4CAIAAAD6wG44AAACxklEQVR4nO3awW3bQBBAUTlwL76lgXSTHnLMKcf04G7SgG8GXIBvbsEHAgtB5BKKpeXM/P3/aMkGyeflLCg9vL1/nIzbt+gDsLEJDE9geALDExiewPAEhicwPIHhCQxPYHgCwxMYnsDwBIYnMDyB4QkMT2B4j7f88o9fv+91HHbRv79/7vJ3XMHwBIYnMDyB4QkMT2B4AsMTGJ7A8ASGJzA8geFBgF+en6IPIWm1gc9dNd6sMPAi+vL81Gg1XlcVuGd57m2nusD7adwqCXyNn8ZL9YCvl9P4dON3so5v0+z7z9feq8tP2hsmrN4Kvugcrwc581KuBLx2WotqfFEZ4OuFND6vBvD+6N18afPVCY0LAP+v7v57ZnsSUgB43fW7Ym/X2YGv2VjtN7lxauB7GcxsnBf4y6N3s51tF5s5L/C62x9ITbiUkwLfPnp7zWacEXj0tZ7KOB3wfUdvr3mehOQCPkZ3/y/Dtl25gNeN/qQPf7tOBDxuY7Uf2zgLcOzVBBunAD549G5GfRKSAnhd1JdseEs5Hjhq9PaCGQcD57xqJONI4AyjtxfmSUgYcGbdFmDbFT+DW9l0l6rfrmOAs22s9ittHABc4rpcVNf4aOASo3ezok9C4mdwCd1WuaV8KHCt0durlvFxwDnP/2sVMj4IuO7o7VXlScgRwDzdVv5tV8wmi6G7lPx2PRyYsbHaL7PxWOAMZ3hMaY0HAoNH72Y5n4QcOoPBuq1sS3kU8Ayjt1cq4yHA4YMnvE3jkH/xIcDraTTP8m31RvLBDZzB7QwznGdU7dyjLsLwTdbMukuxVyD+48IZCjQWGJ7A8ASGJzA8geEJDE9geALDExiewPAEhicwvIe394/oY7CBuYLhCQxPYHgCwxMYnsDwBIYnMDyB4QkMT2B4AsMTGJ7A8ASGJzA8geEJDE9geALDExiewPAEhvcJ1mMh/8t/wv0AAAAASUVORK5CYII=','base64')});
   await waitUntil(async()=>/1 foto\(s\).*máximo 10/.test((await collect()).join(' ')),30,'Original photo selection not reflected in evidence list');
   await capture('photo-selected');
