@@ -7,7 +7,7 @@ import {syncEpochGate,hasDuplicateChanges} from './sync_epoch.mjs';
 import {createPostgresMediaRoute} from './private-media-postgres.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const epoch=/^[A-Za-z0-9_-]{16,100}$/;
-const route=/^\/api\/v1\/companies\/([^/]+)\/sync\/(pull|push|publish-inspection)$/;
+const route=/^\/api\/v1\/companies\/([^/]+)\/sync\/(pull|push|publish-inspection|publication-preview)$/;
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const json=(status,data)=>Response.json(data,{status,headers});
 const error=(status,code)=>json(status,{ok:false,error:code});
@@ -60,7 +60,7 @@ function validPublication(b){
   str(f.title,500,1)&&str(f.description,12000,1)&&str(f.recommendation??'',12000)&&
   ['low','medium','high','critical'].includes(f.priority)&&((f.dueAt??'')===''||timestamp(f.dueAt)));
 }
-export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,allowRegistrationWrite=false,allowWebCompanyEnrollment=false}){
+export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,allowRegistrationWrite=false,allowWebCompanyEnrollment=false,allowPublicationPreview=false}){
  if(allowWebCompanyEnrollment&&(!allowWebSync||!allowCompanyCreate||!allowRegistrationWrite))throw new TypeError('Web enrollment configuration required');
  if(typeof verify!=='function'||typeof login!=='function'||typeof transaction!=='function'||
   typeof limitLogin!=='function'||!epoch.test(syncEpoch??''))throw new TypeError('native API configuration required');
@@ -83,10 +83,11 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
   const registrationWrite=Boolean(editCompany||prepareTech||prepareEmail||editTech||companyDirectory||companyStatus||invitePath||inviteAction);
   // Preserve unrelated portal and legacy handlers.
   if(!m&&!loginPath&&!profilePath&&!capPath&&!createCompanyPath&&!userPath&&!registrationWrite)return null;
+  if(m?.[2]==='publication-preview'&&allowPublicationPreview!==true)return error(503,'publication_preview_disabled');
   if(registrationWrite&&!allowRegistrationWrite)return error(503,'registration_write_disabled');
   if(userPath&&!allowUserRead)return error(503,'user_read_disabled');
   if(createCompanyPath&&!allowCompanyCreate)return error(503,'company_create_disabled');
-  if(request.method!==(detailTech||companyDirectory||inviteRead?'GET':editCompany||editTech||companyStatus?'PUT':(loginPath||createCompanyPath||prepareTech||prepareEmail||invitePath||inviteAction||['push','publish-inspection'].includes(m?.[2]))?'POST':'GET'))return error(405,'method_not_allowed');
+  if(request.method!==(detailTech||companyDirectory||inviteRead?'GET':editCompany||editTech||companyStatus?'PUT':(loginPath||createCompanyPath||prepareTech||prepareEmail||invitePath||inviteAction||['push','publish-inspection','publication-preview'].includes(m?.[2]))?'POST':'GET'))return error(405,'method_not_allowed');
   try{
    if(loginPath){
     const input=await readJson(request,8192);
@@ -193,6 +194,21 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
      !/^\d{1,3}$/.test(limit)||Number(limit)<1||Number(limit)>500)return error(400,'invalid_cursor');
     const result=await call(subject,'SELECT auditar_sst.device_sync_pull($1::uuid,$2::bigint,$3::integer) AS result',[company,Number(since),Number(limit)]);
     return result?.ok===true?json(200,result):error(503,'central_unavailable');
+   }
+   if(m[2]==='publication-preview'){
+    const input=await readJson(request,4096),b=input?.body;
+    if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==2||
+       typeof b.recordId!=='string'||!b.recordId.trim()||b.recordId!==b.recordId.trim()||b.recordId.length>200||
+       !Number.isSafeInteger(b.serverVersion)||b.serverVersion<1)return error(400,'invalid_publication');
+    const result=await call(subject,'SELECT auditar_sst.original_publication_projection_v1($1::uuid,$2,$3::bigint) AS result',[company,b.recordId,b.serverVersion]);
+    const r=result?.request,states=result?.findingStatuses;
+    // Check response envelope strictly; never pass raw SQL payloads or extra metadata.
+    if(result?.ok!==true||result.companyId!==company||result.published!==false||
+       Object.keys(result).length!==5||!r||Object.keys(r).length!==4||r.recordId!==b.recordId||r.serverVersion!==b.serverVersion||
+       !validPublication({...r,operation_id:'00000000-0000-0000-0000-000000000000'})||
+       !states||typeof states!=='object'||Array.isArray(states)||Object.keys(states).length!==r.findings.length||
+       !r.findings.every(f=>Object.hasOwn(states,f.recordId)&&['open','awaiting_validation','resolved'].includes(states[f.recordId])))return error(503,'central_unavailable');
+    return json(200,{ok:true,companyId:company,published:false,request:r,findingStatuses:states});
    }
    if(m[2]==='publish-inspection'){
     const input=await readJson(request,490000);
