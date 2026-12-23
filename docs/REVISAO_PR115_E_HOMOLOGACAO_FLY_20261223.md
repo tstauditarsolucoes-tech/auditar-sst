@@ -142,3 +142,52 @@ Nenhum segredo deve ser colado no chat nem gravado no repositório.
   qualquer push nela pode publicar produção.
 - Itens 3 a 10 do roteiro seguem abertos; os achados 1 a 4 acima alimentam os
   itens 3, 4, 9 e 10.
+
+## 4. Execução autorizada em 23/12/2026
+
+### Migrações na branch de verificação (não na produção)
+
+Branch Neon `sst-clean-schema-verification-20261222` (`br-snowy-lab-besdjf1f`),
+numa única transação:
+
+- Antes: conferido que `publish_synced_inspection` era a versão da instalação
+  limpa (md5 de `pg_get_functiondef` `b722ab085e5c067a3964f7df6945d279`), que as
+  funções novas não existiam e que havia 151 funções.
+- Aplicado o estado final das três migrações. A versão intermediária da guarda
+  de `publish_synced_inspection` não foi gravada porque a migração de projeção a
+  substitui em seguida; o resultado é o mesmo de aplicar os três arquivos em
+  ordem (conferido localmente).
+- Depois, ainda na transação: corpo de cada função idêntico ao dos arquivos
+  revisados (md5 do corpo), dono `neondb_owner`, `search_path` fixo, `SECURITY
+  DEFINER`, execução só pelo papel da API, tabela de links fechada, 154 funções.
+  A verificação do servidor continua vendo 151 funções.
+- Dados inalterados: 3 empresas e 4 vistorias publicadas, todas fictícias.
+
+### Retorno
+
+`central_neon/migrations/20261223-publication-rollback.sql`, gerado da
+definição anterior exata. Testado localmente na instalação limpa real
+(PostgreSQL 16): migrar → retornar (149 funções, md5 original, permissões
+mantidas) → migrar de novo. Antes de usar em produção, conferir o md5 dela.
+
+### Compilação da homologação
+
+- Execução 51407772956: compilação e testes aprovados; o envio final foi
+  recusado pelo GitHub, porque criar a branch de publicação a partir do
+  workflow exige uma permissão que o token do Actions não tem.
+- Correção: a branch `release/sst-fly-homologacao` foi criada por mim no commit
+  de compilação `c24197c`, cujo `fly.toml` já aponta para o app de homologação.
+  O workflow só avança essa branch.
+- Execução 51409073859, aprovada:
+  - checkpoint da fonte conferido; todos os patches aplicados, inclusive o de
+    alvo;
+  - testes Dart: 8, mais 3 no alvo de produção e 3 no alvo de homologação;
+  - Web compilada para `https://auditar-sst-qa.fly.dev` e época
+    `sst-homologacao-fly-20261223`; pacote verificado (46 arquivos);
+  - imagem do servidor: 79/79 testes, Web de homologação carregada pelo alvo
+    de homologação e recusada pelo alvo de produção.
+- `release/sst-fly-homologacao` em `c5f5c5e`: só `fly.toml`,
+  `fly_sst_prod/technician-web` e o manifesto mudam em relação a `c24197c`.
+
+Falta, para publicar: os passos do responsável da parte 2 (ligar o app
+`auditar-sst-qa` a essa branch e cadastrar os segredos).
