@@ -100,7 +100,13 @@ def self_test_guards():
     assert "sstWebFoundation.kIsWeb ? 'web' : Platform.operatingSystem" in guard_platform(s)
     assert guard_platform("final x=42;")=="final x=42;"
 
-WEB_SQLITE_ADAPTER='1.3.2'
+# These exact versions passed the previous isolated SQLite Web lifecycle lab.
+# Do not allow a transitive dependency upgrade to silently alter the worker.
+WEB_SQLITE_VERSIONS={
+    'sqflite_common_ffi_web':'1.3.2',
+    'sqflite_common_ffi':'2.4.7',
+    'sqlite3':'3.9.3',
+}
 
 def pin_web_adapter(s):
     # Only the generated Web candidate is modified.
@@ -111,35 +117,46 @@ def pin_web_adapter(s):
     end_match=re.search(r'(?m)^[^ \t#\n][^\n]*:',tail)
     end=end_match.start() if end_match else len(tail)
     deps=tail[:end]
-    pattern=r'(?m)^  sqflite_common_ffi_web:[^\n]*$'
-    hits=list(re.finditer(pattern,deps))
-    if len(hits)>1:raise ValueError('Duplicate SQLite Web adapter')
-    line='  sqflite_common_ffi_web: '+WEB_SQLITE_ADAPTER
-    if hits:
-        if not hits[0].group(0).split(':',1)[1].strip():
-            raise ValueError('Multiline SQLite Web adapter requires review')
-        deps=re.sub(pattern,line,deps,count=1)
-    else:
-        deps=line+'\n'+deps
+    # Never silently override a path/git/dev/override dependency.
+    for package,version in WEB_SQLITE_VERSIONS.items():
+        pattern=r'(?m)^  '+re.escape(package)+r':[^\n]*$'
+        hits=list(re.finditer(pattern,deps))
+        if len(hits)>1:raise ValueError('Duplicate SQLite Web dependency: '+package)
+        if re.search(pattern, s[:start]+tail[end:]):
+            raise ValueError('SQLite Web dependency outside dependencies: '+package)
+        line='  '+package+': '+version
+        if hits:
+            value=hits[0].group(0).split(':',1)[1].strip()
+            if not value or not re.fullmatch(r"['\"]?[-+^~<>=0-9.*xX \t]+['\"]?(?:\s*#.*)?",value):
+                raise ValueError('Non-version SQLite Web dependency requires review: '+package)
+            deps=re.sub(pattern,line,deps,count=1)
+        else:
+            deps=line+'\n'+deps
     return s[:start]+deps+tail[end:]
 
 def self_test_web_adapter():
-    sample="name: qa\n\ndependencies:\n  flutter:\n    sdk: flutter\n  sqflite_common_ffi: 2.4.7\n\ndev_dependencies:\n  test: any\n"
+    sample="name: qa\n\ndependencies:\n  flutter:\n    sdk: flutter\n  sqflite_common_ffi: ^2.3.6\n  sqlite3: ^3.9.0\n\ndev_dependencies:\n  test: any\n"
     pinned=pin_web_adapter(sample)
-    assert pinned.count('  sqflite_common_ffi_web: 1.3.2\n')==1
-    assert '  sqflite_common_ffi: 2.4.7\n' in pinned
+    for package,version in WEB_SQLITE_VERSIONS.items():
+        assert pinned.count('  '+package+': '+version+'\n')==1
     assert '\ndev_dependencies:\n  test: any\n' in pinned
     assert pin_web_adapter(pinned)==pinned
-    assert pin_web_adapter(pinned.replace('1.3.2','1.0.0'))==pinned
-    for invalid in ('name: qa\n',pinned.replace('  sqflite_common_ffi_web: 1.3.2\n','  sqflite_common_ffi_web:\n    path: ../adapter\n')):
+    assert pin_web_adapter(pinned.replace('2.4.7','2.4.8'))==pinned
+    for invalid in (
+        'name: qa\n',
+        pinned.replace('  sqflite_common_ffi_web: 1.3.2\n','  sqflite_common_ffi_web:\n    path: ../adapter\n'),
+        pinned+'\ndependency_overrides:\n  sqlite3: 3.10.0\n',
+        pinned.replace('  sqlite3: 3.9.3\n','  sqlite3: 3.9.3\n  sqlite3: 3.9.4\n'),
+        pinned.replace('  sqlite3: 3.9.3\n','  sqlite3: any\n').replace('sqlite3: any','sqlite3: {git: private}'),
+    ):
         try:pin_web_adapter(invalid)
         except ValueError:pass
-        else:raise AssertionError('Ambiguous adapter must fail closed')
-    print('ORIGINAL_WEB_SQLITE_ADAPTER_PIN_OK')
+        else:raise AssertionError('Ambiguous dependency must fail closed')
+    print('ORIGINAL_WEB_SQLITE_TRIO_PIN_OK')
 
 def self_test_pin():
     initial='name: test\ndependencies:\n  sqflite: any\n'
-    expected='name: test\ndependencies:\n  sqflite_common_ffi_web: 1.3.2\n  sqflite: any\n'
+    expected='name: test\ndependencies:\n  sqlite3: 3.9.3\n  sqflite_common_ffi: 2.4.7\n  sqflite_common_ffi_web: 1.3.2\n  sqflite: any\n'
     assert pin_web_adapter(initial)==expected
     assert pin_web_adapter(expected.replace('1.3.2','1.0.0'))==expected
     assert pin_web_adapter(expected)==expected
@@ -349,3 +366,4 @@ if __name__=='__main__':
     if not args.self_test:
         if args.app is None:p.error('app is required')
         apply(args.app)
+

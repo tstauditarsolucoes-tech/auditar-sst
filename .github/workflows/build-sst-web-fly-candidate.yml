@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/build-sst-web-fly-candidate.yml'
       - 'feature_sources/neon_original_web_production_config_test_v1.dart'
+      - 'tools/patch_neon_original_web_boot_v1.py'
+      - 'tools/test_fly_original_role_navigation_v1.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +21,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - run: python3 tools/patch_neon_original_web_boot_v1.py --self-test
       - run: python3 tools/patch_equipment_ready_checklists_v1.py --self-test
       - run: python3 tools/patch_checklist_name_search_v1.py --self-test
       - name: Verificar ligacao da gravacao original da vistoria
@@ -1916,7 +1919,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Esquema original QA falhou' }
           Pop-Location
 
-      - name: Compilar Web das telas originais (não publicar)
+      - name: Preparar código Web original e fixar dependências aprovadas
         working-directory: ${{ env.APP_DIR }}
         shell: pwsh
         run: |
@@ -1924,6 +1927,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Preparacao Web falhou' }
           python ../../tools/patch_neon_original_web_boot_v1.py .
           if ($LASTEXITCODE -ne 0) { throw 'Adaptacao do inicio original Web recusada' }
+
+      - name: Guardar checkpoint privado da montagem antes da compilação
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-original-fly-source-checkpoint
+          path: |
+            ${{ env.APP_DIR }}/lib/
+            ${{ env.APP_DIR }}/test/
+            ${{ env.APP_DIR }}/assets/
+            ${{ env.APP_DIR }}/web/
+            ${{ env.APP_DIR }}/pubspec.yaml
+            ${{ env.APP_DIR }}/pubspec.lock
+            ${{ env.APP_DIR }}/analysis_options.yaml
+          if-no-files-found: error
+          retention-days: 7
+          include-hidden-files: false
+
+      - name: Compilar Web das telas originais (não publicar)
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: |
           flutter pub get
           if ($LASTEXITCODE -ne 0) { throw 'Dependencias SQLite Web falharam' }
           $deps = flutter pub deps --style=compact | Out-String
@@ -2050,4 +2074,48 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  role-navigation:
+    needs: web-candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ['admin','tecnico']
+    env:
+      QA_ROLE: ${{ matrix.role }}
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-original-fly-CANDIDATE-LOGIN-ONLY
+          path: approved-static
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-original-fly-evidence
+          path: source-evidence
+      - name: Verificar pacote exato antes de abrir as telas
+        run: |
+          cp source-evidence/web-package-manifest.json web-package-manifest.json
+          python3 tools/package_original_fly_web_v1.py --verify approved-static --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - name: Testar perfil e navegação original em servidor local isolado
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          mkdir -p role-evidence
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout qa-key.pem -out qa-cert.pem -days 1 -subj '/CN=auditar-sst-prod.fly.dev' -addext 'subjectAltName=DNS:auditar-sst-prod.fly.dev' 2>/dev/null
+          node tools/test_fly_original_role_navigation_v1.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fly-original-role-${{ matrix.role }}
+          path: role-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
 # Candidate only. No deployment, no secrets, no production database write.
+
