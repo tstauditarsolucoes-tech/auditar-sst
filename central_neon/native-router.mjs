@@ -60,7 +60,8 @@ function validPublication(b){
   str(f.title,500,1)&&str(f.description,12000,1)&&str(f.recommendation??'',12000)&&
   ['low','medium','high','critical'].includes(f.priority)&&((f.dueAt??'')===''||timestamp(f.dueAt)));
 }
-export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,allowRegistrationWrite=false}){
+export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoch,allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,allowRegistrationWrite=false,allowWebCompanyEnrollment=false}){
+ if(allowWebCompanyEnrollment&&(!allowWebSync||!allowCompanyCreate||!allowRegistrationWrite))throw new TypeError('Web enrollment configuration required');
  if(typeof verify!=='function'||typeof login!=='function'||typeof transaction!=='function'||
   typeof limitLogin!=='function'||!epoch.test(syncEpoch??''))throw new TypeError('native API configuration required');
  const media=createPostgresMediaRoute({verify,transaction,syncEpoch});
@@ -174,7 +175,7 @@ export function createNativeRouter({verify,login,transaction,limitLogin,syncEpoc
     if(extended&&((b.city!==null&&(typeof b.city!=='string'||b.city!==b.city.trim()||b.city.length<1||b.city.length>120||/[\x00-\x1f\x7f]/.test(b.city)))||
       (b.uf!==null&&!["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"].includes(b.uf))))return error(400,'invalid_company_location');
     const result=allowRegistrationWrite?
-     await call(subject,'SELECT auditar_sst.original_company_create_v3($1,$2,$3,$4,$5) AS result',[b.legacyId,b.name,b.cnpj,b.city??null,b.uf??null]):
+     await call(subject,allowWebCompanyEnrollment?'SELECT auditar_sst.original_company_create_web_v1($1,$2,$3,$4,$5) AS result':'SELECT auditar_sst.original_company_create_v3($1,$2,$3,$4,$5) AS result',[b.legacyId,b.name,b.cnpj,b.city??null,b.uf??null]):
      extended?
      await call(subject,'SELECT auditar_sst.original_company_create_v2($1,$2,$3,$4,$5) AS result',[b.legacyId,b.name,b.cnpj,b.city,b.uf]):
      await call(subject,'SELECT auditar_sst.original_company_create_v1($1,$2,$3) AS result',[b.legacyId,b.name,b.cnpj]);

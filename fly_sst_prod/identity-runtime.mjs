@@ -41,9 +41,9 @@ function validQuery(url,sync){
 }
 // Reuse original routers and enforce a closed path+method policy *before*
 // passing requests to them. Same existing protocol and payloads for every app.
-export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null,allowClientMedia=false,adminPanel=null,firstAccess=null,allowPublication=false}){
+export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null,allowClientMedia=false,adminPanel=null,firstAccess=null,allowPublication=false,allowWebCompanyEnrollment=false}){
  const input={...auth,transaction,limitLogin};
- const native=createNativeRouter({...input,syncEpoch,allowWebSync:allowSync===true,allowCompanyCreate:typeof adminPanel==='function',allowUserRead:typeof adminPanel==='function',allowRegistrationWrite:typeof adminPanel==='function'});
+ const native=createNativeRouter({...input,syncEpoch,allowWebSync:allowSync===true,allowCompanyCreate:typeof adminPanel==='function',allowUserRead:typeof adminPanel==='function',allowRegistrationWrite:typeof adminPanel==='function',allowWebCompanyEnrollment:allowWebCompanyEnrollment===true});
  const client=createClientLoginRouter({...input,unifiedAdminProfile:typeof adminPanel==='function'?requireAdminProfile:null});
  const cipa=createCipaMemberRouter(input);
  return async request=>{
@@ -91,12 +91,14 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
   const limitLogin=createLoginLimiter({transaction,secret:env.SST_LOGIN_LIMIT_SECRET,trustedClientIp});
   const media=env.SST_MEDIA_STAGE==='true'?createProductionMediaRoute({env,verify:auth.verify,transaction,binding:mediaBinding}):null;
   const allowPublication=env.SST_TECH_PUBLICATION_STAGE==='true';
+  const allowWebCompanyEnrollment=env.SST_TECH_WEB_ENROLL_STAGE==='true';
+  if(allowWebCompanyEnrollment&&(!allowSync||env.SST_ADMIN_PANEL_STAGE!=='true'||env.SST_TECH_WEB_PREVIEW!=='true'))throw Error('web_enrollment_stage_not_ready');
   if(allowPublication&&(!allowSync||env.SST_CLIENT_PANEL_STAGE!=='true'))throw Error('publication_stage_not_ready');
   const allowClientMedia=env.SST_CLIENT_MEDIA_STAGE==='true';
   if(allowClientMedia&&env.SST_CLIENT_PANEL_STAGE!=='true')throw Error('client_media_requires_panel');
   const clientPanel=env.SST_CLIENT_PANEL_STAGE==='true'?createClientPanelStage({verify:auth.verify,transaction,mediaOptions:allowClientMedia?{env,binding:mediaBinding}:null}):null;
   const adminPanel=env.SST_ADMIN_PANEL_STAGE==='true'?createAdminPanelStage({verify:auth.verify,transaction,mediaOptions:allowClientMedia?{env,binding:mediaBinding}:null}):null;
   const firstAccess=env.SST_FIRST_ACCESS_STAGE==='true'?createFirstAccessStage({baseUrl:AUTH_BASE,origin:ORIGIN,emailDigest:env.SST_FIRST_ACCESS_EMAIL_SHA256,subject:env.SST_FIRST_ACCESS_SUBJECT,transaction,limitLogin,fetcher}):null;
-  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication}),close:()=>pool.end()};
+  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment}),close:()=>pool.end()};
  }catch(e){void pool.end();throw e;}
 }

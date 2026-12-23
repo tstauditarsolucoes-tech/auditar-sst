@@ -1,0 +1,42 @@
+name: SST - isolated original Web company enrollment
+on:
+  push:
+    branches: ['feature/sst-web-fly-20261222']
+    paths:
+      - 'central_neon/migrations/20261222-original-web-company-enrollment.sql'
+      - 'central_neon/test_fixtures/web-company-enrollment-*.sql'
+      - '.github/workflows/test-fly-web-company-enrollment.yml'
+permissions:
+  contents: read
+jobs:
+  sql-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-local-ci-only
+          POSTGRES_DB: sst_isolated_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test original registration and exact private Web enrollment in disposable database
+        env:
+          PGPASSWORD: synthetic-local-ci-only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d sst_isolated_fixture -v ON_ERROR_STOP=1 \
+            -f central_neon/test_fixtures/web-company-enrollment-setup.sql \
+            -f central_neon/migrations/20261222-original-web-company-enrollment.sql \
+            -f central_neon/test_fixtures/web-company-enrollment-assert.sql
+      - name: Test original API without production connections
+        run: node --test central_neon/native-router.test.mjs fly_sst_prod/server.test.mjs
+# Local service container only. No Neon connection, real credentials or deployment.

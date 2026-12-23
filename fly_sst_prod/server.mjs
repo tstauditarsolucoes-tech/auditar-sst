@@ -32,9 +32,25 @@ export async function productionDatabaseState(env,Pool){
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst'))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
-         AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL)) AS functions_ok
+         AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL)
+     OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst'))=152
+         AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
+         AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL
+         AND to_regprocedure('auditar_sst.original_company_create_web_v1(text,text,text,text,text)') IS NOT NULL)) AS functions_ok
   `)).rows[0]);
   if(!['database_ok','tables_ok','functions_ok'].every(k=>result?.[k]===true))return 'blocked';
+  if(env.SST_TECH_WEB_ENROLL_STAGE==='true'){
+   const grant=await transaction('',async q=>(await q(`
+    SELECT coalesce((SELECT prosecdef
+     AND has_function_privilege(current_user,oid,'EXECUTE')
+     AND NOT has_function_privilege('public',oid,'EXECUTE')
+     FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.original_company_create_web_v1(text,text,text,text,text)')),false)
+     AND NOT has_table_privilege(current_user,'auditar_sst.web_sync_company_gate_v1','SELECT,INSERT,UPDATE,DELETE')
+     AND NOT has_table_privilege('public','auditar_sst.web_sync_company_gate_v1','SELECT,INSERT,UPDATE,DELETE')
+     AS web_enrollment_permissions
+   `)).rows[0]);
+   if(grant?.web_enrollment_permissions!==true)return 'blocked';
+  }
   if(env.SST_TECH_PUBLICATION_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`
     SELECT coalesce((SELECT prosecdef
@@ -118,7 +134,7 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null,technicianWeb=null,allowPublication=false}){
+export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null,technicianWeb=null,allowPublication=false,allowWebCompanyEnrollment=false}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
  let pending, cached, expires=0;
  let storagePending,storageCached,storageExpires=0;
@@ -157,7 +173,7 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
    }
   }
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
-  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin_access':'')+(firstAccessPage?'_first_access':'')+(allowPublication?'_publication':'')}:{})};
+  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin_access':'')+(firstAccessPage?'_first_access':'')+(allowPublication?'_publication':'')+(allowWebCompanyEnrollment?'_web_enrollment':'')}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();
@@ -180,6 +196,8 @@ async function main(){
  const allowFirstAccess=env.SST_FIRST_ACCESS_STAGE==='true';
  const allowTechnicianWeb=env.SST_TECH_WEB_PREVIEW==='true';
  const allowPublication=env.SST_TECH_PUBLICATION_STAGE==='true';
+ const allowWebCompanyEnrollment=env.SST_TECH_WEB_ENROLL_STAGE==='true';
+ if(allowWebCompanyEnrollment&&(!allowTechnicianWeb||!allowAdmin||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('web_enrollment_stage_not_ready');
  if(allowPublication&&(env.SST_IDENTITY_SYNC_STAGE!=='true'||!allowClientPanel))throw Error('publication_stage_not_ready');
  if(allowTechnicianWeb&&(env.SST_IDENTITY_SYNC_STAGE!=='true'||!allowAdmin))throw Error('technician_web_stage_not_ready');
  const technicianWeb=allowTechnicianWeb?loadOriginalTechnicianWeb(env.SST_WEB_CANDIDATE_COMMIT):null;
@@ -200,7 +218,7 @@ async function main(){
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
   stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication});
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage():null,technicianWeb,allowPublication});
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage():null,technicianWeb,allowPublication,allowWebCompanyEnrollment});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 

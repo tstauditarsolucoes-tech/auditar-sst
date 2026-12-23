@@ -4,16 +4,16 @@ import {createHash} from 'node:crypto';
 import {createNativeRouter} from './native-router.mjs';
 const c='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',epoch='sst-homologacao-20261207';
 const base='https://central.example';
-function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,allowRegistrationWrite=false,globalAdmin=false}={}){
+function fixture({allowWebSync=false,allowCompanyCreate=false,allowUserRead=false,allowRegistrationWrite=false,allowWebCompanyEnrollment=false,globalAdmin=false}={}){
  let calls=[],limited=false,revoked=false;
- const handle=createNativeRouter({syncEpoch:epoch,allowWebSync,allowCompanyCreate,allowUserRead,allowRegistrationWrite,
+ const handle=createNativeRouter({syncEpoch:epoch,allowWebSync,allowCompanyCreate,allowUserRead,allowRegistrationWrite,allowWebCompanyEnrollment,
   verify:async t=>{if(t!=='qa.qa.qa')throw Error();return 'qa';},
   login:async()=>({token:'qa.qa.qa',subject:'qa'}),
   limitLogin:async()=>!limited,
   transaction:async(subject,fn)=>fn(async(sql,args)=>{
    calls.push({subject,sql,args});let result;
    if(sql.includes('device_session'))result={ok:true,account:subject,name:'QA',role:globalAdmin?'admin':'tecnico',globalLegacyAccess:globalAdmin,companies:globalAdmin||revoked?[]:[{id:c,role:'technician'}]};
-   else if(sql.includes('original_company_create_v3')||sql.includes('original_company_create_v2'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4],role:'auditar_admin'}};
+   else if(sql.includes('original_company_create_web_v1')||sql.includes('original_company_create_v3')||sql.includes('original_company_create_v2'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],city:args[3],uf:args[4],role:'auditar_admin'}};
    else if(sql.includes('original_company_create_v1'))result={ok:true,created:true,company:{id:c,legacyId:args[0],name:args[1],cnpj:args[2],role:'auditar_admin'}};
    else if(sql.includes('original_technician_invites_v1'))result={ok:true,limit:args[0],offset:args[1],items:[{id:other,email:'qa@example.invalid',name:'QA Técnico',companyIds:[c],status:'pending',expiresAt:'2026-12-16T00:00:00Z',identityId:null}]};
    else if(sql.includes('original_technician_invite_finish_v1'))result={ok:true,id:args[0],status:args[1]==='complete'?'completed':'cancelled',identityId:args[1]==='complete'?c:null};
@@ -250,4 +250,26 @@ test('technician invitations are requests, not delivery or activation',async()=>
  assert.equal((await f.handle(f.req(id,'POST',{action:'complete'}))).status,200);
  assert.deepEqual(f.calls.at(-1).args,[other,'complete']);
  assert.equal((await f.handle(f.req(id,'POST',{action:'cancel'}))).status,200);
+});
+
+test('new company Web enrollment is server-controlled, administrative and uses original registration contract',async()=>{
+ const p='/api/v1/device/companies',body={legacyId:'qa-new-web',name:'QA Empresa',cnpj:null,city:'Teresina',uf:'PI'};
+ const config={allowWebSync:true,allowCompanyCreate:true,allowRegistrationWrite:true};
+ for(const missing of ['allowWebSync','allowCompanyCreate','allowRegistrationWrite']){
+  assert.throws(()=>fixture({...config,[missing]:false,allowWebCompanyEnrollment:true}));
+ }
+ const off=fixture({...config,globalAdmin:true});
+ assert.equal((await off.handle(off.req(p,'POST',body))).status,200);
+ assert.match(off.calls.at(-1).sql,/original_company_create_v3/);
+ const staff=fixture({...config,allowWebCompanyEnrollment:true});
+ assert.equal((await staff.handle(staff.req(p,'POST',body))).status,403);
+ assert.ok(!staff.calls.some(x=>x.sql.includes('original_company_create_web_v1')));
+ const admin=fixture({...config,globalAdmin:true,allowWebCompanyEnrollment:true});
+ assert.equal((await admin.handle(admin.req(p,'POST',{...body,webEnabled:true}))).status,400);
+ assert.ok(!admin.calls.some(x=>x.sql.includes('original_company_create_web_v1')));
+ const res=await admin.handle(admin.req(p,'POST',body));
+ assert.equal(res.status,200);
+ assert.equal((await res.json()).company.legacyId,body.legacyId);
+ assert.match(admin.calls.at(-1).sql,/original_company_create_web_v1/);
+ assert.deepEqual(admin.calls.at(-1).args,[body.legacyId,body.name,null,body.city,body.uf]);
 });
