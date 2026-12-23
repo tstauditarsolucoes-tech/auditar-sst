@@ -227,7 +227,7 @@ try{
       await page.waitForTimeout(1000);
       continue;
     }
-    if(events.some(e=>e.path==='/api/v1/auth/device-login'&&e.status===200)&&!/Entrar no Auditar SST/i.test(joined)&&!/Bem-vindo ao Auditar SST/i.test(joined)&&/Vistorias/i.test(joined)&&/Biblioteca de checklists/i.test(joined))break;
+    if(events.some(e=>e.path==='/api/v1/auth/device-login'&&e.status===200)&&!/Entrar no Auditar SST/i.test(joined)&&!/Bem-vindo ao Auditar SST/i.test(joined)&&/Vistorias/i.test(joined)&&(!isHomologation||/Central de Relat.rios SST/i.test(joined)))break;
     await page.waitForTimeout(1000);
   }
   const words=(report.semantics||[]).join(' ');
@@ -235,30 +235,39 @@ try{
   assert.doesNotMatch(words,/Entrar no Auditar SST/i,'Original login screen remained visible');
   assert.doesNotMatch(words,/Bem-vindo ao Auditar SST/i,'Welcome modal remained visible');
   assert.match(words,/Vistorias/i,'Original inspection module not visible');
-  assert.match(words,/Biblioteca de checklists/i,'Original checklist module not visible');
+  if(isHomologation)assert.match(words,/Central de Relat.rios SST/i,'Original report centre shortcut missing');
   await page.screenshot({path:'role-evidence/home.png'});
   report.navigation=[];
-  // Desktop sidebar uses original Flutter ListTiles. Click the actual
-  // accessible widget; require a real navigation change and a back control.
-  async function openModule(label,screenPattern){
-    const before=(await collect()).join(' ');
-    const locator=page.getByText(label,{exact:true}).first();
-    const aria=page.getByLabel(label,{exact:true}).first();
-    if(await locator.count())await locator.click({timeout:10000});
-    else if(await aria.count())await aria.click({timeout:10000});
-    else await page.getByRole('button',{name:label,exact:true}).first().click({timeout:10000});
-    let after=[];
-    for(let i=0;i<15;i++){after=await collect();if(after.join(' ')!==before&&screenPattern.test(after.join(' '))&&!/Mais opções e indicadores/i.test(after.join(' ')))break;await page.waitForTimeout(1000);}
-    const joined=after.join(' ');
-    assert.notEqual(joined,before,'Navigation did not change');
-    assert.match(joined,screenPattern,'Requested original module did not open');
-    assert.doesNotMatch(joined,/Mais opções e indicadores/i,'Original home still visible');
-    report.navigation.push({label,semantics:after});
-    await page.screenshot({path:'role-evidence/'+(label==='Vistorias'?'vistorias':'checklists')+'.png'});
-    const back=page.getByRole('button',{name:/Voltar|Back/i}).first();
-    await back.click({timeout:10000});
-    await page.waitForTimeout(1000);
-    assert.match((await collect()).join(' '),/Biblioteca de checklists/i,'Could not return to original home');
+  // Flutter virtualises its scrollable sidebar: a module below the fold
+  // is not absent. Scroll that pane and click an actually rendered target.
+  async function renderedPoint(label,xMin=0,xMax=1440){
+    return page.evaluate(({label,xMin,xMax})=>{
+      const hits=[];
+      const norm=s=>String(s||'').replace(/\s+/g,' ').trim();
+      function scan(root){
+        for(const e of root.querySelectorAll('*')){
+          if(e.shadowRoot)scan(e.shadowRoot);
+          if(e.tagName.toLowerCase()!=='flt-semantics')continue;
+          if(norm(e.getAttribute('aria-label'))!==label&&norm(e.textContent)!==label)continue;
+          const b=e.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;
+          if(b.width<5||b.height<5||x<xMin||x>xMax||x<0||x>=innerWidth||y<56||y>=innerHeight-8)continue;
+          hits.push({x,y,area:b.width*b.height});
+        }
+      }
+      scan(document);hits.sort((a,b)=>a.area-b.area);return hits[0]??null;
+    },{label,xMin,xMax});
+  }
+  async function scrollToControl(label,{sidebar=false,max=16}={}){
+    const x=sidebar?140:720,y=700;
+    for(let i=0;i<=max;i++){
+      const point=await renderedPoint(label,sidebar?0:276,sidebar?275:1440);
+      if(point)return point;
+      await page.mouse.move(x,y);await page.mouse.wheel(0,300);await page.waitForTimeout(300);
+    }
+    throw Error('Original rendered control not found after scrolling: '+label);
+  }
+  async function clickBack(){
+    await page.getByRole('button',{name:/Voltar|Back/i}).first().click({timeout:10000});
   }
   // The published original binary is exercised on an isolated HTTPS origin
   // mapped to the local synthetic server. No production traffic or data.
@@ -296,6 +305,60 @@ try{
     report.inspectionStages.push({step,semantics:await collect()});
     await page.screenshot({path:'role-evidence/'+step+'.png'});
     console.log('INSPECTION_STAGE',step);
+  }
+  const sidebarChecklist=await scrollToControl('Biblioteca de checklists',{sidebar:true});
+  await page.mouse.click(sidebarChecklist.x,sidebarChecklist.y);
+  await waitUntil(async()=>/Biblioteca de checklists/i.test((await collect()).join(' '))&&await page.getByRole('button',{name:/Voltar|Back/i}).count()>0,20,'Original checklist library did not actually open');
+  await capture('original-checklist-library');
+  report.navigation.push({label:'Biblioteca de checklists',opened:true});
+  await clickBack();
+  await waitUntil(async()=>/Nova vistoria/i.test((await collect()).join(' ')),20,'Original home did not return from checklist library');
+  await page.mouse.move(140,700);await page.mouse.wheel(0,-7000);
+  await page.waitForTimeout(500);
+  if(isHomologation){
+    // Prove the independent shortcut, scoped company picker and the original
+    // step-by-step accident guide, rather than merely checking compiled text.
+    await pressLabel('Central de Relatórios SST');
+    await waitUntil(async()=>/Escolha a empresa/i.test((await collect()).join(' '))&&/EMPRESA SINTETICA QA/i.test((await collect()).join(' ')),25,'Report centre company picker did not load the permitted company');
+    await pressLabel('EMPRESA SINTETICA QA');
+    await waitUntil(async()=>/Escolha o modelo/i.test((await collect()).join(' ')),25,'Original report centre did not open');
+    const models=['Máquinas e equipamentos','Obras e canteiros','Inspeção visual elétrica','Trabalho em altura','Investigação guiada de acidente/incidente','APR, PT, AR e PET guiados','Relatório gerencial mensal'];
+    let seen=(await collect()).join(' ');
+    for(let i=0;i<10&&!models.every(m=>seen.includes(m));i++){
+      await page.mouse.move(720,700);await page.mouse.wheel(0,300);await page.waitForTimeout(300);seen+=' '+(await collect()).join(' ');
+    }
+    for(const model of models)assert.ok(seen.includes(model),'Original model missing from report centre: '+model);
+    await capture('field-report-models');
+    await page.mouse.move(720,700);await page.mouse.wheel(0,-7000);await page.waitForTimeout(500);
+    const incident=await scrollToControl(models[4]);
+    await page.mouse.click(incident.x,incident.y);
+    await waitUntil(async()=>/Investigação guiada de acidente\/incidente/i.test((await collect()).join(' '))&&/Roteiro de campo orientativo/i.test((await collect()).join(' ')),25,'Original accident form did not load');
+    const nextStage='Próxima etapa';
+    const stageTitles=['Atendimento e segurança','Dados e sequência do evento','Evidências e entrevistas','Ambiente e organização','Fatores e cinco porquês','Prevenir e acompanhar'];
+    for(let i=0;i<stageTitles.length;i++){
+      // Every step must expose the real content and progress, and the
+      // actual next control must advance the original guide.
+      if(i===0)await scrollToControl(nextStage);
+      let text=(await collect()).join(' ');
+      const stageShown=()=>text.includes('Etapa '+(i+1)+' de 6')&&text.includes(stageTitles[i]);
+      // Progress and the next button may not fit together on a short
+      // viewport. Scroll toward the heading rather than relaxing the check.
+      for(let attempt=0;attempt<4&&!stageShown();attempt++){
+        await page.mouse.move(720,700);await page.mouse.wheel(0,-210);
+        await page.waitForTimeout(300);text=(await collect()).join(' ');
+      }
+      assert.ok(stageShown(),'Original accident guide stage '+(i+1)+' missing');
+      if(i===0||i===5)await capture('accident-guide-step-'+(i+1));
+      if(i<stageTitles.length-1){
+        const p=await scrollToControl(nextStage);
+        await page.mouse.click(p.x,p.y);await page.waitForTimeout(500);
+      }
+    }
+    report.navigation.push({label:'Central de Relatórios SST',models,accidentGuideStages:6});
+    // Incident, report centre, company picker: return without writing
+    // incident data or contacting external providers.
+    for(let i=0;i<3;i++){await clickBack();await page.waitForTimeout(900);}
+    await waitUntil(async()=>/Nova vistoria/i.test((await collect()).join(' ')),20,'Original home did not return from report centre');
   }
   await waitUntil(()=>events.some(e=>e.path.endsWith('/sync/pull')&&e.status===200),110,'Original foreground Web pull did not reach the synthetic central');
   await capture('central-pull');

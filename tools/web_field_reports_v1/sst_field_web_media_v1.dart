@@ -60,7 +60,9 @@ class SstFieldWebMediaStore {
 class SstFieldWebMedia {
  const SstFieldWebMedia(this.user,this.company,this.kind);
  final String user,company,kind;
- bool get authorized=>kIsWeb&&user.isNotEmpty&&AppDatabase.activeUserId==user&&AuthService.canAccessCompany(company);
+ bool get authorized=>kIsWeb&&AuthService.isSignedIn
+  &&(AuthService.isAdmin||AuthService.currentUser?.role.toLowerCase()=='tecnico')
+  &&user.isNotEmpty&&AppDatabase.activeUserId==user&&AuthService.canAccessCompany(company);
  void _check(){if(!authorized)throw StateError('Conta ou empresa não autorizada.');}
  Future<String> save(Uint8List bytes)async{
   _check();final db=await AppDatabase.instance.database;_check();

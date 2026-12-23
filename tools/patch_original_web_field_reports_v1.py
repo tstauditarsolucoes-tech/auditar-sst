@@ -49,7 +49,8 @@ class SstFieldReportCompanyPicker extends StatefulWidget {
 class _SstFieldReportCompanyPickerState extends State<SstFieldReportCompanyPicker>{
  late final String user=AppDatabase.activeUserId;
  late final Future<List<Company>> companies=AppDatabase.instance.getCompanies();
- bool get authorized=>user.isNotEmpty&&user==AppDatabase.activeUserId&&AuthService.isSignedIn;
+ bool get authorized=>user.isNotEmpty&&user==AppDatabase.activeUserId&&AuthService.isSignedIn
+   &&(AuthService.isAdmin||AuthService.currentUser?.role.toLowerCase()=='tecnico');
  @override Widget build(BuildContext context)=>Scaffold(
   appBar:AppBar(title:const Text('Central de Relatórios SST')),
   body:FutureBuilder<List<Company>>(future:companies,builder:(context,snapshot){
@@ -70,13 +71,45 @@ class _SstFieldReportCompanyPickerState extends State<SstFieldReportCompanyPicke
 /// Entrada única, vinculada à empresa atual, sem criar base de dados paralela.''')
 home='screens/home_screen.dart'
 add_import(home,"import 'quick_visit_screen.dart';","import 'sst_report_center_screen.dart';")
-replace(home,"    _ModuleData(\n      title: 'Central de documentos',", """    if(sstWebFoundation.kIsWeb && AuthService.isSignedIn)
+replace(home,"  List<_ModuleData> get _modules => [", """  bool get _showWebFieldReports=>sstWebFoundation.kIsWeb&&AuthService.isSignedIn
+      &&(AuthService.isAdmin||AuthService.currentUser?.role.toLowerCase()=='tecnico');
+
+  List<_ModuleData> get _modules => [""")
+# Append the new module: keep every original tile at its existing index in
+# the scrollable sidebar, and never push checklist/history tiles further down.
+replace(home,"  ];\n\n  List<_ModuleData> get _desktopMainModules", """    if(_showWebFieldReports)
       _ModuleData(title:'Central de Relatórios SST',tutorialId:'structured_reports',
         subtitle:'Modelos técnicos, investigação guiada e documentos operacionais',
         icon:Icons.library_books_outlined,color:AuditarBrand.greenDark,
         page:()=>const SstFieldReportCompanyPicker()),
-    _ModuleData(
-      title: 'Central de documentos',""")
+  ];
+
+  List<_ModuleData> get _desktopMainModules""")
+# In the compact/mobile workspace give a visible, independent route to the
+# picker without inserting an item into the old navigation sequence.
+replace(home,"        Card(\n          child: ListTile(\n            leading: const Icon(Icons.forum_outlined),", """        if(_showWebFieldReports)
+          Card(child:ListTile(
+            leading:const Icon(Icons.library_books_outlined),
+            title:const Text('Central de Relatórios SST'),
+            subtitle:const Text('Modelos técnicos e investigação guiada'),
+            trailing:const Icon(Icons.chevron_right),
+            onTap:()=>_open(const SstFieldReportCompanyPicker()),
+          )),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.forum_outlined),""")
+# Desktop: independent accessible action inside the existing main banner.
+# The sidebar stays at its original height and order.
+replace(home,"                          const Text(\n                            'Carteira geral com prioridades de todas as empresas',", """                          if(_showWebFieldReports)...[
+                            FilledButton.tonalIcon(
+                              onPressed:()=>_open(const SstFieldReportCompanyPicker()),
+                              icon:const Icon(Icons.library_books_outlined),
+                              label:const Text('Central de Relatórios SST'),
+                            ),
+                            const SizedBox(height:8),
+                          ],
+                          const Text(
+                            'Carteira geral com prioridades de todas as empresas',""")
 pdf='services/sst_report_center_pdf.dart'
 add_import(pdf,"import 'dart:typed_data';","import 'package:flutter/foundation.dart' show kIsWeb;\nimport 'sst_field_web_media_v1.dart';")
 replace(pdf,'static Future<pw.MemoryImage?> _storedImage(String path) async {','static Future<pw.MemoryImage?> _storedImage(String path,SstFieldWebMedia? webMedia) async {')

@@ -49,7 +49,9 @@ jobs:
           python3 tools/patch_original_web_publication_media_v1.py original-app
           python3 tools/patch_original_web_target_v1.py original-app
           python3 tools/patch_original_web_publication_media_management_v1.py original-app
+          cp original-app/lib/screens/home_screen.dart pre-field-reports-home.dart
           python3 tools/patch_original_web_field_reports_v1.py original-app
+          python3 tools/test_original_web_field_reports_navigation_v1.py pre-field-reports-home.dart original-app/lib/screens/home_screen.dart
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -84,6 +86,7 @@ jobs:
           page.write_text(s.replace('</head>','<script>window.dartPdfJsBaseUrl = "/assets/pdfjs-6.2.108/";</script>\\n</head>'))
           PY
       - name: Package for the homologation target only
+        id: package
         run: |
           set -euo pipefail
           rm -f original-app/build/web/.last_build_id
@@ -110,6 +113,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.package.outcome == 'success' }}
         with:
           name: sst-fly-homologacao-web-candidate
           path: |
