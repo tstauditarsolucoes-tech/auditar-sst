@@ -272,11 +272,11 @@ try{
   await pressLabel('Marcar todos como conforme');
   await waitUntil(async()=>/Sim, marcar todos/.test((await collect()).join(' ')),15,'Bulk answer confirmation missing');
   await pressLabel('Sim, marcar todos');
+  await waitUntil(async()=>/7 de 7 itens respondidos/.test((await collect()).join(' ')),20,'Original checklist did not mark all seven synthetic answers');
   await capture('answers-selected');
-  await pressLabel('Continuar para assinaturas');
-  const afterReview=await collect();
-  if(/Revisar antes de finalizar/.test(afterReview.join(' ')))await pressLabel('Continuar');
-  await waitUntil(()=>pushes.some(x=>x.table==='answers'&&x.payload.inspection_id===inspection.id),110,'Answered checklist did not sync to central');
+  // Explicit native draft save, independent of final signature workflow.
+  await pressLabel('Salvar agora');
+  await waitUntil(()=>new Set(pushes.filter(x=>x.table==='answers'&&x.payload.inspection_id===inspection.id).map(x=>x.id)).size===7,110,'Seven answered checklist items did not sync to central');
   await capture('answers-synced');
   report.pushes=pushes.map(({table,id,companyId,localVersion,serverVersion})=>({table,id,companyId,localVersion,serverVersion}));
   console.log('SYNTHETIC_ORIGINAL_INSPECTION_SYNC_OK',JSON.stringify({inspection:inspection.id,answers:pushes.filter(x=>x.table==='answers').length}));
