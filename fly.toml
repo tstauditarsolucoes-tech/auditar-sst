@@ -3,6 +3,8 @@ primary_region = "iad"
 [build]
   dockerfile = "fly_sst_prod/Dockerfile"
 [env]
+  SST_TECH_WEB_PREVIEW = "true"
+  SST_WEB_CANDIDATE_COMMIT = "c24197cf018af26ceecc34d99d07250f2e4f43e3"
   SST_ENVIRONMENT = "homologacao"
   SST_NATIVE_ENABLED = "false"
   NEON_BRANCH_ID = "br-snowy-lab-besdjf1f"
