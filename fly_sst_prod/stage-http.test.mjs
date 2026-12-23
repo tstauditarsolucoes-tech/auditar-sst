@@ -11,9 +11,9 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='bbbbbbbb-bbbb-4bbb-b
 const token='fixture.token.signature',subject='fixture-tech';
 const profile={ok:true,account:subject,name:'Fixture',role:'tecnico',companies:[{id:company,role:'technician',legacyId:'company-fixture'}]};
 const goodHeaders={host:new URL(ORIGIN).host,'fly-client-ip':'192.0.2.10'};
-async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false}={}){
+async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowPublication=false}={}){
  const ips=new WeakMap();
- const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin});
+ const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowPublication}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin,allowPublication});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const request=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{...goodHeaders,...headers,...(body?{'content-length':Buffer.byteLength(body)}:{})}},res=>{
@@ -170,4 +170,42 @@ test('ADM evidence routes forward only explicit JSON review and verified private
  },{allowAdmin:true,allowClientMedia:true,storageProbe:async()=> 'ready'});
  await within(async()=> 'ready',handle,async request=>assert.equal((await request(photo)).status,503),{allowAdmin:true,allowClientMedia:true,storageProbe:async()=> 'blocked'});
  await within(async()=> 'ready',handle,async request=>assert.equal((await request(review,{method:'POST',headers:{'content-type':'application/json'},body})).status,503));
+});
+
+test('original publication is gated independently, tenant-scoped and idempotent; no implicit publication on push',async()=>{
+ const route='/api/v1/companies/'+company+'/sync/publish-inspection',url=route+'?epoch='+EPOCH;
+ const auth={login:async()=>null,verify:async t=>t===token?subject:t==='fixture.client.token'?'fixture-client':null};
+ const operations=new Map();let published=0;
+ const handle=createIdentityRoutes({origin:ORIGIN,syncEpoch:EPOCH,allowSync:true,allowPublication:true,auth,limitLogin:async()=>true,
+  transaction:async(s,fn)=>fn(async(sql,args)=>{
+   if(sql.includes('device_session'))return {rows:[{result:s===subject?profile:{...profile,account:'fixture-client',role:'cliente',companies:[{id:company,role:'client'}]}}]};
+   if(!sql.includes('publish_synced_inspection'))throw Error('unexpected query');
+   assert.equal(s,subject);assert.equal(args[0],company);
+   if(args[2]!==12)throw Object.assign(Error('version conflict'),{code:'23514'});
+   const previous=operations.get(args[5]);
+   if(previous&&previous.hash!==args[6])throw Object.assign(Error('operation conflict'),{code:'23505'});
+   if(!previous){published++;operations.set(args[5],{hash:args[6],result:{ok:true,status:'published',inspectionId:other,findings:1}});}
+   return {rows:[{result:operations.get(args[5]).result}]};
+  })});
+ const body={recordId:'inspection-fixture',serverVersion:12,inspection:{title:'Vistoria de teste',site:'QA',inspectedAt:'2026-12-22T20:00:00Z'},findings:[{recordId:'finding-fixture',serverVersion:3,title:'Achado',description:'Descrição',priority:'high'}],operation_id:other};
+ const headers={authorization:'Bearer '+token,'content-type':'application/json'};
+ const post=(request,path,b=body,h=headers)=>request(path,{method:'POST',headers:h,body:JSON.stringify(b)});
+ await within(async()=> 'ready',handle,async request=>{
+  assert.equal((await request('/api/health')).data.stage,'identity_sync_client_panel_publication');
+  assert.equal((await request(url)).status,405);
+  assert.equal((await post(request,url,body,{'content-type':'application/json'})).status,401);
+  assert.equal((await post(request,url,body,{...headers,authorization:'Bearer fixture.client.token'})).status,403);
+  assert.equal((await post(request,url.replace(company,other))).status,403);
+  assert.equal((await post(request,route+'?epoch=sst-old-epoch-12345')).status,409);
+  assert.equal((await post(request,url+'&epoch='+EPOCH)).status,400);
+  assert.equal((await post(request,url,{...body,serverVersion:11})).status,409);
+  assert.equal((await post(request,url,{...body,findings:[...body.findings,...body.findings]})).status,400);
+  assert.equal((await request(url,{method:'POST',headers,body:'x'.repeat(490001)})).status,413);
+  assert.equal(published,0);
+  const first=await post(request,url);assert.equal(first.status,200);assert.equal(first.data.status,'published');
+  const retry=await post(request,url);assert.deepEqual(retry.data,first.data);assert.equal(published,1);
+  assert.equal((await post(request,url,{...body,inspection:{...body.inspection,title:'Alterado'}})).status,409);
+  assert.equal(published,1);
+ },{allowClientPanel:true,allowPublication:true});
+ await within(async()=> 'ready',handle,async request=>assert.equal((await post(request,url)).status,503),{allowClientPanel:true});
 });

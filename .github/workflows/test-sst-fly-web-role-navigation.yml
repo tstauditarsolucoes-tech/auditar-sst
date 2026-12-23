@@ -1,0 +1,80 @@
+name: SST - Fly Web original synthetic role navigation
+on:
+  push:
+    branches: ['feature/sst-web-fly-20261222']
+    paths:
+      - 'tools/qa_fly_web_role_trigger.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  role:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ['admin','tecnico']
+    env:
+      QA_ROLE: ${{ matrix.role }}
+      SOURCE_RUN: '51217273685'
+      SOURCE_SHA: '68ca5a49d3d623435f99d3dbe09e9491dbfa88a1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify exact successfully built artifact and evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > source-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?per_page=100" > source-artifacts.json
+          python3 - <<'PY'
+          import os,json
+          r=json.load(open('source-run.json'))
+          assert r['head_sha']==os.environ['SOURCE_SHA'] and r['head_branch']=='feature/sst-web-fly-20261222'
+          assert r['status']=='completed' and r['conclusion']=='success'
+          artifacts=json.load(open('source-artifacts.json'))['artifacts']
+          with open('source-assets.txt','w') as f:
+              for name,filename in [('web-original-fly-CANDIDATE-LOGIN-ONLY','candidate.zip'),('web-original-fly-evidence','evidence.zip')]:
+                  found=[a for a in artifacts if a['name']==name and not a['expired']]
+                  assert len(found)==1 and found[0]['digest'].startswith('sha256:')
+                  a=found[0]
+                  f.write(str(a['id'])+' '+a['digest'][7:]+' '+filename+'\n')
+          PY
+          while read -r id digest filename; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$filename"
+            echo "$digest  $filename" | sha256sum -c -
+          done < source-assets.txt
+          python3 - <<'PY'
+          import zipfile,stat
+          from pathlib import PurePosixPath
+          for filename,target in [('candidate.zip','approved-static'),('evidence.zip','source-evidence')]:
+              with zipfile.ZipFile(filename) as z:
+                  assert sum(i.file_size for i in z.infolist())<200*1024*1024
+                  for i in z.infolist():
+                      p=PurePosixPath(i.filename)
+                      assert not p.is_absolute() and '..' not in p.parts and '\\' not in i.filename
+                      assert not stat.S_ISLNK(i.external_attr>>16)
+                  z.extractall(target)
+          PY
+          cp source-evidence/web-package-manifest.json web-package-manifest.json
+          python3 tools/package_original_fly_web_v1.py --verify approved-static --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - name: Run actual original screens with local API fixture only
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          mkdir -p role-evidence
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout qa-key.pem -out qa-cert.pem -days 1 -subj '/CN=auditar-sst-prod.fly.dev' -addext 'subjectAltName=DNS:auditar-sst-prod.fly.dev' 2>/dev/null
+          node tools/test_fly_original_role_navigation_v1.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fly-original-role-${{ matrix.role }}
+          path: role-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+# No deployment, no production traffic, no real credentials or data.
