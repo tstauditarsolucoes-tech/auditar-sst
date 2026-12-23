@@ -43,6 +43,8 @@ jobs:
           flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-prod.fly.dev --dart-define=SST_NEON_EPOCH=sst-producao-limpa-20261222 --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true
       - name: Package and validate original artifact
         run: |
+          # Flutter's local Linux build marker is not a Web runtime asset.
+          rm -f original-app/build/web/.last_build_id
           python3 tools/package_original_fly_web_v1.py --source original-app/build/web --destination approved-static --commit "$SOURCE_SHA" > web-package-manifest.json
           python3 tools/package_original_fly_web_v1.py --verify approved-static --manifest web-package-manifest.json --commit "$SOURCE_SHA"
       - uses: actions/upload-artifact@v4
