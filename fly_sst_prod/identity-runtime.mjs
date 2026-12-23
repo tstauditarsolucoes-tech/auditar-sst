@@ -19,7 +19,7 @@ const methods=new Map([
  ['/api/v1/panels/client/login','POST'],
  ['/api/v1/cipa/member/login','POST']
 ]);
-const syncPath=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/sync\/(pull|push|publish-inspection)$/;
+const syncPath=/^\/api\/v1\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/sync\/(pull|push|publish-inspection|publication-preview)$/;
 const loginPaths=new Set([...methods].filter(([,m])=>m==='POST').map(([p])=>p));
 const fail=(status,error)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export function identityRoute(path,method){return methods.get(path)===method;}
@@ -30,9 +30,9 @@ export function stageRouteMethod(path,allowSync=false,allowMedia=false,requested
  if(allowClientPanel&&clientPanelIsPath(path,allowClientMedia))return clientPanelRouteMethod(path,requestedMethod,allowClientMedia);
  if(allowMedia&&isOriginalMediaPath(path))return requestedMethod==='PUT'?'PUT':'GET';
  const sync=allowSync&&syncPath.exec(path);
- return methods.get(path)??(sync&&(sync[2]!=='publish-inspection'||allowPublication===true)?(sync[2]==='pull'?'GET':'POST'):null);
+ return methods.get(path)??(sync&&(!['publish-inspection','publication-preview'].includes(sync[2])||allowPublication===true)?(sync[2]==='pull'?'GET':'POST'):null);
 }
-export function stageBodyLimit(path){return syncPath.exec(path)?.[2]==='publish-inspection'?490000:adminEvidencePath(path)?24576:firstAccessPath(path)?4096:path==='/api/v1/panels/login'?8192:(path.endsWith('/permissions')||path.endsWith('/archive'))&&adminPanelPath(path)?4096:adminNativePath(path)?16384:clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
+export function stageBodyLimit(path){return syncPath.exec(path)?.[2]==='publication-preview'?4096:syncPath.exec(path)?.[2]==='publish-inspection'?490000:adminEvidencePath(path)?24576:firstAccessPath(path)?4096:path==='/api/v1/panels/login'?8192:(path.endsWith('/permissions')||path.endsWith('/archive'))&&adminPanelPath(path)?4096:adminNativePath(path)?16384:clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
 function validQuery(url,sync){
  if(!sync)return !url.search;
  const keys=sync[2]==='pull'?['epoch','sinceVersion','limit']:['epoch'];
@@ -43,7 +43,7 @@ function validQuery(url,sync){
 // passing requests to them. Same existing protocol and payloads for every app.
 export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null,allowClientMedia=false,adminPanel=null,firstAccess=null,allowPublication=false,allowWebCompanyEnrollment=false}){
  const input={...auth,transaction,limitLogin};
- const native=createNativeRouter({...input,syncEpoch,allowWebSync:allowSync===true,allowCompanyCreate:typeof adminPanel==='function',allowUserRead:typeof adminPanel==='function',allowRegistrationWrite:typeof adminPanel==='function',allowWebCompanyEnrollment:allowWebCompanyEnrollment===true});
+ const native=createNativeRouter({...input,syncEpoch,allowWebSync:allowSync===true,allowCompanyCreate:typeof adminPanel==='function',allowUserRead:typeof adminPanel==='function',allowRegistrationWrite:typeof adminPanel==='function',allowWebCompanyEnrollment:allowWebCompanyEnrollment===true,allowPublicationPreview:allowPublication===true});
  const client=createClientLoginRouter({...input,unifiedAdminProfile:typeof adminPanel==='function'?requireAdminProfile:null});
  const cipa=createCipaMemberRouter(input);
  return async request=>{
