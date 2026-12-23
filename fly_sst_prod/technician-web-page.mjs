@@ -32,7 +32,7 @@ export function originalTechnicianWeb(root,manifest,commit){
     if(!['assets','canvaskit','icons'].includes(name.split('/')[0])||name.split('/').some(p=>p.startsWith('.')||!/^[A-Za-z0-9_. -]+$/.test(p)))throw Error('technician_web_asset_invalid');
     walk(name);continue;
    }
-   if(!stat.isFile()||!validName(name)||!Object.hasOwn(manifest.sha256,name)||stat.size<1||stat.size>maxFile||(total+=stat.size)>maxAll)throw Error('technician_web_asset_invalid');
+   if(!stat.isFile()||!validName(name)||!Object.hasOwn(manifest.sha256,name)||(name==='flutter_service_worker.js'?stat.size!==0:stat.size<1)||stat.size>maxFile||(total+=stat.size)>maxAll)throw Error('technician_web_asset_invalid');
    const data=readFileSync(filename);
    if(createHash('sha256').update(data).digest('hex')!==manifest.sha256[name])throw Error('technician_web_checksum_mismatch');
    if(name==='main.dart.js'&&(!data.includes(ORIGIN)||!data.includes(EPOCH)||data.includes('ORIGINAL_WEB_SQLITE_REOPEN_OK')))throw Error('technician_web_wrong_build');

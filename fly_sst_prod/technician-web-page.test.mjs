@@ -13,7 +13,7 @@ function fixture(){
  mkdirSync(join(root,'assets'));mkdirSync(join(root,'canvaskit'));
  const contents={'index.html':'<!doctype html><base href="/"><title>Auditar SST TEST</title>','flutter_bootstrap.js':'synthetic loader',
   'main.dart.js':ORIGIN+' '+EPOCH,'sqlite3.wasm':'synthetic wasm','sqflite_sw.js':'synthetic worker',
-  'assets/AssetManifest.bin':'synthetic manifest','canvaskit/canvaskit.js.symbols':'synthetic debugging'};
+  'flutter_service_worker.js':'','assets/AssetManifest.bin':'synthetic manifest','canvaskit/canvaskit.js.symbols':'synthetic debugging'};
  const manifest={project:APP,origin:ORIGIN,commit,sha256:{}};
  for(const [name,value] of Object.entries(contents)){
   writeFileSync(join(root,name),value);manifest.sha256[name]=createHash('sha256').update(value).digest('hex');
@@ -30,6 +30,7 @@ test('the original technical site gets root and assets, without replacing the cl
   const rootPage=await fetch(base+'/',{redirect:'manual'});
   assert.equal(rootPage.status,200);assert.match(await rootPage.text(),/Auditar SST TEST/);
   const wasm=await fetch(base+'/sqlite3.wasm');assert.equal(wasm.headers.get('content-type'),'application/wasm');assert.equal(await wasm.text(),'synthetic wasm');
+  const noWorker=await fetch(base+'/flutter_service_worker.js');assert.equal(noWorker.status,200);assert.equal(await noWorker.text(),'');
   const head=await fetch(base+'/main.dart.js',{method:'HEAD'});assert.equal(head.status,200);assert.equal(await head.text(),'');
   assert.equal(await (await fetch(base+'/cliente')).text(),'client remains');
   assert.equal(await (await fetch(base+'/primeiro-acesso')).text(),'first access remains');
@@ -56,5 +57,17 @@ test('bad origin, exact commit, unexpected entries, symlinks, tampering and diag
   writeFileSync(join(root,'main.dart.js'),diagnostic);
   manifest.sha256['main.dart.js']=createHash('sha256').update(diagnostic).digest('hex');
   assert.throws(check,/wrong_build/);
+ }finally{rmSync(root,{force:true,recursive:true});}
+});
+
+test('only the exact empty Flutter service worker marker is accepted; active workers and other empty runtime assets are refused',()=>{
+ const {root,manifest}=fixture(),check=()=>originalTechnicianWeb(root,manifest,commit);
+ const set=(name,value)=>{writeFileSync(join(root,name),value);manifest.sha256[name]=createHash('sha256').update(value).digest('hex');};
+ try{
+  assert.doesNotThrow(check);
+  set('flutter_service_worker.js','self.addEventListener("fetch",()=>{});');
+  assert.throws(check,/asset_invalid/);
+  set('flutter_service_worker.js','');assert.doesNotThrow(check);
+  set('sqlite3.wasm','');assert.throws(check,/asset_invalid/);
  }finally{rmSync(root,{force:true,recursive:true});}
 });

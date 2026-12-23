@@ -4,6 +4,7 @@ on:
     branches: ['feature/sst-web-fly-20261222']
     paths:
       - 'tools/qa_fly_web_role_trigger.json'
+      - '.github/workflows/test-sst-fly-web-role-navigation.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,8 +19,8 @@ jobs:
         role: ['admin','tecnico']
     env:
       QA_ROLE: ${{ matrix.role }}
-      SOURCE_RUN: '51217273685'
-      SOURCE_SHA: '68ca5a49d3d623435f99d3dbe09e9491dbfa88a1'
+      SOURCE_RUN: '51229534342'
+      SOURCE_SHA: '2a8ac777689c1078a757d9c2734762a2215bdf00'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -30,12 +31,16 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > source-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > source-jobs.json
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?per_page=100" > source-artifacts.json
           python3 - <<'PY'
           import os,json
           r=json.load(open('source-run.json'))
           assert r['head_sha']==os.environ['SOURCE_SHA'] and r['head_branch']=='feature/sst-web-fly-20261222'
-          assert r['status']=='completed' and r['conclusion']=='success'
+          assert r['status']=='completed'
+          jobs={j['name']:j['conclusion'] for j in json.load(open('source-jobs.json'))['jobs']}
+          assert all(jobs.get(n)=='success' for n in ['catalog','windows','web-runtime','web-candidate'])
+          assert all(result=='success' or (name.startswith('role-navigation (') and result=='failure') for name,result in jobs.items())
           artifacts=json.load(open('source-artifacts.json'))['artifacts']
           with open('source-assets.txt','w') as f:
               for name,filename in [('web-original-fly-CANDIDATE-LOGIN-ONLY','candidate.zip'),('web-original-fly-evidence','evidence.zip')]:
