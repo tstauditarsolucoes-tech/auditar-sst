@@ -20,9 +20,9 @@ test('TLS strict, role and production endpoint pinned',()=>{
 });
 test('database probe fails closed, closes connection, and never writes application records',async()=>{
  let ended=0,queries=[];
- const mock=(permissions,installed,anonymousCode='42501',receipt=true,panel=true,clientMedia=true,admin=true,publication=true,webEnrollment=true)=>class{
+ const mock=(permissions,installed,anonymousCode='42501',receipt=true,panel=true,clientMedia=true,admin=true,publication=true,webEnrollment=true,publicationMedia=true)=>class{
   constructor(o){assert.equal(o.ssl.rejectUnauthorized,true);}
-  async connect(){return {query:async sql=>{queries.push(sql);if(sql.includes('device_session() AS result')){if(anonymousCode)throw Object.assign(Error('denied'),{code:anonymousCode});return {rows:[{result:{ok:true}}]};}return {rows:sql.includes('restricted_role')?[permissions]:sql.includes('tables_ok')?[installed]:sql.includes('web_enrollment_permissions')?[{web_enrollment_permissions:webEnrollment}]:sql.includes('publication_permissions')?[{publication_permissions:publication}]:sql.includes('receipt_private')?[{receipt_private:receipt}]:sql.includes('panel_permissions')?[{panel_permissions:panel}]:sql.includes('archive_permissions')?[{archive_permissions:true}]:sql.includes('client_media_permissions')?[{client_media_permissions:clientMedia}]:sql.includes('admin_permissions')?[{admin_permissions:admin}]:[]};},release(){}};}
+  async connect(){return {query:async sql=>{queries.push(sql);if(sql.includes('device_session() AS result')){if(anonymousCode)throw Object.assign(Error('denied'),{code:anonymousCode});return {rows:[{result:{ok:true}}]};}return {rows:sql.includes('restricted_role')?[permissions]:sql.includes('tables_ok')?[installed]:sql.includes('web_enrollment_permissions')?[{web_enrollment_permissions:webEnrollment}]:sql.includes('publication_media_permissions')?[{publication_media_permissions:publicationMedia}]:sql.includes('publication_permissions')?[{publication_permissions:publication}]:sql.includes('receipt_private')?[{receipt_private:receipt}]:sql.includes('panel_permissions')?[{panel_permissions:panel}]:sql.includes('archive_permissions')?[{archive_permissions:true}]:sql.includes('client_media_permissions')?[{client_media_permissions:clientMedia}]:sql.includes('admin_permissions')?[{admin_permissions:admin}]:[]};},release(){}};}
   async end(){ended++;}
  };
  assert.equal(await productionDatabaseState(env,mock(good,schema)),'ready');
@@ -42,7 +42,9 @@ test('database probe fails closed, closes connection, and never writes applicati
  assert.equal(await productionDatabaseState({...env,SST_TECH_PUBLICATION_STAGE:'true'},mock(good,schema,'42501',true,true,true,true,false)),'blocked');
  assert.equal(await productionDatabaseState({...env,SST_TECH_WEB_ENROLL_STAGE:'true'},mock(good,schema)),'ready');
  assert.equal(await productionDatabaseState({...env,SST_TECH_WEB_ENROLL_STAGE:'true'},mock(good,schema,'42501',true,true,true,true,true,false)),'blocked');
- assert.equal(ended,16);
+ assert.equal(await productionDatabaseState({...env,SST_TECH_PUBLICATION_MEDIA_STAGE:'true'},mock(good,schema)),'ready');
+ assert.equal(await productionDatabaseState({...env,SST_TECH_PUBLICATION_MEDIA_STAGE:'true'},mock(good,schema,'42501',true,true,true,true,true,true,false)),'blocked');
+ assert.equal(ended,18);
  assert.equal(queries.some(q=>/^\s*(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i.test(q)),false);
 });
 test('public health shows only database state; operational routes never execute',async()=>{
