@@ -189,6 +189,8 @@ test('original unified ADM bridge lists real companies, saves using native contr
   if(path.startsWith('/api/v1/device/admin/company-directory?'))return Response.json({ok:true,items:[p]});
   if(path==='/api/v1/device/companies'||path==='/api/v1/device/companies/'+id)return Response.json({ok:true,company:p});
   if(path==='/api/v1/panels/admin/companies/'+id)return Response.json({ok:true,data:{ok:true,company:{...p,nonConformities:[],inspections:[]}}});
+  if(path==='/api/v1/panels/admin/companies/'+id+'/findings/'+other+'/correction-evidence')return Response.json({ok:true,companyId:id,findingId:other,items:[{id:correction,status:'pending',description:'Fixture',photos:[]}]});
+  if(path==='/api/v1/panels/admin/companies/'+id+'/findings/'+other+'/correction-evidence/'+correction+'/review'){const d=JSON.parse(opts.body);return Response.json({ok:true,companyId:id,findingId:other,correctionId:correction,decision:d.decision,findingStatus:d.decision==='approved'?'resolved':'open'});}
   if(path==='/api/v1/panels/admin/companies/'+id+'/archive')return Response.json({ok:true,companyId:id,archived:JSON.parse(opts.body).archived,changed:true});
   if(path==='/api/v1/panels/admin/client-users/'+id+'/permissions')return Response.json({ok:true,id,clientPermissions:JSON.parse(opts.body)});
   if(path==='/api/v1/device/admin/technicians/'+id)return Response.json({ok:true,id,role:'tecnico',editable:true,name:'Técnico QA',active:true,companyIds:[id]});
@@ -203,6 +205,10 @@ test('original unified ADM bridge lists real companies, saves using native contr
  const data={name:p.name,cnpj:null,city:p.city,uf:p.uf};
  await call('clientPortalAdminCompanySave',[token,null,{...data,legacyId:'fixture'}]);assert.equal(calls.at(-1).method,'POST');
  await call('clientPortalAdminCompanySave',[token,id,data]);assert.equal(calls.at(-1).method,'PUT');
+ const detail=await call('clientPortalAdminEvidenceDetail',[token,id,other,correction]);assert.equal(detail.correction.id,correction);
+ const decision={operationId:correction,decision:'approved',reason:'Conferida',confirmed:true};
+ assert.equal((await call('clientPortalAdminReviewEvidence',[token,id,other,correction,decision])).findingStatus,'resolved');assert.deepEqual(calls.at(-1).body,decision);
+ await assert.rejects(call('clientPortalAdminReviewEvidence',[token,id,other,correction,{...decision,confirmed:false}]));
  const permissions={indicadores:true,naoConformidades:true,acoesCorretivas:true,relatorios:true,enviarEvidencia:false,tratativas:false};
  await call('clientPortalAdminSaveClientPermissions',[token,id,permissions]);assert.equal(calls.at(-1).method,'PUT');assert.deepEqual(calls.at(-1).body,permissions);
  assert.equal((await call('clientPortalAdminArchivePanel',[token,id,'Motivo'])).archived,true);assert.deepEqual(calls.at(-1).body,{archived:true,reason:'Motivo'});

@@ -53,6 +53,9 @@ test('admin preview is separately built with original navigation and unified rol
  assert.ok(admin.includes('Arquivar painel'));
  assert.ok(admin.includes('Restaurar painel'));
  assert.ok(admin.includes('previewArchivePanel'));
+ assert.ok(admin.includes('previewReviewCorrection'));
+ assert.ok(admin.includes('Conferir evidência'));
+ assert.ok(admin.includes('Registrar decisão'));
  assert.ok(!admin.includes('google.script.run'));
  assert.ok(html.includes('allowAdminPreview:false'));
  assert.equal(typeof originalPortalPage(admin),'function');

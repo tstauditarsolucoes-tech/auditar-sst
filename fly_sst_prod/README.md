@@ -289,3 +289,28 @@ técnico e cliente não conseguiram alterar o estado. Dois eventos
 administrativos foram registrados; nenhuma empresa real foi arquivada.
 A publicação continua sendo uma prévia; a autenticação real da conta
 administrativa e o teste interativo com uma empresa real estão pendentes.
+
+### Validação de correções na Central ADM
+
+A consulta original de correções pendentes agora abre a conferência do
+registro, com a descrição, referência da ocorrência, fotos antes/depois
+quando presentes e decisão explícita. As fotos são lidas somente pelas
+rotas privadas de mídia, com verificação de escopo, tamanho e hash R2;
+a interface não autoriza a decisão quando uma foto registrada falha
+ao carregar. Correções originais exclusivamente textuais continuam
+disponíveis para análise.
+
+A ação de revisão reutiliza a rotina central existente review_correction,
+não cria tabela, função SQL ou outro serviço. O fluxo central pré-existente
+conclui a NC ao aprovar e reabre a NC ao devolver, ao contrário da antiga
+revisão de evidência isolada do Apps Script. Esses efeitos aparecem
+explicitamente na confirmação; devolver exige motivo. A operação usa
+o UUID idempotente original e a auditoria do banco. Apenas administrador
+global com sessão de dispositivo ativa é admitido no caminho web de ADM.
+
+Na base isolada de verificação, as decisões sobre duas correções
+sintéticas fecharam a ocorrência aprovada e reabriram a devolvida,
+repetir a mesma operação não duplicou a decisão, e cliente/anônimo
+foram negados. Os testes locais cobrem identidade, escopo, transporte,
+limites, mídia privada e o adaptador original. Nenhum registro de
+produção foi criado nem alterado; falta o teste interativo autenticado.

@@ -69,6 +69,18 @@ export function createPortalBridge(fetcher,revoked,makeId=()=>crypto.randomUUID(
    if(name==='clientPortalAdminStats')return session.adminRead('stats');
    if(name==='clientPortalAdminUsers')return {ok:true,users:await session.adminRead('client-users'),staff:await session.adminUsers()};
    if(name==='clientPortalAdminPendingValidations')return session.adminRead('pending');
+   if(name==='clientPortalAdminEvidenceDetail'){
+    const rows=await session.adminCorrectionList(id,topic),row=rows.find(x=>x.id===input);
+    if(!row)throw Error('Correção não encontrada.');
+    return {ok:true,correction:row};
+   }
+   if(name==='clientPortalAdminEvidencePhoto'){
+    const blob=await session.adminCorrectionPhoto(id,topic,input,evidence);
+    const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';
+    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return {ok:true,mimeType:'image/jpeg',base64:btoa(binary)};
+   }
+   if(name==='clientPortalAdminReviewEvidence')return session.adminReviewCorrection(id,topic,input,evidence);
    if(name==='clientPortalAdminArchivedPanels')return session.adminRead('archived');
    if(name==='clientPortalAdminArchivePanel')return session.adminArchivePanel(id,true,topic??'');
    if(name==='clientPortalAdminRestorePanel')return session.adminArchivePanel(id,false,'');

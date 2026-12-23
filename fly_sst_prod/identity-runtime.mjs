@@ -8,7 +8,7 @@ import {createCipaMemberRouter} from '../central_neon/cipa-member-router.mjs';
 import {productionConfig,productionPostgresOptions,AUTH_BASE,ORIGIN,EPOCH} from './config.mjs';
 import {createProductionMediaRoute,isOriginalMediaPath} from './production-media-runtime.mjs';
 import {createClientPanelStage,clientPanelRouteMethod,clientPanelIsPath,clientPanelBodyLimit,validClientPanelQuery} from './client-panel-runtime.mjs';
-import {adminPanelPath,adminNativePath,adminRouteMethod,validAdminQuery,createAdminPanelStage,requireAdminProfile} from './admin-panel-runtime.mjs';
+import {adminPanelPath,adminEvidencePath,adminNativePath,adminRouteMethod,validAdminQuery,createAdminPanelStage,requireAdminProfile} from './admin-panel-runtime.mjs';
 import {firstAccessPath,createFirstAccessStage} from './first-access-runtime.mjs';
 import {MAX_MEDIA_BYTES} from '../central_neon/private-media.mjs';
 const authOrigin=new URL(AUTH_BASE).origin;
@@ -32,7 +32,7 @@ export function stageRouteMethod(path,allowSync=false,allowMedia=false,requested
  const sync=allowSync&&syncPath.exec(path);
  return methods.get(path)??(sync?(sync[2]==='pull'?'GET':'POST'):null);
 }
-export function stageBodyLimit(path){return firstAccessPath(path)?4096:path==='/api/v1/panels/login'?8192:(path.endsWith('/permissions')||path.endsWith('/archive'))&&adminPanelPath(path)?4096:adminNativePath(path)?16384:clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
+export function stageBodyLimit(path){return adminEvidencePath(path)?24576:firstAccessPath(path)?4096:path==='/api/v1/panels/login'?8192:(path.endsWith('/permissions')||path.endsWith('/archive'))&&adminPanelPath(path)?4096:adminNativePath(path)?16384:clientPanelIsPath(path,true)?clientPanelBodyLimit(path):isOriginalMediaPath(path)?MAX_MEDIA_BYTES:loginPaths.has(path)?8192:900000;}
 function validQuery(url,sync){
  if(!sync)return !url.search;
  const keys=sync[2]==='pull'?['epoch','sinceVersion','limit']:['epoch'];
@@ -93,7 +93,7 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
   const allowClientMedia=env.SST_CLIENT_MEDIA_STAGE==='true';
   if(allowClientMedia&&env.SST_CLIENT_PANEL_STAGE!=='true')throw Error('client_media_requires_panel');
   const clientPanel=env.SST_CLIENT_PANEL_STAGE==='true'?createClientPanelStage({verify:auth.verify,transaction,mediaOptions:allowClientMedia?{env,binding:mediaBinding}:null}):null;
-  const adminPanel=env.SST_ADMIN_PANEL_STAGE==='true'?createAdminPanelStage({verify:auth.verify,transaction}):null;
+  const adminPanel=env.SST_ADMIN_PANEL_STAGE==='true'?createAdminPanelStage({verify:auth.verify,transaction,mediaOptions:allowClientMedia?{env,binding:mediaBinding}:null}):null;
   const firstAccess=env.SST_FIRST_ACCESS_STAGE==='true'?createFirstAccessStage({baseUrl:AUTH_BASE,origin:ORIGIN,emailDigest:env.SST_FIRST_ACCESS_EMAIL_SHA256,subject:env.SST_FIRST_ACCESS_SUBJECT,transaction,limitLogin,fetcher}):null;
   return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess}),close:()=>pool.end()};
  }catch(e){void pool.end();throw e;}

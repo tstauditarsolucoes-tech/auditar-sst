@@ -2,7 +2,7 @@
 // No cookie auth, no CORS wildcard, no forwarding raw proxy headers or secrets.
 import {createHash} from 'node:crypto';
 import {clientMediaIsBinary} from './client-panel-media-runtime.mjs';
-import {adminJsonPut} from './admin-panel-runtime.mjs';
+import {adminJsonPut,adminEvidenceBinary} from './admin-panel-runtime.mjs';
 import {isIP} from 'node:net';
 import {ORIGIN} from './config.mjs';
 import {isOriginalMediaPath} from './production-media-runtime.mjs';
@@ -78,7 +78,7 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
     if(!/^[0-9a-f]{64}$/.test(digest??'')||size!==String(bytes.length)||bytes.length<1||bytes.length>3145728||!/^attachment; filename="auditar-media\.(jpg|png|webp|pdf)"$/.test(disposition??''))return fail(503,'media_unavailable');
     res.setHeader('Content-Type',type);res.setHeader('Content-Length',size);
     res.setHeader('X-Content-SHA256',digest);res.setHeader('Content-Disposition',disposition);
-   }else if(allowClientMedia&&clientMediaIsBinary(u.pathname)&&method==='GET'&&result.status===200){
+   }else if(allowClientMedia&&(clientMediaIsBinary(u.pathname)||allowAdmin&&adminEvidenceBinary(u.pathname))&&method==='GET'&&result.status===200){
     const digest=result.headers.get('x-content-sha256'),size=result.headers.get('content-length'),disposition=result.headers.get('content-disposition');
     if(!['application/octet-stream','image/jpeg','image/png','image/webp','application/pdf'].includes(type)||!/[a-f0-9]{64}/.test(digest??'')||createHash('sha256').update(bytes).digest('hex')!==digest||size!==String(bytes.length)||bytes.length<1||bytes.length>3145728||!/^attachment; filename="(?:auditar-evidencia\.(jpg|png|webp|pdf)|evidencia-adequacao\.jpg|evidencia-relatorio\.jpg)"$/.test(disposition??''))return fail(503,'media_unavailable');
     res.setHeader('Content-Type',type);res.setHeader('Content-Length',size);

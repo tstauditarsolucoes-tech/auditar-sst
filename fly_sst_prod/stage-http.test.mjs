@@ -153,3 +153,21 @@ test('new original access edits admit JSON PUT only for explicit paths; gated an
  },{allowAdmin:true});
  await within(async()=> 'ready',async()=>{throw Error('disabled');},async request=>assert.equal((await request(path,{method:'PUT',headers:{'content-type':'application/json'},body})).status,503));
 });
+
+test('ADM evidence routes forward only explicit JSON review and verified private photo bytes',async()=>{
+ const base='/api/v1/panels/admin/companies/'+company+'/findings/'+other+'/correction-evidence/'+other,review=base+'/review',photo=base+'/after';
+ const body=JSON.stringify({operationId:other,decision:'approved',reason:'',confirmed:true}),bytes=Buffer.from([255,216,255,...Array(20).fill(42),255,217]),digest=createHash('sha256').update(bytes).digest('hex');
+ let hit=0;
+ const handle=async req=>{hit++;if(req.method==='POST'){assert.equal(await req.text(),body);return Response.json({ok:true});}
+  return new Response(bytes,{headers:{'content-type':'application/octet-stream','content-length':String(bytes.length),'x-content-sha256':digest,'content-disposition':'attachment; filename="evidencia-adequacao.jpg"'}});
+ };
+ await within(async()=> 'ready',handle,async request=>{
+  assert.equal((await request(review,{method:'POST',headers:{'content-type':'application/json'},body})).status,200);
+  assert.equal((await request(review,{method:'POST',headers:{'content-type':'application/json'},body:'x'.repeat(24577)})).status,413);
+  assert.equal((await request(review)).status,405);
+  assert.equal((await request(photo,{method:'POST',headers:{'content-type':'application/json'},body})).status,405);
+  assert.deepEqual((await request(photo)).bytes,bytes);assert.equal(hit,2);
+ },{allowAdmin:true,allowClientMedia:true,storageProbe:async()=> 'ready'});
+ await within(async()=> 'ready',handle,async request=>assert.equal((await request(photo)).status,503),{allowAdmin:true,allowClientMedia:true,storageProbe:async()=> 'blocked'});
+ await within(async()=> 'ready',handle,async request=>assert.equal((await request(review,{method:'POST',headers:{'content-type':'application/json'},body})).status,503));
+});

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createAdminPanelStage} from './admin-panel-runtime.mjs';
 import {createIdentityRoutes} from './identity-runtime.mjs';
 import {ORIGIN,EPOCH} from './config.mjs';
+const fid='ffffffff-ffff-4fff-8fff-ffffffffff01',cid='dddddddd-dddd-4ddd-8ddd-dddddddddd02',op='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee03';
 const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',tok='fixture.token.signature';
 const p={name:'Empresa QA',cnpj:null,city:'Teresina',uf:'PI'};
 function fixture(role='admin',global=true){
@@ -21,6 +22,8 @@ function fixture(role='admin',global=true){
   if(sql.includes('original_client_permissions_edit_v1'))return {rows:[{result:{ok:true,id:args[0],clientPermissions:JSON.parse(args[1])}}]};
   if(sql.includes('original_technician_detail_v1'))return {rows:[{result:{ok:true,id:args[0],role:'tecnico',name:'Fixture',active:true,editable:true,companyIds:[id]}}]};
   if(sql.includes('original_technician_edit_v1'))return {rows:[{result:{ok:true,id:args[0],role:'tecnico',name:args[1],companyIds:args[2],active:args[3]}}]};
+  if(sql.includes('finding_correction_evidence_v1'))return {rows:[{result:{ok:true,companyId:args[0],findingId:args[1],items:args[0]===id&&args[1]===fid?[{id:cid,description:'Fixture',status:'pending',photos:[]}]:[]}}]};
+  if(sql.includes('review_correction'))return {rows:[{result:{correction_id:args[1],finding_status:args[2]==='approved'?'resolved':'open'}}]};
   if(sql.includes('legacy_client_users'))return {rows:[{result:[]}]};
   throw Error('unexpected SQL '+sql);
  });
@@ -96,4 +99,31 @@ test('archive and restore are exact, explicit administrative mutations only',asy
   assert.equal(bad.calls.some(c=>c.sql.includes('original_panel_archive_change_v1')),false);
  }
  assert.deepEqual(f.calls.filter(c=>c.sql.includes('original_panel_archive_change_v1')).map(c=>c.args),[[id,true,'Verificação'],[id,false,'Verificação']]);
+});
+
+
+test('ADM correction reads and original review require global admin, matching finding and explicit decision',async()=>{
+ const f=fixture(),base='/api/v1/panels/admin/companies/'+id+'/findings/'+fid+'/correction-evidence',route=base+'/'+cid+'/review';
+ const payload={operationId:op,decision:'approved',reason:'Conferida',confirmed:true};
+ assert.equal((await f.request(base)).status,200);
+ assert.equal((await f.request(route,'GET')).status,405);
+ assert.equal((await f.request(base,'POST',payload)).status,405);
+ assert.equal((await f.request(route+'?force=1','POST',payload)).status,400);
+ assert.equal((await f.request(route,'POST',{...payload,confirmed:false})).status,400);
+ assert.equal((await f.request(route,'POST',{...payload,decision:'rejected',reason:''})).status,400);
+ assert.equal((await f.request(route,'POST',payload,null)).status,401);
+ const wrong=base+'/eeeeeeee-eeee-4eee-8eee-eeeeeeeeee04/review';
+ assert.equal((await f.request(wrong,'POST',payload)).status,404);
+ assert.equal((await f.request(base+'/'+cid+'/after')).status,503);
+ assert.equal((await f.request('/api/v1/companies/'+id+'/findings/'+fid+'/correction-evidence/'+cid+'/review','POST',payload)).status,503);
+ for(const [role,global] of [['cliente',false],['tecnico',false],['admin',false]]){
+  const bad=fixture(role,global);
+  assert.equal((await bad.request(base)).status,403);
+  assert.equal((await bad.request(route,'POST',payload)).status,403);
+  assert.equal(bad.calls.some(c=>c.sql.includes('review_correction')||c.sql.includes('finding_correction_evidence_v1')),false);
+ }
+ const approved=await f.request(route,'POST',payload);assert.equal(approved.status,200);assert.equal((await approved.json()).findingStatus,'resolved');
+ const rejected=await f.request(route,'POST',{...payload,decision:'rejected',reason:'Incompleta'});assert.equal(rejected.status,200);assert.equal((await rejected.json()).findingStatus,'open');
+ const calls=f.calls.filter(c=>c.sql.includes('review_correction'));
+ assert.equal(calls.length,2);assert.deepEqual(calls[0].args.slice(0,5),[id,cid,'approved','Conferida',op]);
 });

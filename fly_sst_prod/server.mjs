@@ -8,6 +8,7 @@ import {createSstDatabase} from '../central_neon/native-infrastructure.mjs';
 import {createProductionIdentityCandidate} from './identity-runtime.mjs';
 import {createStageHttpHandler} from './stage-http.mjs';
 import {createProductionR2} from './r2-production.mjs';
+import {adminEvidenceBinary} from './admin-panel-runtime.mjs';
 import {clientMediaIsPath,clientMediaIsBinary} from './client-panel-media-runtime.mjs';
 import {loadOriginalPortalPage,loadFirstAccessPage} from './original-portal-page.mjs';
 import {isOriginalMediaPath} from './production-media-runtime.mjs';
@@ -87,6 +88,7 @@ export async function productionDatabaseState(env,Pool){
      'auditar_sst.admin_overview()','auditar_sst.admin_users(integer,integer)',
      'auditar_sst.business_catalog()','auditar_sst.legacy_client_users()',
      'auditar_sst.original_admin_pending_v1()','auditar_sst.original_panel_archived_v1()',
+     'auditar_sst.review_correction(uuid,uuid,text,text,uuid,text)',
      'auditar_sst.legacy_portal_admin_stats()','auditar_sst.legacy_portal_catalog(uuid,boolean)',
      'auditar_sst.original_company_directory_v1(integer,integer)',
      'auditar_sst.original_company_create_v3(text,text,text,text,text)',
@@ -130,7 +132,7 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
   const end=(status,body)=>{res.statusCode=status;res.end(JSON.stringify(body));};
   if(stage&&typeof req.url==='string'&&req.url.startsWith('/api/v1/')){
    if(await state()!=='ready')return end(503,{ok:false,error:'central_unavailable'});
-   if((allowMedia&&isOriginalMediaPath(req.url.split('?')[0])||allowClientMedia&&(clientMediaIsBinary(req.url.split('?')[0])||req.method==='POST'&&clientMediaIsPath(req.url.split('?')[0])))&&(!storageProbe||await storageState()!=='ready'))return end(503,{ok:false,error:'media_unavailable'});
+   if((allowMedia&&isOriginalMediaPath(req.url.split('?')[0])||allowClientMedia&&(allowAdmin&&adminEvidenceBinary(req.url.split('?')[0])||clientMediaIsBinary(req.url.split('?')[0])||req.method==='POST'&&clientMediaIsPath(req.url.split('?')[0])))&&(!storageProbe||await storageState()!=='ready'))return end(503,{ok:false,error:'media_unavailable'});
    return stage(req,res);
   }
   // Browser navigation may add a query or a trailing slash. Match only

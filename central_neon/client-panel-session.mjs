@@ -20,6 +20,7 @@ export class ClientPanelSession{
    if(epoch!==this.#epoch)throw Error('Sessão encerrada.');
    if(r.status===401||r.status===403){this.logout();this.#revoked();throw Error('Acesso não autorizado. Confira suas credenciais ou permissões.');}
    if(r.status===429)throw Error('Muitas tentativas. Tente novamente mais tarde.');
+   if(r.status===409&&scope==='admin')throw Error('O registro já foi alterado ou está indisponível. Atualize a lista.');
    if(!r.ok)throw Error('Central indisponível. Nenhum dado foi carregado.');
    const reader=r.body?.getReader();if(!reader)throw Error('Resposta inválida.');
    if(photo||publishedKind){
@@ -99,6 +100,30 @@ export class ClientPanelSession{
   const r=await this.#call(id?'companies/'+id:'companies',{scope:'device',protocol:null,method:id?'PUT':'POST',data:{name,cnpj,city,uf,...(id===null?{legacyId}:{})}});
   this.#admin();
   if(!UUID.test(r.company?.id??'')||(id&&r.company.id!==id)||typeof r.company.name!=='string')throw Error('Cadastro não confirmado.');
+  return r;
+ }
+ #adminEvidencePath(id,finding,correction,action){
+  this.#admin();
+  if(!UUID.test(id)||!UUID.test(finding)||correction!==undefined&&(!UUID.test(correction)||!['before','after','review'].includes(action)))throw Error('Evidência inválida.');
+  return 'companies/'+id+'/findings/'+finding+'/correction-evidence'+(correction===undefined?'':'/'+correction+'/'+action);
+ }
+ async adminCorrectionList(id,finding){
+  const r=await this.#call(this.#adminEvidencePath(id,finding),{scope:'admin',protocol:null});
+  this.#admin();
+  if(r.companyId!==id||r.findingId!==finding||!Array.isArray(r.items)||r.items.length>30||r.items.some(x=>!UUID.test(x?.id??'')||!Array.isArray(x.photos)||x.photos.length>2||new Set(x.photos.map(p=>p.kind)).size!==x.photos.length||x.photos.some(p=>!['before','after'].includes(p?.kind))))throw Error('Evidências inválidas.');
+  return r.items;
+ }
+ async adminCorrectionPhoto(id,finding,correction,kind){
+  if(!['before','after'].includes(kind))throw Error('Foto inválida.');
+  const blob=await this.#call(this.#adminEvidencePath(id,finding,correction,kind),{scope:'admin',photo:true,protocol:null});
+  this.#admin();return blob;
+ }
+ async adminReviewCorrection(id,finding,correction,p){
+  const path=this.#adminEvidencePath(id,finding,correction,'review');
+  if(!p||!UUID.test(p.operationId??'')||!['approved','rejected'].includes(p.decision)||typeof p.reason!=='string'||p.reason.length>4000||p.decision==='rejected'&&!p.reason.trim()||p.confirmed!==true)throw Error('Confira a decisão e a confirmação.');
+  const r=await this.#call(path,{scope:'admin',protocol:null,data:{operationId:p.operationId,decision:p.decision,reason:p.reason,confirmed:true}});
+  this.#admin();
+  if(r.companyId!==id||r.findingId!==finding||r.correctionId!==correction||r.decision!==p.decision||r.findingStatus!==(p.decision==='approved'?'resolved':'open'))throw Error('Validação não confirmada. Atualize a lista antes de repetir.');
   return r;
  }
  async adminArchivePanel(id,archived,reason=''){
