@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {createCorrectionEvidenceRouter} from '../central_neon/correction-evidence-router.mjs';
 import {createExternalPhotosRouter} from '../central_neon/external-photos-router.mjs';
 import {createPortalMediaRouter} from '../central_neon/portal-media-router.mjs';
-import {createProductionCloudflareMediaBridges} from '../central_neon/cloudflare-r2-media-v1.mjs';
+import {targetMediaBridges} from './media-bridges.mjs';
 const id='([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
 const correction=new RegExp('^/api/v1/companies/'+id+'/findings/'+id+'/correction-evidence(?:/'+id+'/(before|after))?$');
 const external=new RegExp('^/api/v1/companies/'+id+'/findings/'+id+'/external-photos(?:/'+id+')?$');
@@ -18,7 +18,7 @@ const fail=(status,error)=>Response.json({ok:false,error},{status,headers});
 const pending=()=>fail(503,'media_replication_pending');
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
-export function createClientPanelMedia({env,binding,verify,transaction,makeBridges=createProductionCloudflareMediaBridges}){
+export function createClientPanelMedia({env,binding,verify,transaction,makeBridges=targetMediaBridges}){
  if(env?.SST_CLIENT_MEDIA_STAGE!=='true')throw Error('client_media_disabled');
  const input={verify,transaction};
  const originalCorrection=createCorrectionEvidenceRouter(input),originalExternal=createExternalPhotosRouter(input),originalPortal=createPortalMediaRouter(input);

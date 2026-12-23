@@ -1,0 +1,41 @@
+app = "auditar-sst-qa"
+primary_region = "iad"
+[build]
+  dockerfile = "fly_sst_prod/Dockerfile"
+[env]
+  SST_ENVIRONMENT = "homologacao"
+  SST_NATIVE_ENABLED = "false"
+  NEON_BRANCH_ID = "br-snowy-lab-besdjf1f"
+  SST_SYNC_EPOCH = "sst-homologacao-fly-20261223"
+  SST_AUTH_BASE_URL = "https://ep-round-credit-bei9u7i6.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth"
+  SST_AUTH_JWKS_URL = "https://ep-round-credit-bei9u7i6.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/.well-known/jwks.json"
+  SST_AUTH_ISSUER = "https://ep-round-credit-bei9u7i6.neonauth.c-9.us-east-2.aws.neon.tech"
+  SST_AUTH_AUDIENCE = "https://ep-round-credit-bei9u7i6.neonauth.c-9.us-east-2.aws.neon.tech"
+  SST_AUTH_ALGORITHMS = "EdDSA"
+  SST_AUTH_ORIGIN = "https://auditar-sst-qa.fly.dev"
+  SST_IDENTITY_SYNC_STAGE = "true"
+  SST_R2_PROD_PROBE = "true"
+  SST_MEDIA_STAGE = "true"
+  SST_CLIENT_PANEL_STAGE = "true"
+  SST_CLIENT_MEDIA_STAGE = "true"
+  SST_CLIENT_PORTAL_PREVIEW = "true"
+  SST_ADMIN_PANEL_STAGE = "true"
+  SST_TECH_PUBLICATION_STAGE = "true"
+  SST_TECH_PUBLICATION_MEDIA_STAGE = "true"
+  PORT = "8080"
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "20s"
+  method = "GET"
+  path = "/api/live"
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"

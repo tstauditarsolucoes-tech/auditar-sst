@@ -12,9 +12,22 @@ ORIGIN = 'https://auditar-sst-prod.fly.dev'
 EPOCH = 'sst-producao-limpa-20261222'
 REQUIRED = ('index.html', 'flutter_bootstrap.js', 'main.dart.js', 'sqlite3.wasm', 'sqflite_sw.js')
 PROJECT = 'auditar-sst-prod'
+# Two pinned Fly targets only. Production stays the default; homologation is
+# the existing QA app with its own origin and epoch, never production's.
+TARGETS = {
+    'producao': (PROJECT, ORIGIN, EPOCH),
+    'homologacao': ('auditar-sst-qa', 'https://auditar-sst-qa.fly.dev', 'sst-homologacao-fly-20261223'),
+}
 
 
-def package(source, destination, commit):
+def _target(name):
+    if name not in TARGETS:
+        raise ValueError('Unknown deployment target')
+    return TARGETS[name]
+
+
+def package(source, destination, commit, target='producao'):
+    project, origin, epoch = _target(target)
     source, destination = source.resolve(), destination.resolve()
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('Expected exact Git commit SHA')
@@ -25,7 +38,7 @@ def package(source, destination, commit):
         if not p.is_file() or not p.stat().st_size:
             raise ValueError('Missing Web asset: ' + name)
     js = (source / 'main.dart.js').read_bytes()
-    if ORIGIN.encode() not in js or EPOCH.encode() not in js:
+    if origin.encode() not in js or epoch.encode() not in js:
         raise ValueError('Web candidate was not compiled for the intended origin and epoch')
     if b'ORIGINAL_WEB_SQLITE_REOPEN_OK' in js:
         raise ValueError('Diagnostic build is not a publication candidate')
@@ -44,16 +57,17 @@ def package(source, destination, commit):
         manifest = {p.relative_to(stage).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in sorted(stage.rglob('*')) if p.is_file()}
         stage.rename(destination)
-    return {'project': PROJECT, 'origin': ORIGIN, 'commit': commit, 'sha256': manifest}
+    return {'project': project, 'origin': origin, 'commit': commit, 'sha256': manifest}
 
 
-def verify_package(staged, manifest, commit):
+def verify_package(staged, manifest, commit, target='producao'):
+    project, origin, epoch = _target(target)
     """Check exact file set and bytes before using a staged candidate."""
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('Expected exact Git commit SHA')
     if not isinstance(manifest, dict) or set(manifest) != {'project', 'origin', 'commit', 'sha256'}:
         raise ValueError('Invalid package manifest')
-    if (manifest['project'], manifest['origin'], manifest['commit']) != (PROJECT, ORIGIN, commit):
+    if (manifest['project'], manifest['origin'], manifest['commit']) != (project, origin, commit):
         raise ValueError('Unexpected package identity')
     expected = manifest['sha256']
     if not isinstance(expected, dict) or not expected or not all(
@@ -73,11 +87,11 @@ def verify_package(staged, manifest, commit):
     if not set(REQUIRED).issubset(actual) or 'vercel.json' in actual:
         raise ValueError('Missing Web asset in manifest')
     js = (staged / 'main.dart.js').read_bytes()
-    if ORIGIN.encode() not in js or EPOCH.encode() not in js or b'ORIGINAL_WEB_SQLITE_REOPEN_OK' in js:
+    if origin.encode() not in js or epoch.encode() not in js or b'ORIGINAL_WEB_SQLITE_REOPEN_OK' in js:
         raise ValueError('Unexpected compiled Web origin or diagnostic build')
     if not re.search(r'<base\s+href=["\']/["\']\s*/?>', (staged / 'index.html').read_text(encoding='utf-8'), re.I):
         raise ValueError('Unexpected Web root base href')
-    return {'verified': True, 'project': PROJECT, 'commit': commit, 'files': len(actual)}
+    return {'verified': True, 'project': project, 'commit': commit, 'files': len(actual)}
 
 
 def self_test():
@@ -132,7 +146,32 @@ def self_test():
         (staged / 'extra.txt').unlink()
         (staged / 'sqlite3.wasm').unlink()
         rejects_verify('checksum mismatch')
-    print('WEB_PACKAGE_SELF_TEST_OK: package and verification; 9 rejection scenarios and source-map exclusion; synthetic assets only')
+        # Homologation target: its own identity; never interchangeable with production.
+        qa_project, qa_origin, qa_epoch = TARGETS['homologacao']
+        try:
+            package(source, root / 'qa-rejected', 'a' * 40, 'homologacao')
+        except ValueError as error:
+            assert 'intended origin' in str(error)
+        else:
+            raise AssertionError('Production build accepted as homologation')
+        (source / 'main.dart.js').write_text(qa_origin + ' ' + qa_epoch)
+        rejects('intended origin')
+        qa = package(source, root / 'qa-valid', 'a' * 40, 'homologacao')
+        assert (qa['project'], qa['origin']) == (qa_project, qa_origin)
+        assert verify_package(root / 'qa-valid', qa, 'a' * 40, 'homologacao')['project'] == qa_project
+        try:
+            verify_package(root / 'qa-valid', qa, 'a' * 40)
+        except ValueError as error:
+            assert 'identity' in str(error)
+        else:
+            raise AssertionError('Homologation package accepted as production')
+        try:
+            _target('staging')
+        except ValueError as error:
+            assert 'Unknown deployment target' in str(error)
+        else:
+            raise AssertionError('Unknown target accepted')
+    print('WEB_PACKAGE_SELF_TEST_OK: package and verification; 13 rejection scenarios, homologation target and source-map exclusion; synthetic assets only')
 
 
 if __name__ == '__main__':
@@ -143,14 +182,15 @@ if __name__ == '__main__':
     parser.add_argument('--commit')
     parser.add_argument('--verify', type=Path, help='Existing staging directory; no files are modified')
     parser.add_argument('--manifest', type=Path, help='JSON emitted by package step')
+    parser.add_argument('--target', choices=sorted(TARGETS), default='producao')
     args = parser.parse_args()
     if args.self_test:
         self_test()
     elif args.verify is not None:
         if not args.manifest or not args.commit:
             parser.error('--verify requires --manifest and --commit')
-        print(json.dumps(verify_package(args.verify, json.loads(args.manifest.read_text(encoding='utf-8')), args.commit)))
+        print(json.dumps(verify_package(args.verify, json.loads(args.manifest.read_text(encoding='utf-8')), args.commit, args.target)))
     elif not all((args.source, args.destination, args.commit)):
         parser.error('--source, --destination and --commit are required')
     else:
-        print(json.dumps(package(args.source, args.destination, args.commit), indent=2))
+        print(json.dumps(package(args.source, args.destination, args.commit, args.target), indent=2))

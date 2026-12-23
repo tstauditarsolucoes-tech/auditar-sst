@@ -1,22 +1,24 @@
 // S3-compatible private production storage, no public URLs or bucket-wide access.
 // The only endpoints signed are GET/PUT on the exact production bucket.
 import {createHash,createHmac} from 'node:crypto';
-import {APP,productionConfig} from './config.mjs';
-export const R2_BUCKET='auditar-sst-prod-media';
+import {APP,R2,productionConfig} from './config.mjs';
+// Bucket, secret names and diagnostic object come from the pinned target.
+export const R2_BUCKET=R2.bucket;
 const HOST='ea1bb9956bb1415b95f33aee8927c8dc.r2.cloudflarestorage.com';
 const MAX=3145728;
 const ID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', HASH='[0-9a-f]{64}';
 const MEDIA=new RegExp('^companies/'+ID+'/(?:ronda/ronda-'+ID+'/photo/'+ID+'|inspections/[A-Za-z0-9_-]{1,120}/(?:photo|pdf|signature)/'+ID+'|external-reports/'+ID+'|findings/'+ID+'/(?:external-photos/'+ID+'|corrections/'+ID+'/(?:before|after)))/'+HASH+'(?:\\.pdf|\\.jpg)?$');
-const DIAGNOSTIC='diagnostics/connection-check-20261222.txt';
-const MARKER=Buffer.from('Auditar SST - production storage connectivity check; no customer data.','utf8');
+const DIAGNOSTIC=R2.diagnosticKey;
+const MARKER=Buffer.from(R2.diagnosticMarker,'utf8');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const hmac=(k,v)=>createHmac('sha256',k).update(v).digest();
 const MIME=new Set(['image/jpeg','image/png','image/webp','application/pdf']);
 function creds(env){
  productionConfig(env);
- if(env.FLY_APP_NAME!==APP||!/^[a-f0-9]{32}$/.test(env.SST_R2_PROD_ACCESS_KEY_ID??'')||
-    typeof env.SST_R2_PROD_TOKEN!=='string'||env.SST_R2_PROD_TOKEN.length<32||/\s/.test(env.SST_R2_PROD_TOKEN))throw Error('production_r2_not_configured');
- return {id:env.SST_R2_PROD_ACCESS_KEY_ID,secret:hash(env.SST_R2_PROD_TOKEN)};
+ const id=env[R2.keyVar],token=env[R2.tokenVar];
+ if(env.FLY_APP_NAME!==APP||!/^[a-f0-9]{32}$/.test(id??'')||
+    typeof token!=='string'||token.length<32||/\s/.test(token))throw Error('production_r2_not_configured');
+ return {id,secret:hash(token)};
 }
 function signed({id,secret},method,key,body,extra,date){
  const path='/'+R2_BUCKET+'/'+key, stamp=date.toISOString().replace(/[:-]|\.\d{3}/g,''),day=stamp.slice(0,8);

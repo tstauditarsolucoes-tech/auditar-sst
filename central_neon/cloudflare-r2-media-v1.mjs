@@ -5,7 +5,7 @@ import {Buffer} from 'node:buffer';
 import {createExternalPhotoObjectBridge} from './external-photo-object-bridge-v1.mjs';
 import {createExternalReportObjectBridge} from './external-report-object-bridge-v1.mjs';
 import {createInternalMediaObjectBridge} from './internal-correction-media-object-bridge-v1.mjs';
-const QA_BUCKET='auditar-sst-homologacao',PROD_BUCKET='auditar-sst-prod-media',MAX=3*1024*1024;
+const QA_BUCKET='auditar-sst-homologacao',PROD_BUCKET='auditar-sst-prod-media',FLY_QA_BUCKET='auditar-sst-qa-media',MAX=3*1024*1024;
 const u='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',h='([0-9a-f]{64})';
 const patterns=[
  [new RegExp('^companies/'+u+'/ronda/ronda-'+u+'/photo/'+u+'/'+h+'$'),['image/jpeg','image/png']],
@@ -24,7 +24,7 @@ function scope(bucket,key,bucketName){
 }
 function size(n){if(!Number.isSafeInteger(n)||n<1||n>MAX)throw Error('invalid R2 size');}
 export function createR2BridgeStorage(binding,bucketName=QA_BUCKET){
- if(![QA_BUCKET,PROD_BUCKET].includes(bucketName))throw Error('invalid R2 bucket');
+ if(![QA_BUCKET,PROD_BUCKET,FLY_QA_BUCKET].includes(bucketName))throw Error('invalid R2 bucket');
  if(typeof binding?.put!=='function'||typeof binding?.get!=='function')throw Error('R2 binding unavailable');
  return Object.freeze({
   async put({bucket,key,body,contentType,ifNoneMatch}){
@@ -187,6 +187,12 @@ export function createCloudflareMediaBridges({env,transaction}){
 export function createProductionCloudflareMediaBridges({env,transaction,binding}){
  if(env?.FLY_APP_NAME!=='auditar-sst-prod'||env.SST_ENVIRONMENT!=='producao'||env.NEON_BRANCH_ID!=='br-solitary-poetry-be269aeb'||env.SST_SYNC_EPOCH!=='sst-producao-limpa-20261222'||typeof transaction!=='function')throw Error('production R2 disabled');
  return compose({binding,transaction,bucketName:PROD_BUCKET});
+}
+// Fly homologation of the same server: pinned QA app, isolated verification
+// branch, homologation epoch and QA bucket. Never production settings.
+export function createFlyHomologationCloudflareMediaBridges({env,transaction,binding}){
+ if(env?.FLY_APP_NAME!=='auditar-sst-qa'||env.SST_ENVIRONMENT!=='homologacao'||env.NEON_BRANCH_ID!=='br-snowy-lab-besdjf1f'||env.SST_SYNC_EPOCH!=='sst-homologacao-fly-20261223'||typeof transaction!=='function')throw Error('homologation R2 disabled');
+ return compose({binding,transaction,bucketName:FLY_QA_BUCKET});
 }
 function compose({binding,transaction,bucketName}){
  const storage=createR2BridgeStorage(binding,bucketName);

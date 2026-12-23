@@ -1,0 +1,159 @@
+name: SST - prepare original candidate for Fly homologation
+# Runs only on an explicit push to the build branch below. Builds the exact
+# PR #115 original Web candidate for the pinned homologation target
+# (auditar-sst-qa, its own epoch), then stages a fast-forward-only release
+# branch for the QA app. No deployment, secret, database or production change.
+on:
+  push:
+    branches: ['qa/sst-fly-homologacao-build-20261223']
+    paths:
+      - '.github/workflows/prepare-sst-fly-homologacao.yml'
+concurrency:
+  group: sst-fly-homologacao-release
+  cancel-in-progress: false
+env:
+  QA_ORIGIN: 'https://auditar-sst-qa.fly.dev'
+  QA_EPOCH: 'sst-homologacao-fly-20261223'
+  TOOLS_SHA: '52fd883e5ab21b735f41b7f41e8210c4dd0fc685'
+  RELEASE_BRANCH: 'release/sst-fly-homologacao'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TOOLS_SHA }}
+          path: source-tools
+          persist-credentials: false
+      - name: Assemble exact original source and candidate patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api /repos/$GITHUB_REPOSITORY/actions/artifacts/17621877070/zip > source-checkpoint.zip
+          echo "9896df9b62f98258a37cda9934faaa267b7b289b79c374fd1ae618280d19c29a  source-checkpoint.zip" | sha256sum -c
+          unzip -q source-checkpoint.zip -d original-app
+          python3 source-tools/tools/patch_original_web_signature_v1.py original-app
+          python3 source-tools/tools/patch_original_web_photo_v1.py original-app
+          python3 source-tools/tools/patch_neon_original_web_connections_v1.py original-app
+          python3 tools/patch_original_web_publication_v1.py original-app
+          python3 tools/patch_original_web_publication_media_v1.py original-app
+          python3 tools/patch_original_web_target_v1.py original-app
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Test both targets and build the homologation Web
+        working-directory: original-app
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter test test/neon_original_web_evidence_v1_test.dart test/neon_original_publication_v1_test.dart test/neon_original_web_target_v1_test.dart
+          flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true test/neon_original_web_target_v1_test.dart
+          flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao test/neon_original_web_target_v1_test.dart
+          dart run sqflite_common_ffi_web:setup
+          test -s web/sqlite3.wasm
+          test -s web/sqflite_sw.js
+          flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao --dart-define=SST_NEON_ORIGIN=$QA_ORIGIN --dart-define=SST_NEON_EPOCH=$QA_EPOCH --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true --dart-define=SST_NEON_ORIGINAL_WEB_PHOTOS=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION_MEDIA=true
+          grep -q "$QA_ORIGIN" build/web/main.dart.js
+          grep -q "$QA_EPOCH" build/web/main.dart.js
+      - name: Bundle the exact existing PDF renderer on the same origin
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sst-pdfjs" original-app/build/web/assets/pdfjs-6.2.108
+          npm pack --ignore-scripts pdfjs-dist@6.2.108 --pack-destination "$RUNNER_TEMP/sst-pdfjs" >/dev/null
+          tar -xzf "$RUNNER_TEMP/sst-pdfjs/pdfjs-dist-6.2.108.tgz" -C "$RUNNER_TEMP/sst-pdfjs" package/build/pdf.min.mjs package/build/pdf.worker.min.mjs package/LICENSE
+          cp "$RUNNER_TEMP/sst-pdfjs/package/build/"{pdf.min.mjs,pdf.worker.min.mjs} original-app/build/web/assets/pdfjs-6.2.108/
+          cp "$RUNNER_TEMP/sst-pdfjs/package/LICENSE" original-app/build/web/assets/pdfjs-6.2.108/LICENSE
+          python3 - <<'PY'
+          from pathlib import Path
+          page=Path('original-app/build/web/index.html')
+          s=page.read_text()
+          assert s.count('</head>')==1 and 'dartPdfJsBaseUrl' not in s
+          page.write_text(s.replace('</head>','<script>window.dartPdfJsBaseUrl = "/assets/pdfjs-6.2.108/";</script>\\n</head>'))
+          PY
+      - name: Package for the homologation target only
+        run: |
+          set -euo pipefail
+          rm -f original-app/build/web/.last_build_id
+          python3 tools/package_original_fly_web_v1.py --self-test
+          python3 tools/package_original_fly_web_v1.py --target homologacao --source original-app/build/web --destination approved-static --commit "$SOURCE_SHA" > web-package-manifest.json
+          python3 tools/package_original_fly_web_v1.py --target homologacao --verify approved-static --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sst-fly-homologacao-web-candidate
+          path: |
+            approved-static/
+            web-package-manifest.json
+          retention-days: 7
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: sst-fly-homologacao-web-candidate
+          path: candidate
+      - name: Candidate API tests not covered by the image build
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/deps" && cp central_neon/package.json "$RUNNER_TEMP/deps/"
+          npm install --prefix "$RUNNER_TEMP/deps" --no-package-lock --ignore-scripts --no-audit --no-fund
+          ln -s "$RUNNER_TEMP/deps/node_modules" node_modules
+          node --test central_neon/native-router.test.mjs central_neon/portal-media-router.test.mjs fly_sst_prod/publication-media-runtime.test.mjs
+          rm node_modules
+          test -z "$(git status --porcelain -- . ':(exclude)candidate')"
+      - name: Stage the QA app release, fast-forward only
+        run: |
+          set -euo pipefail
+          git rm -r -q fly_sst_prod/technician-web fly_sst_prod/technician-web-manifest.json
+          mkdir -p fly_sst_prod/technician-web
+          cp -R candidate/approved-static/. fly_sst_prod/technician-web/
+          cp candidate/web-package-manifest.json fly_sst_prod/technician-web-manifest.json
+          python3 tools/package_original_fly_web_v1.py --target homologacao --verify fly_sst_prod/technician-web --manifest fly_sst_prod/technician-web-manifest.json --commit "$SOURCE_SHA"
+          python3 - <<'PY'
+          import os,tomllib
+          from pathlib import Path
+          s=Path('fly_sst_prod/fly.homologacao.toml').read_text()
+          assert 'auditar-sst-prod' not in s and 'producao' not in s
+          s=s.replace('[env]\n','[env]\n  SST_TECH_WEB_PREVIEW = "true"\n  SST_WEB_CANDIDATE_COMMIT = "'+os.environ['SOURCE_SHA']+'"\n',1)
+          conf=tomllib.loads(s)
+          assert conf['app']=='auditar-sst-qa' and conf['env']['SST_ENVIRONMENT']=='homologacao'
+          Path('fly.toml').write_text(s)
+          PY
+      - name: Build and smoke-test the exact QA image
+        run: |
+          set -euo pipefail
+          docker build -f fly_sst_prod/Dockerfile -t sst-fly-homologacao:candidate .
+          docker run --rm --entrypoint node -e FLY_APP_NAME=auditar-sst-qa -e SOURCE_SHA="$SOURCE_SHA" sst-fly-homologacao:candidate --input-type=module -e "const c=await import('./fly_sst_prod/config.mjs'); if(c.APP!=='auditar-sst-qa')throw Error('target'); const {loadOriginalTechnicianWeb}=await import('./fly_sst_prod/technician-web-page.mjs'); loadOriginalTechnicianWeb(process.env.SOURCE_SHA); console.log('QA_IMAGE_OK');"
+          if docker run --rm --entrypoint node -e FLY_APP_NAME=auditar-sst-prod -e SOURCE_SHA="$SOURCE_SHA" sst-fly-homologacao:candidate --input-type=module -e "const {loadOriginalTechnicianWeb}=await import('./fly_sst_prod/technician-web-page.mjs'); loadOriginalTechnicianWeb(process.env.SOURCE_SHA);"; then echo 'QA Web accepted by production target' >&2; exit 1; fi
+      - name: Push the release branch for the QA app
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add fly.toml
+          git add -f fly_sst_prod/technician-web fly_sst_prod/technician-web-manifest.json
+          git commit -q -m "Stage original SST candidate for Fly homologation (auditar-sst-qa) from $SOURCE_SHA"
+          if git ls-remote --exit-code --heads origin "$RELEASE_BRANCH" >/dev/null; then
+            git fetch -q origin "$RELEASE_BRANCH"
+            git merge-base --is-ancestor FETCH_HEAD HEAD || { echo 'Release branch moved; rebase the build branch on it first.' >&2; exit 1; }
+          fi
+          git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+          echo "QA release commit: $(git rev-parse HEAD) from $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"

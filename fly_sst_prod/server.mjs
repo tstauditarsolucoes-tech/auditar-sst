@@ -2,7 +2,7 @@
 // The complete operational product is not released yet.
 import http from 'node:http';
 import {pathToFileURL} from 'node:url';
-import {productionConfig,productionPostgresOptions} from './config.mjs';
+import {productionConfig,productionPostgresOptions,APP,ENVIRONMENT} from './config.mjs';
 import {checkNativePermissions} from '../central_neon/native-preflight.mjs';
 import {createSstDatabase} from '../central_neon/native-infrastructure.mjs';
 import {createProductionIdentityCandidate} from './identity-runtime.mjs';
@@ -198,7 +198,7 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
    }
   }
   if(req.method!=='GET')return end(405,{ok:false,error:'method_not_allowed'});
-  const base={service:'auditar-sst-prod',environment:'producao',apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin_access':'')+(firstAccessPage?'_first_access':'')+(allowPublication?'_publication':'')+(allowPublicationMedia?'_publication_media':'')+(allowWebCompanyEnrollment?'_web_enrollment':'')}:{})};
+  const base={service:APP,environment:ENVIRONMENT,apiEnabled:stage!==null,...(stage?{stage:'identity_sync'+(allowMedia?'_media':'')+(allowClientPanel?'_client_panel':'')+(allowClientMedia?'_files':'')+(portalPage?'_web_preview':'')+(allowAdmin?'_admin_access':'')+(firstAccessPage?'_first_access':'')+(allowPublication?'_publication':'')+(allowPublicationMedia?'_publication_media':'')+(allowWebCompanyEnrollment?'_web_enrollment':'')}:{})};
   if(req.url==='/api/live')return end(200,{ok:true,...base});
   if(req.url!=='/api/health')return end(404,{ok:false,error:'not_found'});
   const database=await state();
