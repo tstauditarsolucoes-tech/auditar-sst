@@ -281,6 +281,37 @@ try{
   report.pushes=pushes.map(({table,id,companyId,localVersion,serverVersion})=>({table,id,companyId,localVersion,serverVersion}));
   console.log('SYNTHETIC_ORIGINAL_INSPECTION_SYNC_OK',JSON.stringify({inspection:inspection.id,answers:pushes.filter(x=>x.table==='answers').length}));
 
+  // Continue the original workflow, use its existing unsigned report mode
+  // and verify the exact final status/narrative through the central router.
+  await pressLabel('Continuar para assinaturas');
+  await waitUntil(async()=>/Revisar antes de finalizar/.test((await collect()).join(' ')),20,'Original final review did not open');
+  await pressLabel('Continuar');
+  await waitUntil(async()=>/Finalizar vistoria/.test((await collect()).join(' '))&&/Finalizar e gerar relat.rio/.test((await collect()).join(' ')),30,'Original signature screen did not open');
+  await capture('signature-screen');
+  // Native unsigned option, not a change to the original signature requirements.
+  await pressLabel('Emitir sem assinatura');
+  await waitUntil(async()=>!/Limpar nova assinatura/.test((await collect()).join(' ')),15,'Unsigned report mode did not take effect');
+  await capture('unsigned-mode');
+  await pressLabel('Finalizar e gerar relatório');
+  await waitUntil(async()=>/Relat.rios/.test((await collect()).join(' '))&&/Relat.rio Completo/.test((await collect()).join(' ')),45,'Original report screen did not open');
+  await capture('report-screen');
+  await waitUntil(()=>pushes.some(x=>x.table==='inspections'&&x.id===inspection.id&&x.payload.status==='Finalizada'&&x.payload.report_signature_mode==='none'),110,'Finalized inspection did not sync');
+  const finalRecord=pushes.findLast(x=>x.table==='inspections'&&x.id===inspection.id&&x.payload.status==='Finalizada');
+  assert.equal(finalRecord.payload.company_id,company);
+  assert.ok(finalRecord.payload.conclusion?.trim());
+  console.log('SYNTHETIC_FINAL_INSPECTION_OK',JSON.stringify({id:inspection.id,status:finalRecord.payload.status,mode:finalRecord.payload.report_signature_mode}));
+  await capture('final-inspection-synced');
+  // Use current original full report action; preview is opened only after
+  // the app internally validates the bytes and PDF magic signature.
+  await pressLabel('Gerar / compartilhar');
+  for(let i=0;i<55;i++){
+    const joined=(await collect()).join(' ');
+    if(/Confer.ncia antes da emiss.o/.test(joined)&&/Continuar ciente/.test(joined))await pressLabel('Continuar ciente');
+    if(/Pr.-visualiza..o.*Relat.rio Completo/.test(joined)){await capture('pdf-preview');break;}
+    if(/N.o foi poss.vel gerar o PDF/.test(joined)){await capture('pdf-error');throw Error('Original PDF generation reported an error');}
+    await page.waitForTimeout(1000);
+  }
+  assert.ok(report.inspectionStages.some(x=>x.step==='pdf-preview'),'Full original PDF preview not confirmed');
   assert.equal(errors.length,0);
   console.log('SYNTHETIC_ONLINE_INSPECTION_OK',role);
 }finally{
