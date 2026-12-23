@@ -1,0 +1,41 @@
+name: QA SST - authoritative publication projection
+on:
+  push:
+    branches: [qa/sst-publication-projection-20261223]
+permissions:
+  contents: read
+jobs:
+  publication-projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: qa_synthetic_only
+          POSTGRES_DB: publication_qa
+        options: >-
+          --health-cmd "pg_isready -U postgres -d publication_qa"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preserve existing API and stage behavior
+        run: node --test central_neon/native-router.test.mjs fly_sst_prod/stage-http.test.mjs
+      - name: Verify prior finalization guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          cid="${{ job.services.postgres.id }}"
+          for file in central_neon/qa/publication-finalized-fixture.sql central_neon/migrations/20261223-publication-finalized-guard.sql central_neon/qa/publication-finalized-test.sql; do
+            docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d publication_qa < "$file"
+          done
+      - name: Test authoritative projection and publication on synthetic rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          cid="${{ job.services.postgres.id }}"
+          for file in central_neon/qa/publication-source-projection-fixture.sql central_neon/migrations/20261223-publication-source-projection.sql central_neon/qa/publication-source-projection-test.sql; do
+            docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d publication_qa < "$file"
+          done
