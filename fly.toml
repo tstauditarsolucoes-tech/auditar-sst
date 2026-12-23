@@ -4,7 +4,7 @@ primary_region = "iad"
   dockerfile = "fly_sst_prod/Dockerfile"
 [env]
   SST_TECH_WEB_PREVIEW = "true"
-  SST_WEB_CANDIDATE_COMMIT = "2a8ac777689c1078a757d9c2734762a2215bdf00"
+  SST_WEB_CANDIDATE_COMMIT = "81bfa404ffae4f3838d612fa7b94d553af480237"
   SST_ENVIRONMENT = "producao"
   SST_NATIVE_ENABLED = "false"
   SST_IDENTITY_SYNC_STAGE = "true"

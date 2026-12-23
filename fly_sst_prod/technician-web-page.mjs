@@ -13,6 +13,9 @@ function validName(name){
  const parts=name.split('/');
  if(parts.some(p=>!p||p.startsWith('.')||!/^[A-Za-z0-9_. -]+$/.test(p)))return false;
  if(parts.length===1)return rootFiles.has(name);
+ // Exact versioned local PDF.js modules already used by Flutter Printing.
+ // Do not widen the general executable asset allowlist.
+ if(['assets/pdfjs-6.2.108/pdf.min.mjs','assets/pdfjs-6.2.108/pdf.worker.min.mjs','assets/pdfjs-6.2.108/LICENSE'].includes(name))return true;
  return ['assets','canvaskit','icons'].includes(parts[0])&&
   (Object.hasOwn(types,extname(name).toLowerCase())||name==='assets/NOTICES')&&
   !/\.(?:html|mjs|css)$/i.test(name);
@@ -37,7 +40,7 @@ export function originalTechnicianWeb(root,manifest,commit){
    if(createHash('sha256').update(data).digest('hex')!==manifest.sha256[name])throw Error('technician_web_checksum_mismatch');
    if(name==='main.dart.js'&&(!data.includes(ORIGIN)||!data.includes(EPOCH)||data.includes('ORIGINAL_WEB_SQLITE_REOPEN_OK')))throw Error('technician_web_wrong_build');
    if(name==='index.html'&&!/<base\s+href=["']\/["']\s*\/?>/i.test(data.toString('utf8')))throw Error('technician_web_wrong_base');
-   files.set(name,{filename,size:stat.size,type:name==='assets/NOTICES'?'text/plain; charset=utf-8':types[extname(name).toLowerCase()]});
+   files.set(name,{filename,size:stat.size,type:(name==='assets/NOTICES'||name==='assets/pdfjs-6.2.108/LICENSE')?'text/plain; charset=utf-8':types[extname(name).toLowerCase()]});
   }
  }
  walk();

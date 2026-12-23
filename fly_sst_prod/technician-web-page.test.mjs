@@ -71,3 +71,25 @@ test('only the exact empty Flutter service worker marker is accepted; active wor
   set('sqlite3.wasm','');assert.throws(check,/asset_invalid/);
  }finally{rmSync(root,{force:true,recursive:true});}
 });
+
+test('exact local PDF modules are served with JavaScript MIME without admitting other executable assets',async()=>{
+ const {root,manifest}=fixture();
+ const name='assets/pdfjs-6.2.108/';
+ mkdirSync(join(root,name),{recursive:true});
+ const set=(n,value)=>{writeFileSync(join(root,n),value);manifest.sha256[n]=createHash('sha256').update(value).digest('hex');};
+ set(name+'pdf.min.mjs','export const synthetic=true;');
+ set(name+'pdf.worker.min.mjs','export const syntheticWorker=true;');
+ set(name+'LICENSE','synthetic test license');
+ const server=makeProductionServer({probe:async()=> 'ready',technicianWeb:originalTechnicianWeb(root,manifest,commit)});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const base='http://127.0.0.1:'+server.address().port;
+  for(const n of ['pdf.min.mjs','pdf.worker.min.mjs']){
+   const response=await fetch(base+'/'+name+n);
+   assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/^application\/javascript/);
+  }
+  assert.equal((await fetch(base+'/'+name+'LICENSE')).status,200);
+  set(name+'extra.mjs','export const rejected=true;');
+  assert.throws(()=>originalTechnicianWeb(root,manifest,commit),/manifest_invalid/);
+ }finally{await new Promise(r=>server.close(r));rmSync(root,{force:true,recursive:true});}
+});
