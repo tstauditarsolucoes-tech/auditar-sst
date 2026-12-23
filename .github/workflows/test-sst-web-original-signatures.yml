@@ -41,6 +41,22 @@ jobs:
           test -s web/sqlite3.wasm
           test -s web/sqflite_sw.js
           flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-prod.fly.dev --dart-define=SST_NEON_EPOCH=sst-producao-limpa-20261222 --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true
+      - name: Bundle the exact existing PDF renderer on the same origin
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sst-pdfjs" original-app/build/web/assets/pdfjs-6.2.108
+          npm pack --ignore-scripts pdfjs-dist@6.2.108 --pack-destination "$RUNNER_TEMP/sst-pdfjs" >/dev/null
+          tar -xzf "$RUNNER_TEMP/sst-pdfjs/pdfjs-dist-6.2.108.tgz" -C "$RUNNER_TEMP/sst-pdfjs" package/build/pdf.min.mjs package/build/pdf.worker.min.mjs package/LICENSE
+          cp "$RUNNER_TEMP/sst-pdfjs/package/build/"{pdf.min.mjs,pdf.worker.min.mjs} original-app/build/web/assets/pdfjs-6.2.108/
+          cp "$RUNNER_TEMP/sst-pdfjs/package/LICENSE" original-app/build/web/assets/pdfjs-6.2.108/LICENSE
+          python3 - <<'PY'
+          from pathlib import Path
+          page=Path('original-app/build/web/index.html')
+          s=page.read_text()
+          assert s.count('</head>')==1 and 'dartPdfJsBaseUrl' not in s
+          page.write_text(s.replace('</head>','<script>window.dartPdfJsBaseUrl = "/assets/pdfjs-6.2.108/";</script>\\n</head>'))
+          PY
+          node --test fly_sst_prod/technician-web-page.test.mjs
       - name: Package and validate original artifact
         run: |
           # Flutter's local Linux build marker is not a Web runtime asset.
