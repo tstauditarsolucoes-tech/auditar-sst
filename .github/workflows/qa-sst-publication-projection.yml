@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Preserve existing API and stage behavior
-        run: node --test central_neon/native-router.test.mjs fly_sst_prod/stage-http.test.mjs
+        run: node --test central_neon/native-router.test.mjs fly_sst_prod/stage-http.test.mjs fly_sst_prod/server.test.mjs
       - name: Verify prior finalization guard
         shell: bash
         run: |
