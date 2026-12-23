@@ -27,8 +27,11 @@ export function createPublicationMediaStage({verify,transaction,media,syncEpoch}
   try{while(true){const {done,value}=await reader.read();if(done)break;count+=value.length;if(count>4096){await reader.cancel();return fail(413,'payload_too_large');}chunks.push(Buffer.from(value));}
    body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,count)));
   }catch{return fail(400,'invalid_request');}finally{reader.releaseLock();}
-  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==5||!['action','inspectionId','recordId','kind','assetId'].every(k=>typeof body[k]==='string')||
-     !['share','unshare'].includes(body.action)||!uuid.test(body.inspectionId)||!uuid.test(body.assetId)||!rec.test(body.recordId)||!Object.hasOwn(mimes,body.kind))return fail(400,'invalid_request');
+  if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.recordId!=='string'||!rec.test(body.recordId))return fail(400,'invalid_request');
+  const listing=body.action==='list';
+  if(listing?Object.keys(body).length!==2:
+     Object.keys(body).length!==5||!['action','inspectionId','recordId','kind','assetId'].every(k=>typeof body[k]==='string')||
+     !['share','unshare'].includes(body.action)||!uuid.test(body.inspectionId)||!uuid.test(body.assetId)||!Object.hasOwn(mimes,body.kind))return fail(400,'invalid_request');
   const company=match[1];let hash=null;
   try{
    // Reuse the private media route: actual bytes, JWT/epoch and current scope
@@ -48,8 +51,19 @@ export function createPublicationMediaStage({verify,transaction,media,syncEpoch}
    }
    // A single transaction rechecks staff authorization, exact published
    // inspection source, proof of replication and sharing permissions.
-   const args=[company,body.inspectionId,body.recordId,body.kind,body.assetId,body.action,hash];
+   const args=[company,listing?null:body.inspectionId,body.recordId,listing?null:body.kind,listing?null:body.assetId,body.action,hash];
    const r=await transaction(subject,async q=>(await q('SELECT auditar_sst.original_publication_media_v1($1::uuid,$2::uuid,$3,$4,$5::uuid,$6,$7) AS result',args)).rows[0]?.result);
+   if(listing){
+    if(r?.ok!==true||r.companyId!==company||r.recordId!==body.recordId||(r.inspectionId!==null&&(typeof r.inspectionId!=='string'||!uuid.test(r.inspectionId)))||
+      !Array.isArray(r.items)||r.items.length>100||(r.inspectionId===null&&r.items.length))return fail(503,'media_unavailable');
+    const seen=new Set(),items=[];
+    for(const x of r.items){
+     if(!x||typeof x.kind!=='string'||!Object.hasOwn(mimes,x.kind)||typeof x.assetId!=='string'||!uuid.test(x.assetId)||!mimes[x.kind].includes(x.mime)||
+        !Number.isSafeInteger(x.size)||x.size<1||x.size>3145728||typeof x.sharedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x.sharedAt)||!Number.isFinite(Date.parse(x.sharedAt))||seen.has(x.kind+':'+x.assetId))return fail(503,'media_unavailable');
+     seen.add(x.kind+':'+x.assetId);items.push({kind:x.kind,assetId:x.assetId,mime:x.mime,size:x.size,sharedAt:x.sharedAt});
+    }
+    return Response.json({ok:true,companyId:company,recordId:body.recordId,inspectionId:r.inspectionId,items},{headers});
+   }
    if(r?.ok!==true||r.shared!==(body.action==='share')||typeof r.changed!=='boolean')return fail(503,'media_unavailable');
    return Response.json({ok:true,shared:r.shared,changed:r.changed},{headers});
   }catch(e){return fail(e?.code==='42501'?403:e?.code==='P0002'?404:e?.code==='22023'?400:e?.code==='23514'?409:503,e?.code==='42501'?'forbidden':e?.code==='P0002'?'not_found':e?.code==='22023'?'invalid_request':e?.code==='23514'?'media_not_ready':'media_unavailable');}
