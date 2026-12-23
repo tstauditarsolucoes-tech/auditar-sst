@@ -63,8 +63,8 @@ jobs:
       - name: Test actual original screens and readable rendered text
         run: |
           set -euo pipefail
-          ln -s fly_sst_prod/technician-web approved-static
-          ln -s fly_sst_prod/technician-web-manifest.json web-package-manifest.json
+          cp -a fly_sst_prod/technician-web approved-static
+          cp fly_sst_prod/technician-web-manifest.json web-package-manifest.json
           npm install --no-save --package-lock=false playwright-core@1.51.1
           mkdir -p role-evidence
           sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
