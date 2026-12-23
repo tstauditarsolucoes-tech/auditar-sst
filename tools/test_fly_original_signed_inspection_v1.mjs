@@ -67,7 +67,7 @@ const fixture=createIdentityRoutes({
  }
 });
 const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.otf':'font/otf','.bin':'application/octet-stream'};
-const events=[],errors=[],assets=[],stages=[];
+const events=[],errors=[],assets=[],stages=[],pdfRuntime=[];
 const {createServer}=await import('node:https');
 const server=createServer({key:await readFile('qa-key.pem'),cert:await readFile('qa-cert.pem')},async(req,res)=>{
   const url=new URL(req.url,origin);
@@ -110,6 +110,7 @@ try{
   });
   page=await ctx.newPage();
   page.on('pageerror',e=>errors.push(e.message.slice(0,500)));
+  page.on('response',r=>{const u=new URL(r.url());if(u.origin===origin&&u.pathname.startsWith('/assets/pdfjs-6.2.108/'))pdfRuntime.push({path:u.pathname,status:r.status()});});
   const failedRequests=[];
   page.on('requestfailed',req=>{
     const url=new URL(req.url());
@@ -351,6 +352,11 @@ try{
     await page.waitForTimeout(1000);
   }
   assert.ok(report.inspectionStages.some(x=>x.step==='pdf-preview'),'Full original PDF preview not confirmed');
+  await waitUntil(()=>pdfRuntime.some(x=>x.path.endsWith('/pdf.min.mjs')&&x.status===200)&&pdfRuntime.some(x=>x.path.endsWith('/pdf.worker.min.mjs')&&x.status===200),30,'Same-origin PDF renderer and worker did not load');
+  await page.waitForTimeout(4000);
+  await capture('pdf-rendered');
+  report.pdfRuntime=pdfRuntime;
+  console.log('ORIGINAL_PDF_LOCAL_RUNTIME_OK',JSON.stringify(pdfRuntime));
   assert.equal(errors.length,0);
   console.log('SYNTHETIC_ONLINE_INSPECTION_OK',role);
 }finally{
