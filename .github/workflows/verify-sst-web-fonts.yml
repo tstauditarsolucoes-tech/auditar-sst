@@ -1,0 +1,106 @@
+name: SST - verify legible original Web screens (local fonts)
+on:
+  push:
+    branches: ['integration/sst-fly-producao-20261222']
+    paths:
+      - '.github/workflows/verify-sst-web-fonts.yml'
+permissions:
+  contents: write
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SOURCE_SHA: '2a8ac777689c1078a757d9c2734762a2215bdf00'
+      RELEASE_BRANCH: 'integration/sst-fly-producao-20261222'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify original binaries before fixing local font assets
+        run: |
+          set -euo pipefail
+          python3 tools/package_original_fly_web_v1.py --verify fly_sst_prod/technician-web --manifest fly_sst_prod/technician-web-manifest.json --commit "$SOURCE_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-roboto-unhinted tesseract-ocr tesseract-ocr-por
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,json,shutil
+          root=Path('fly_sst_prod/technician-web')
+          manifest=Path('fly_sst_prod/technician-web-manifest.json')
+          m=json.loads(manifest.read_text())
+          orig=m['sha256'].copy()
+          fonts=root/'assets'/'fonts'
+          entries=[]
+          for name,weight,style in [('Roboto-Regular.ttf',400,None),('Roboto-Medium.ttf',500,None),('Roboto-Bold.ttf',700,None),('Roboto-Italic.ttf',400,'italic'),('Roboto-BoldItalic.ttf',700,'italic')]:
+              files=list(Path('/usr/share/fonts').rglob(name))
+              assert files, name
+              f=fonts/name
+              shutil.copyfile(files[0],f)
+              entry={'asset':'fonts/'+name,'weight':weight}
+              if style: entry['style']=style
+              entries.append(entry)
+          fm=root/'assets'/'FontManifest.json'
+          data=json.loads(fm.read_text())
+          assert all(x['family']!='Roboto' for x in data)
+          data.append({'family':'Roboto','fonts':entries})
+          fm.write_text(json.dumps(data,separators=(',',':')))
+          license=Path('/usr/share/doc/fonts-roboto-unhinted/copyright')
+          with (root/'assets'/'NOTICES').open('a',encoding='utf-8') as f:
+              f.write('\n\nRoboto font package license:\n'+license.read_text(encoding='utf-8')+'\n')
+          boot=root/'flutter_bootstrap.js'
+          s=boot.read_text()
+          assert s.count('_flutter.loader.load();')==1
+          boot.write_text(s.replace('_flutter.loader.load();',"_flutter.loader.load({config:{canvasKitBaseUrl:'/canvaskit/'}});"))
+          m['sha256']={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob('*')) if p.is_file()}
+          allowed={'assets/FontManifest.json','assets/NOTICES','flutter_bootstrap.js'}
+          assert all(m['sha256'][k]==v for k,v in orig.items() if k not in allowed)
+          assert set(m['sha256'])-set(orig)=={'assets/'+x['asset'] for x in entries}
+          manifest.write_text(json.dumps(m,indent=2)+'\n')
+          PY
+          python3 tools/package_original_fly_web_v1.py --verify fly_sst_prod/technician-web --manifest fly_sst_prod/technician-web-manifest.json --commit "$SOURCE_SHA"
+          node --input-type=module -e "import {loadOriginalTechnicianWeb} from './fly_sst_prod/technician-web-page.mjs'; loadOriginalTechnicianWeb(process.env.SOURCE_SHA);"
+      - name: Test actual original screens and readable rendered text
+        run: |
+          set -euo pipefail
+          ln -s fly_sst_prod/technician-web approved-static
+          ln -s fly_sst_prod/technician-web-manifest.json web-package-manifest.json
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          mkdir -p role-evidence
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout qa-key.pem -out qa-cert.pem -days 1 -subj '/CN=auditar-sst-prod.fly.dev' -addext 'subjectAltName=DNS:auditar-sst-prod.fly.dev' 2>/dev/null
+          for role in admin tecnico; do
+            QA_ROLE="$role" node tools/test_fly_original_role_navigation_v1.mjs
+            for file in home vistorias checklists; do
+              tesseract "role-evidence/$file.png" "role-evidence/$file" -l por+eng 2>/dev/null
+            done
+            mv role-evidence "role-evidence-$role"
+            mkdir role-evidence
+          done
+          for role in admin tecnico; do
+            grep -Ei 'Vistoria|Auditar' "role-evidence-$role/home.txt"
+            grep -Ei 'Vistoria' "role-evidence-$role/vistorias.txt"
+            grep -Ei 'Checklist' "role-evidence-$role/checklists.txt"
+          done
+          echo 'SST_ORIGINAL_VISIBLE_TEXT_OK'
+      - name: Build verified original Web container
+        run: |
+          set -euo pipefail
+          docker build -f fly_sst_prod/Dockerfile -t sst-original-web-preview:verified .
+          docker run --rm --entrypoint node -e SST_WEB_CANDIDATE_COMMIT="$SOURCE_SHA" sst-original-web-preview:verified --input-type=module -e "import {loadOriginalTechnicianWeb} from './fly_sst_prod/technician-web-page.mjs'; loadOriginalTechnicianWeb(process.env.SST_WEB_CANDIDATE_COMMIT); console.log('VERIFIED_ORIGINAL_WEB_IMAGE_OK');"
+      - name: Prepare corrected release after visual verification
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f fly_sst_prod/technician-web fly_sst_prod/technician-web-manifest.json
+          git commit -m 'Bundle original Roboto fonts and use local CanvasKit in SST Web'
+          git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sst-original-web-visual-evidence
+          path: |
+            role-evidence*/
+          retention-days: 7
+# No deployment, credentials, registration, or database changes.
