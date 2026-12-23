@@ -1,0 +1,67 @@
+name: SST - stage verified private photo Web package
+on:
+  push:
+    branches: ['feature/sst-web-photos-20261223']
+    paths: ['.github/workflows/stage-sst-web-photo-release.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE: 'b07d1adb48d2f497567a08579f80c1668bac13c6'
+      EXPECTED_BASE: 'cdc1e1c1b4ee7fd7e69ef2fc382aed32293f056b'
+      TARGET: 'integration/sst-fly-producao-20261222'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify passed isolated CI and artifact identity
+        run: |
+          set -euo pipefail
+          test "$(gh api /repos/$GITHUB_REPOSITORY/actions/runs/51298804357 --jq .conclusion)" = success
+          test "$(gh api /repos/$GITHUB_REPOSITORY/actions/runs/51298804357 --jq .head_sha)" = "$CANDIDATE"
+          test "$(gh api /repos/$GITHUB_REPOSITORY/actions/jobs/158468281566 --jq .conclusion)" = success
+          gh api /repos/$GITHUB_REPOSITORY/actions/artifacts/17648267822/zip > "$RUNNER_TEMP/sst-approved.zip"
+          echo "2ffd99513dd03a53b1c9ed70dd1771bd639490b438499e18b4430e5bd6e6c9d2  $RUNNER_TEMP/sst-approved.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/sst-approved.zip" -d "$RUNNER_TEMP/sst-approved"
+          python3 tools/package_original_fly_web_v1.py --verify "$RUNNER_TEMP/sst-approved/approved-static" --manifest "$RUNNER_TEMP/sst-approved/web-package-manifest.json" --commit "$CANDIDATE"
+      - name: Update only the existing Web package and exact asset host
+        run: |
+          set -euo pipefail
+          git fetch origin "$TARGET"
+          test "$(git rev-parse "origin/$TARGET")" = "$EXPECTED_BASE"
+          git switch --detach "$EXPECTED_BASE"
+          rm -rf fly_sst_prod/technician-web
+          cp -a "$RUNNER_TEMP/sst-approved/approved-static" fly_sst_prod/technician-web
+          cp "$RUNNER_TEMP/sst-approved/web-package-manifest.json" fly_sst_prod/technician-web-manifest.json
+          git show "$CANDIDATE:fly_sst_prod/technician-web-page.mjs" > fly_sst_prod/technician-web-page.mjs
+          git show "$CANDIDATE:fly_sst_prod/technician-web-page.test.mjs" > fly_sst_prod/technician-web-page.test.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('fly.toml')
+          s=p.read_text()
+          old='SST_WEB_CANDIDATE_COMMIT = "81bfa404ffae4f3838d612fa7b94d553af480237"'
+          assert s.count(old)==1
+          assert 'SST_TECH_WEB_PREVIEW = "true"' in s
+          assert 'SST_NATIVE_ENABLED = "false"' in s
+          p.write_text(s.replace(old,'SST_WEB_CANDIDATE_COMMIT = "'+os.environ['CANDIDATE']+'"'))
+          PY
+          python3 tools/package_original_fly_web_v1.py --verify fly_sst_prod/technician-web --manifest fly_sst_prod/technician-web-manifest.json --commit "$CANDIDATE"
+          node --test fly_sst_prod/technician-web-page.test.mjs fly_sst_prod/identity-runtime.test.mjs fly_sst_prod/client-panel-runtime.test.mjs
+          git add -A fly_sst_prod/technician-web fly_sst_prod/technician-web-manifest.json fly_sst_prod/technician-web-page.mjs fly_sst_prod/technician-web-page.test.mjs fly.toml
+          python3 - <<'PY'
+          import subprocess
+          files=subprocess.check_output(['git','diff','--cached','--name-only']).decode().splitlines()
+          assert files and all(f.startswith('fly_sst_prod/technician-web/') or f in ('fly_sst_prod/technician-web-manifest.json','fly_sst_prod/technician-web-page.mjs','fly_sst_prod/technician-web-page.test.mjs','fly.toml') for f in files)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Publish verified original SST Web private photo and PDF evidence'
+          git push origin HEAD:"$TARGET"
+          echo "VERIFIED_INTEGRATION_COMMIT=$(git rev-parse HEAD)"
+# No deployment credentials, data mutations, new infrastructure or native builds.
