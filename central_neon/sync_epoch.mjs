@@ -1,7 +1,7 @@
 // Gate compartilhado pela API Neon. Sem epoch provisionado: bloqueio por padrão.
 export async function syncEpochGate({method,url,syncEpoch,subject,transaction}){
  const u=url instanceof URL?url:new URL(url,'http://localhost');
- const syncRoute=/^\/api\/v1\/companies\/[^/]+\/sync\/(?:push|pull|publish-inspection)$/.test(u.pathname);
+ const syncRoute=/^\/api\/v1\/companies\/[^/]+\/sync\/(?:push|pull|publish-inspection|publication-preview)$/.test(u.pathname);
  const ready=typeof syncEpoch==='string'&&/^[A-Za-z0-9_-]{16,100}$/.test(syncEpoch);
  const error=(status,code)=>({status,data:{error:code}});
  if(method==='GET'&&u.pathname==='/api/v1/sync/capabilities'){
