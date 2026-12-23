@@ -4,6 +4,8 @@ name: SST - prepare original candidate for Fly homologation
 # (auditar-sst-qa, its own epoch), then stages a fast-forward-only release
 # branch for the QA app. No deployment, secret, database or production change.
 # Build requested by the owner on 23/12/2026 (homologation priority 2).
+# The release branch must already exist (created with workflow-capable
+# credentials at a build commit): GITHUB_TOKEN may only fast-forward it.
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
