@@ -209,3 +209,44 @@ test('original publication is gated independently, tenant-scoped and idempotent;
  },{allowClientPanel:true,allowPublication:true});
  await within(async()=> 'ready',handle,async request=>assert.equal((await post(request,url)).status,503),{allowClientPanel:true});
 });
+
+test('original publication preview is read-only, version-scoped, staff-only and private until explicitly published',async()=>{
+ const path='/api/v1/companies/'+company+'/sync/publication-preview',url=path+'?epoch='+EPOCH;
+ const headers={authorization:'Bearer '+token,'content-type':'application/json'};
+ const input={recordId:'inspection-qa',serverVersion:12};
+ const projection={ok:true,companyId:company,published:false,request:{...input,inspection:{title:'Checklist QA',site:'Setor',inspectedAt:'2026-12-23T12:00:00.000Z'},
+  findings:[{recordId:'nc-qa',serverVersion:13,title:'Proteção',description:'Adequar',recommendation:'Instalar proteção',priority:'critical',dueAt:'2026-12-26T03:00:00.000Z'}]},findingStatuses:{'nc-qa':'open'}};
+ let calls=0,mode='good';
+ const auth={login:async()=>null,verify:async t=>t===token?subject:t==='fixture.client.token'?'fixture-client':null};
+ const handle=createIdentityRoutes({origin:ORIGIN,syncEpoch:EPOCH,allowSync:true,allowPublication:true,auth,limitLogin:async()=>true,
+  transaction:async(s,fn)=>fn(async(sql,args)=>{
+   if(sql.includes('device_session'))return {rows:[{result:s===subject?profile:{...profile,account:'fixture-client',role:'cliente',companies:[{id:company,role:'client'}]}}]};
+   if(!sql.includes('original_publication_projection_v1'))throw Error('unexpected write or query');
+   calls++;assert.equal(s,subject);assert.deepEqual(args,[company,input.recordId,input.serverVersion]);
+   if(mode==='conflict')throw Object.assign(Error('source changed'),{code:'23514'});
+   const result=structuredClone(projection);
+   if(mode==='raw')result.request.findings[0].privateSignature='not public';
+   if(mode==='wrongcompany')result.companyId=other;
+   if(mode==='published')result.published=true;
+   if(mode==='wrongstatus')result.findingStatuses['nc-qa']='invented';
+   return {rows:[{result}]};
+  })});
+ const post=(request,p=url,b=input,h=headers)=>request(p,{method:'POST',headers:h,body:JSON.stringify(b)});
+ await within(async()=> 'ready',handle,async request=>{
+  assert.equal((await request(url)).status,405);
+  assert.equal((await post(request,url,input,{'content-type':'application/json'})).status,401);
+  assert.equal((await post(request,url,input,{...headers,authorization:'Bearer fixture.client.token'})).status,403);
+  assert.equal((await post(request,url.replace(company,other))).status,403);
+  assert.equal((await post(request,path+'?epoch=old-epoch-123456789')).status,409);
+  assert.equal((await post(request,url+'&epoch='+EPOCH)).status,400);
+  assert.equal((await post(request,url,{...input,serverVersion:0})).status,400);
+  assert.equal((await post(request,url,{...input,confirmed:true})).status,400);
+  assert.equal((await request(url,{method:'POST',headers,body:'x'.repeat(4097)})).status,413);
+  assert.equal(calls,0);
+  const r=await post(request);assert.equal(r.status,200);assert.deepEqual(r.data,projection);assert.equal(r.headers['cache-control'],'private, no-store');
+  for(const m of ['raw','wrongcompany','published','wrongstatus']){mode=m;const bad=await post(request);assert.equal(bad.status,503);assert.equal(bad.data.error,'central_unavailable');}
+  mode='conflict';assert.equal((await post(request)).status,409);
+  assert.equal(calls,6);
+ },{allowClientPanel:true,allowPublication:true});
+ await within(async()=> 'ready',handle,async request=>assert.equal((await post(request)).status,503),{allowClientPanel:true});
+});
