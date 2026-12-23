@@ -1,0 +1,70 @@
+name: SST - original Web signature candidate
+on:
+  push:
+    branches: ['feature/sst-web-signatures-20261223']
+    paths:
+      - '.github/workflows/test-sst-web-original-signatures.yml'
+      - 'tools/patch_original_web_signature_v1.py'
+      - 'tools/test_fly_original_signed_inspection_v1.mjs'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      QA_ROLE: admin
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Download exact assembled original source checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api /repos/$GITHUB_REPOSITORY/actions/artifacts/17621877070/zip > source-checkpoint.zip
+          echo "9896df9b62f98258a37cda9934faaa267b7b289b79c374fd1ae618280d19c29a  source-checkpoint.zip" | sha256sum -c
+          unzip -q source-checkpoint.zip -d original-app
+          python3 tools/patch_original_web_signature_v1.py original-app
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build private signature-enabled original Web candidate
+        working-directory: original-app
+        run: |
+          set -euo pipefail
+          flutter pub get
+          dart run sqflite_common_ffi_web:setup
+          test -s web/sqlite3.wasm
+          test -s web/sqflite_sw.js
+          flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-prod.fly.dev --dart-define=SST_NEON_EPOCH=sst-producao-limpa-20261222 --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true
+      - name: Package and validate original artifact
+        run: |
+          python3 tools/package_original_fly_web_v1.py --source original-app/build/web --destination approved-static --commit "$SOURCE_SHA" > web-package-manifest.json
+          python3 tools/package_original_fly_web_v1.py --verify approved-static --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-sst-web-signature-CANDIDATE-NOT-PUBLISHED
+          path: |
+            approved-static/
+            web-package-manifest.json
+          retention-days: 7
+      - name: Test exact candidate through local synthetic central and private media only
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          mkdir -p role-evidence
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout qa-key.pem -out qa-cert.pem -days 1 -subj '/CN=auditar-sst-prod.fly.dev' -addext 'subjectAltName=DNS:auditar-sst-prod.fly.dev' 2>/dev/null
+          node tools/test_fly_original_signed_inspection_v1.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-sst-signed-inspection-evidence
+          path: role-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+# No deployment, production credentials, data migration or changes to Android/Windows binaries.
