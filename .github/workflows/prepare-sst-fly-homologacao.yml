@@ -49,6 +49,7 @@ jobs:
           python3 tools/patch_original_web_publication_media_v1.py original-app
           python3 tools/patch_original_web_target_v1.py original-app
           python3 tools/patch_original_web_publication_media_management_v1.py original-app
+          python3 tools/patch_original_web_field_reports_v1.py original-app
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -58,6 +59,7 @@ jobs:
           set -euo pipefail
           flutter pub get
           flutter test test/neon_original_web_evidence_v1_test.dart test/neon_original_publication_v1_test.dart test/neon_original_web_target_v1_test.dart
+          flutter test test/sst_field_web_media_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true test/neon_original_web_target_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao test/neon_original_web_target_v1_test.dart
           dart run sqflite_common_ffi_web:setup
