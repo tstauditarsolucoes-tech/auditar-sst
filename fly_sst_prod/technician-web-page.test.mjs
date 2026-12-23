@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync,symlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {originalTechnicianWeb} from './technician-web-page.mjs';
+import {makeProductionServer} from './server.mjs';
+import {APP,ORIGIN,EPOCH} from './config.mjs';
+const commit='a'.repeat(40);
+function fixture(){
+ const root=mkdtempSync(join(tmpdir(),'sst-web-fixture-'));
+ mkdirSync(join(root,'assets'));mkdirSync(join(root,'canvaskit'));
+ const contents={'index.html':'<!doctype html><base href="/"><title>Auditar SST TEST</title>','flutter_bootstrap.js':'synthetic loader',
+  'main.dart.js':ORIGIN+' '+EPOCH,'sqlite3.wasm':'synthetic wasm','sqflite_sw.js':'synthetic worker',
+  'assets/AssetManifest.bin':'synthetic manifest','canvaskit/canvaskit.js.symbols':'synthetic debugging'};
+ const manifest={project:APP,origin:ORIGIN,commit,sha256:{}};
+ for(const [name,value] of Object.entries(contents)){
+  writeFileSync(join(root,name),value);manifest.sha256[name]=createHash('sha256').update(value).digest('hex');
+ }
+ return {root,manifest};
+}
+test('the original technical site gets root and assets, without replacing the client panel, first access or APIs',async()=>{
+ const {root,manifest}=fixture();
+ const calls=[];const page=label=>(req,res)=>res.end(label);
+ const server=makeProductionServer({probe:async()=> 'ready',technicianWeb:originalTechnicianWeb(root,manifest,commit),portalPage:page('client remains'),firstAccessPage:page('first access remains'),stage:(req,res)=>{calls.push(req.url);res.statusCode=401;res.end();}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const base='http://127.0.0.1:'+server.address().port;
+  const rootPage=await fetch(base+'/',{redirect:'manual'});
+  assert.equal(rootPage.status,200);assert.match(await rootPage.text(),/Auditar SST TEST/);
+  const wasm=await fetch(base+'/sqlite3.wasm');assert.equal(wasm.headers.get('content-type'),'application/wasm');assert.equal(await wasm.text(),'synthetic wasm');
+  const head=await fetch(base+'/main.dart.js',{method:'HEAD'});assert.equal(head.status,200);assert.equal(await head.text(),'');
+  assert.equal(await (await fetch(base+'/cliente')).text(),'client remains');
+  assert.equal(await (await fetch(base+'/primeiro-acesso')).text(),'first access remains');
+  assert.equal((await fetch(base+'/api/v1/device/session')).status,401);
+  assert.deepEqual(calls,['/api/v1/device/session']);
+  const health=await (await fetch(base+'/api/health')).json();
+  assert.equal(health.technicianWebPreview,true);assert.equal(health.operational,false);
+  for(const route of ['/missing','/assets%2FAssetManifest.bin','/canvaskit/canvaskit.js.symbols','/technician-web-manifest.json','/.env','/assets/missing']){
+   assert.equal((await fetch(base+route)).status,404,route);
+  }
+  assert.equal((await fetch(base+'/main.dart.js',{method:'POST'})).status,405);
+ }finally{await new Promise(r=>server.close(r));rmSync(root,{force:true,recursive:true});}
+});
+test('bad origin, exact commit, unexpected entries, symlinks, tampering and diagnostic build are rejected',()=>{
+ const {root,manifest}=fixture();
+ try{
+  const check=()=>originalTechnicianWeb(root,manifest,commit);
+  assert.throws(()=>originalTechnicianWeb(root,{...manifest,origin:'https://auditar-sst-web.vercel.app'},commit));
+  assert.throws(()=>originalTechnicianWeb(root,manifest,'b'.repeat(40)));
+  writeFileSync(join(root,'extra.js'),'x');assert.throws(check);rmSync(join(root,'extra.js'));
+  symlinkSync(join(root,'main.dart.js'),join(root,'canvaskit','unexpected.js'));assert.throws(check);rmSync(join(root,'canvaskit','unexpected.js'));
+  writeFileSync(join(root,'main.dart.js'),'modified');assert.throws(check);
+  const diagnostic=ORIGIN+' '+EPOCH+' ORIGINAL_WEB_SQLITE_REOPEN_OK';
+  writeFileSync(join(root,'main.dart.js'),diagnostic);
+  manifest.sha256['main.dart.js']=createHash('sha256').update(diagnostic).digest('hex');
+  assert.throws(check,/wrong_build/);
+ }finally{rmSync(root,{force:true,recursive:true});}
+});
