@@ -1,0 +1,34 @@
+name: QA SST - explicit PDF and photo sharing
+on:
+  push:
+    branches: [qa/sst-publication-media-20261223]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: qa_synthetic_only
+          POSTGRES_DB: publication_qa
+        options: >-
+          --health-cmd "pg_isready -U postgres -d publication_qa"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: API and client media regressions
+        run: node --test central_neon/native-router.test.mjs central_neon/portal-media-router.test.mjs fly_sst_prod/stage-http.test.mjs fly_sst_prod/server.test.mjs fly_sst_prod/publication-media-runtime.test.mjs
+      - name: PostgreSQL disposable fixture, original sharing and new restricted wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          cid="${{ job.services.postgres.id }}"
+          for file in central_neon/qa/publication-finalized-fixture.sql central_neon/qa/publication-media-fixture.sql central_neon/migrations/017-private-media-pilot.sql central_neon/migrations/022-portal-media.sql central_neon/qa/publication-media-r2-fixture.sql central_neon/migrations/20261223-publication-media-share.sql central_neon/qa/publication-media-test.sql; do
+            docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d publication_qa < "$file"
+          done
+# No deployment, live R2, credentials, production DB, or native application changes.
