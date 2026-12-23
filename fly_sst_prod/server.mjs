@@ -56,7 +56,10 @@ export async function productionDatabaseState(env,Pool){
     SELECT coalesce((SELECT prosecdef
      AND has_function_privilege(current_user,oid,'EXECUTE')
      AND NOT has_function_privilege('public',oid,'EXECUTE')
-     FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.publish_synced_inspection(uuid,text,bigint,jsonb,jsonb,uuid,text)')),false) AS publication_permissions
+     FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.publish_synced_inspection(uuid,text,bigint,jsonb,jsonb,uuid,text)')),false)
+     AND coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE')
+     AND NOT has_function_privilege('public',oid,'EXECUTE')
+     FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')),false) AS publication_permissions
    `)).rows[0]);
    if(grant?.publication_permissions!==true)return 'blocked';
   }
