@@ -3,6 +3,7 @@ name: SST - prepare original candidate for Fly homologation
 # PR #115 original Web candidate for the pinned homologation target
 # (auditar-sst-qa, its own epoch), then stages a fast-forward-only release
 # branch for the QA app. No deployment, secret, database or production change.
+# Run authorized by the owner on 23/12/2026 17h: report-centre test fix (437ff08).
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
