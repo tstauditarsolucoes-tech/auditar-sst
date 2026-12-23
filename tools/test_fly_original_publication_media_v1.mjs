@@ -240,30 +240,46 @@ try{
   report.navigation=[];
   // Flutter virtualises its scrollable sidebar: a module below the fold
   // is not absent. Scroll that pane and click an actually rendered target.
-  async function renderedPoint(label,xMin=0,xMax=1440){
-    return page.evaluate(({label,xMin,xMax})=>{
+  // A Material ListTile merges its title and subtitle into a single
+  // semantic node ("Title Subtitle"). With prefix, accept that node only
+  // when it begins with the exact title; an exact node always wins.
+  async function renderedPoint(label,xMin=0,xMax=1440,prefix=false){
+    return page.evaluate(({label,xMin,xMax,prefix})=>{
       const hits=[];
       const norm=s=>String(s||'').replace(/\s+/g,' ').trim();
       function scan(root){
         for(const e of root.querySelectorAll('*')){
           if(e.shadowRoot)scan(e.shadowRoot);
           if(e.tagName.toLowerCase()!=='flt-semantics')continue;
-          if(norm(e.getAttribute('aria-label'))!==label&&norm(e.textContent)!==label)continue;
+          const a=norm(e.getAttribute('aria-label')),t=norm(e.textContent);
+          const exact=a===label||t===label;
+          if(!exact&&!(prefix&&(a.startsWith(label+' ')||t.startsWith(label+' '))))continue;
           const b=e.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;
           if(b.width<5||b.height<5||x<xMin||x>xMax||x<0||x>=innerWidth||y<56||y>=innerHeight-8)continue;
-          hits.push({x,y,area:b.width*b.height});
+          hits.push({x,y,area:b.width*b.height,exact});
         }
       }
-      scan(document);hits.sort((a,b)=>a.area-b.area);return hits[0]??null;
-    },{label,xMin,xMax});
+      scan(document);hits.sort((a,b)=>(b.exact-a.exact)||a.area-b.area);return hits[0]??null;
+    },{label,xMin,xMax,prefix});
   }
-  async function scrollToControl(label,{sidebar=false,max=16}={}){
+  async function scrollToControl(label,{sidebar=false,max=16,prefix=false}={}){
     const x=sidebar?140:720,y=700;
     for(let i=0;i<=max;i++){
-      const point=await renderedPoint(label,sidebar?0:276,sidebar?275:1440);
+      const point=await renderedPoint(label,sidebar?0:276,sidebar?275:1440,prefix);
       if(point)return point;
       await page.mouse.move(x,y);await page.mouse.wheel(0,300);await page.waitForTimeout(300);
     }
+    // Show which semantic nodes mention the label before failing.
+    const nearby=await page.evaluate(label=>{
+      const out=[];
+      function scan(root){for(const e of root.querySelectorAll('*')){if(e.shadowRoot)scan(e.shadowRoot);
+        if(e.tagName.toLowerCase()!=='flt-semantics')continue;
+        const v=String(e.getAttribute('aria-label')||e.textContent||'').replace(/\s+/g,' ').trim();
+        if(!v.includes(label))continue;const b=e.getBoundingClientRect();
+        out.push({label:v.slice(0,160),x:Math.round(b.left),y:Math.round(b.top),w:Math.round(b.width),h:Math.round(b.height)});}}
+      scan(document);return out.slice(0,6);
+    },label);
+    console.log('CONTROL_NOT_FOUND_DIAGNOSTIC',JSON.stringify({label,prefix,nearby}));
     throw Error('Original rendered control not found after scrolling: '+label);
   }
   async function clickBack(){
@@ -330,7 +346,7 @@ try{
     for(const model of models)assert.ok(seen.includes(model),'Original model missing from report centre: '+model);
     await capture('field-report-models');
     await page.mouse.move(720,700);await page.mouse.wheel(0,-7000);await page.waitForTimeout(500);
-    const incident=await scrollToControl(models[4]);
+    const incident=await scrollToControl(models[4],{prefix:true});
     await page.mouse.click(incident.x,incident.y);
     await waitUntil(async()=>/Investigação guiada de acidente\/incidente/i.test((await collect()).join(' '))&&/Roteiro de campo orientativo/i.test((await collect()).join(' ')),25,'Original accident form did not load');
     const nextStage='Próxima etapa';
@@ -354,10 +370,26 @@ try{
         await page.mouse.click(p.x,p.y);await page.waitForTimeout(500);
       }
     }
-    report.navigation.push({label:'Central de Relatórios SST',models,accidentGuideStages:6});
-    // Incident, report centre, company picker: return without writing
-    // incident data or contacting external providers.
-    for(let i=0;i<3;i++){await clickBack();await page.waitForTimeout(900);}
+    // Back to the centre, then open the original guided APR, PT, AR and PET
+    // documents. Nothing is saved; no external provider is contacted.
+    await clickBack();
+    await waitUntil(async()=>/Escolha o modelo/i.test((await collect()).join(' ')),20,'Report centre did not return from the accident guide');
+    await page.mouse.move(720,700);await page.mouse.wheel(0,-7000);await page.waitForTimeout(500);
+    const operational=await scrollToControl(models[5],{prefix:true});
+    await page.mouse.click(operational.x,operational.y);
+    await waitUntil(async()=>/Escolha o tipo de documento/i.test((await collect()).join(' ')),25,'Original APR, PT, AR and PET screen did not open');
+    const documents=['APR - Análise Preliminar de Riscos','PT - Permissão de Trabalho','AR - Análise de Risco','PET - Permissão de Entrada e Trabalho'];
+    let docs=(await collect()).join(' ');
+    for(let i=0;i<8&&!documents.every(d=>docs.includes(d));i++){
+      await page.mouse.move(720,700);await page.mouse.wheel(0,300);await page.waitForTimeout(300);docs+=' '+(await collect()).join(' ');
+    }
+    for(const d of documents)assert.ok(docs.includes(d),'Original operational document missing: '+d);
+    await capture('operational-documents');
+    await clickBack();
+    await waitUntil(async()=>/Escolha o modelo/i.test((await collect()).join(' ')),20,'Report centre did not return from operational documents');
+    report.navigation.push({label:'Central de Relatórios SST',models,accidentGuideStages:6,operationalDocuments:documents});
+    // Report centre, company picker: return to the original home.
+    for(let i=0;i<2;i++){await clickBack();await page.waitForTimeout(900);}
     await waitUntil(async()=>/Nova vistoria/i.test((await collect()).join(' ')),20,'Original home did not return from report centre');
   }
   await waitUntil(()=>events.some(e=>e.path.endsWith('/sync/pull')&&e.status===200),110,'Original foreground Web pull did not reach the synthetic central');

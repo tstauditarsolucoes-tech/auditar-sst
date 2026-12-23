@@ -58,3 +58,16 @@ Fly QA ligado à branch de release, deploy automático desligado. A senha do pap
 ### Outra lacuna confirmada para a próxima fase
 
 O DDS original possui captura desenhada, captura facial e PDF com evidências, mas a coleta usa `StorageService.persistPngBytes`, o formulário usa `File.existsSync/Image.file` e o PDF depende de arquivos nativos. Isso impede considerar o DDS Web integral. A correção deve separar evidência desenhada local de prova facial, garantir autorização por usuário/empresa/documento, preservar o PDF nativo, rejeitar emissão como assinada quando a prova estiver indisponível, e homologar antes de liberar dados biométricos. APR, PT, AR e PET usam um modelo separado de assinatura vinculada ao conteúdo e também precisam de teste Web integral. Não habilitar IA, e-mail, facial ou rota de cliente por simples remoção de bloqueios.
+
+## Continuação — falha da execução 51419726059 (Claude, 23/12 ~17h)
+
+- Causa: o teste procurava o modelo "Investigação guiada de acidente/incidente" por texto exato. Na Web, o item é um `ListTile` com título e subtítulo; o Flutter junta os dois num único nó de acessibilidade ("Investigação guiada de acidente/incidente Assistente em seis etapas, coleta de evidências e PDF revisado."). O modelo estava na tela (a verificação dos sete modelos passou antes); só o localizador falhava.
+- Correção em `tools/test_fly_original_publication_media_v1.mjs`: o localizador aceita, quando pedido, um nó que comece exatamente pelo título (nó exato continua tendo prioridade) e registra `CONTROL_NOT_FOUND_DIAGNOSTIC` antes de falhar. Nenhuma verificação foi retirada. Acrescentada a abertura de "APR, PT, AR e PET guiados" com os quatro documentos (APR, PT, AR e PET).
+- Teste local, sem Actions, com Chrome e a central simulada do próprio teste, sobre o último pacote de homologação publicado (`release/sst-fly-homologacao`, `41f181f`, compilado de `59d75f3`, ainda sem o atalho da home). O caminho até a Central foi o original: Empresas → empresa → Central de Relatórios SST.
+  - Localizador exato: não encontra o modelo; localizador corrigido: encontra.
+  - Investigação guiada: formulário carregado e as seis etapas percorridas.
+  - APR, PT, AR e PET guiados: tela aberta com os quatro documentos e o assistente passo a passo.
+  - ADM e técnico veem a Central com os nove itens (Ronda Expressa, Vistoria, quatro roteiros NR, investigação, APR/PT/AR/PET e relatório gerencial mensal).
+  - O teste completo seguiu até o fim: vistoria, foto, assinaturas, publicação, compartilhamento de foto e PDF, lista e retirada (`SYNTHETIC_ONLINE_INSPECTION_OK`).
+- Conclusão para o usuário: os relatórios novos existem no código original da Web, mas só por Empresas → empresa → Central de Relatórios SST. O atalho direto na home e o armazenamento Web de fotos e assinaturas desses relatórios estão no candidato `a7d1e48` e seguintes, ainda não publicados.
+- Pendente: nova compilação no Actions (exige autorização). O workflow só roda quando o próprio arquivo do workflow muda neste branch.
