@@ -23,6 +23,10 @@ function fixture({enabled=true}={}){
   else if(sql.includes('original_publication_media_v1')){
    const [c,i,r,k,a,action,h]=args;
    if(subject!=='tech'||c!==company)deny('42501');
+   if(action==='list'){
+    assert.equal(i,null);assert.equal(k,null);assert.equal(a,null);assert.equal(h,null);
+    return {rows:[{result:{ok:true,companyId:c,recordId:r,inspectionId:r==='final'?inspection:null,items:r==='final'?[...shared].map(id=>({kind:assets.get(id).kind,assetId:id,mime:assets.get(id).mime,size:assets.get(id).bytes.length,sharedAt:'2026-12-23T12:00:00.000Z',privatePath:'must_not_leak'})):[]}}]};
+   }
    if(i!==inspection||r!=='final')deny('P0002');
    if(!assets.has(a)||assets.get(a).kind!==k)deny('P0002');
    if(action==='share'&&h!==digest(assets.get(a).bytes))deny('23514');
@@ -104,4 +108,25 @@ test('rejects anonymous, clients, wrong company, unrelated inspection, incompati
  assert.equal((await post(input(pdf,'pdf'))).status,503);
  assert.equal(f.writes(),0);
  assert.equal((await f.handle(req(portalPath(pdf,'pdf'),{token:'other.qa.token'}))).status,403);
+});
+
+test('staff lists only shared assets by original record without a local receipt, no private paths, no writes',async()=>{
+ const f=fixture(),list=(recordId='final',token='tech.qa.token',c=company)=>f.handle(req(sharePath(c),{method:'POST',token,body:{action:'list',recordId}}));
+ assert.deepEqual(await (await list()).json(),{ok:true,companyId:company,recordId:'final',inspectionId:inspection,items:[]});
+ assert.equal((await list('final','client.qa.token')).status,403);
+ assert.equal((await list('final','other.qa.token')).status,403);
+ assert.equal((await list('final','tech.qa.token',other)).status,403);
+ assert.equal((await list('final',null)).status,401);
+ assert.equal((await f.handle(req(sharePath(company),{method:'POST',body:{action:'list',recordId:'final',inspectionId:inspection}}))).status,400);
+ assert.equal(f.reads(),0);assert.equal(f.writes(),0);
+ for(const [id,x] of assets)assert.equal((await f.handle(req(sharePath(company),{method:'POST',body:input(id,x.kind)}))).status,200);
+ const r=await (await list()).json();
+ assert.equal(r.inspectionId,inspection);assert.equal(r.items.length,2);
+ assert.deepEqual(r.items.map(x=>x.assetId),[pdf,photo]);assert.ok(r.items.every(x=>!('privatePath' in x)));
+ const missing=await (await list('different-record')).json();
+ assert.equal(missing.inspectionId,null);assert.deepEqual(missing.items,[]);
+ f.setUnavailable(true);
+ assert.equal((await f.handle(req(sharePath(company),{method:'POST',body:input(pdf,'pdf','unshare')}))).status,200);
+ assert.deepEqual((await (await list()).json()).items.map(x=>x.assetId),[photo]);
+ assert.equal(f.reads(),2);assert.equal(f.writes(),3);
 });

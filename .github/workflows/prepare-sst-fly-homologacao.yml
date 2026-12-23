@@ -48,6 +48,7 @@ jobs:
           python3 tools/patch_original_web_publication_v1.py original-app
           python3 tools/patch_original_web_publication_media_v1.py original-app
           python3 tools/patch_original_web_target_v1.py original-app
+          python3 tools/patch_original_web_publication_media_management_v1.py original-app
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -87,6 +88,25 @@ jobs:
           python3 tools/package_original_fly_web_v1.py --self-test
           python3 tools/package_original_fly_web_v1.py --target homologacao --source original-app/build/web --destination approved-static --commit "$SOURCE_SHA" > web-package-manifest.json
           python3 tools/package_original_fly_web_v1.py --target homologacao --verify approved-static --manifest web-package-manifest.json --commit "$SOURCE_SHA"
+      - name: Verify sharing and withdrawal in the exact homologation Web using synthetic local central
+        env:
+          FLY_APP_NAME: auditar-sst-qa
+          QA_TARGET: homologacao
+          QA_ROLE: admin
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          mkdir -p role-evidence
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout qa-key.pem -out qa-cert.pem -days 1 -subj '/CN=auditar-sst-qa.fly.dev' -addext 'subjectAltName=DNS:auditar-sst-qa.fly.dev' 2>/dev/null
+          node tools/test_fly_original_publication_media_v1.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sst-fly-homologacao-media-evidence
+          path: role-evidence/
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: sst-fly-homologacao-web-candidate
@@ -119,6 +139,17 @@ jobs:
           node --test central_neon/native-router.test.mjs central_neon/portal-media-router.test.mjs fly_sst_prod/publication-media-runtime.test.mjs
           rm node_modules
           test -z "$(git status --porcelain -- . ':(exclude)candidate')"
+      - name: PostgreSQL disposable management migration and rollback test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cid=$(docker run -d --rm -e POSTGRES_PASSWORD=qa_synthetic_only -e POSTGRES_DB=publication_qa postgres:16)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          for try in $(seq 1 30); do docker exec "$cid" pg_isready -U postgres -d publication_qa && break; sleep 1; done
+          docker exec "$cid" pg_isready -U postgres -d publication_qa
+          for file in central_neon/qa/publication-finalized-fixture.sql central_neon/qa/publication-media-fixture.sql central_neon/migrations/017-private-media-pilot.sql central_neon/migrations/022-portal-media.sql central_neon/qa/publication-media-r2-fixture.sql central_neon/migrations/20261223-publication-media-share.sql central_neon/migrations/20261223-publication-media-management.sql central_neon/migrations/20261223-publication-media-management-rollback.sql central_neon/migrations/20261223-publication-media-management.sql central_neon/qa/publication-media-management-test.sql; do
+            docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d publication_qa < "$file"
+          done
       - name: Stage the QA app release, fast-forward only
         run: |
           set -euo pipefail

@@ -7,7 +7,9 @@ import {createIdentityRoutes} from '../fly_sst_prod/identity-runtime.mjs';
 import {createPrivateMediaRoute} from '../central_neon/private-media-route.mjs';
 import {privateMediaService} from '../central_neon/private-media.mjs';
 
-const origin='https://auditar-sst-prod.fly.dev';
+const isHomologation=process.env.QA_TARGET==='homologacao';
+const origin=isHomologation?'https://auditar-sst-qa.fly.dev':'https://auditar-sst-prod.fly.dev';
+const host=new URL(origin).hostname;
 const root=path.resolve('approved-static');
 const role=process.env.QA_ROLE;
 assert.ok(['admin','tecnico'].includes(role));
@@ -15,7 +17,7 @@ const email='qa-'+role+'@example.invalid',password='SYNTHETIC-ONLY-123';
 const account='qa-browser-'+role;
 const profile={ok:true,account,name:'QA '+role,role,globalLegacyAccess:role==='admin',legacyUserId:'qa-'+role,requiresCompanyAssignment:false,companies:[{id:'00000000-0000-4000-8000-000000000001',name:'EMPRESA SINTETICA QA',legacyId:'qa-company',role:role==='admin'?'auditar_admin':'technician',cnpj:null,city:'Teste',uf:'PI'}]};
 const token=['e30',Buffer.from(JSON.stringify({sub:account,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'synthetic'].join('.');
-const response={ok:true,protocol:'sst-sync-v1',epoch:'sst-producao-limpa-20261222',profile,token};
+const response={ok:true,protocol:'sst-sync-v1',epoch:isHomologation?'sst-homologacao-fly-20261223':'sst-producao-limpa-20261222',profile,token};
 const manifest=JSON.parse(await readFile('web-package-manifest.json','utf8'));
 const serve=originalTechnicianWeb(root,manifest,process.env.SOURCE_SHA);
 const company=profile.companies[0].id,sector='qa-sector-01';
@@ -25,6 +27,7 @@ const stored=[{table:'sectors',id:sector,companyId:company,serverVersion:1,delet
 const pushes=[];
 let previewCalls=0,publishedCalls=0,previewResult=null;
 const shares=[];
+let mediaLists=0;const revoked=[];
 const mediaRows=new Map();
 const mediaService=privateMediaService({
  authorize:async({subject,companyId,recordId,kind,assetId})=>{
@@ -77,9 +80,19 @@ const fixture=createIdentityRoutes({
    }
    if(sql.includes('original_publication_media_v1')){
      const [c,i,r,k,a,action,h]=args;
-     assert.equal(c,company);assert.equal(i,'00000000-0000-4000-8000-000000000099');
-     assert.equal(r,previewResult.request.recordId);assert.equal(action,'share');
-     assert.ok(publishedCalls===1);assert.ok(['photo','pdf'].includes(k));
+     assert.equal(c,company);assert.equal(r,previewResult.request.recordId);
+     assert.ok(publishedCalls===1);
+     if(action==='list'){
+      assert.equal(i,null);assert.equal(k,null);assert.equal(a,null);assert.equal(h,null);mediaLists++;
+      return {rows:[{result:{ok:true,companyId:c,recordId:r,inspectionId:'00000000-0000-4000-8000-000000000099',items:shares.map(x=>({kind:x.kind,assetId:x.asset,size:x.size,mime:x.kind==='pdf'?'application/pdf':'image/jpeg',sharedAt:'2026-12-23T12:00:00.000Z'}))}}]};
+     }
+     assert.equal(i,'00000000-0000-4000-8000-000000000099');assert.ok(['photo','pdf'].includes(k));
+     if(action==='unshare'){
+      assert.equal(h,null);
+      const idx=shares.findIndex(x=>x.kind===k&&x.asset===a);if(idx>=0){shares.splice(idx,1);revoked.push({kind:k,asset:a});}
+      return {rows:[{result:{ok:true,shared:false,changed:idx>=0}}]};
+     }
+     assert.equal(action,'share');
      const item=[...mediaRows.values()].find(x=>x.meta.assetId===a&&x.meta.kind===k&&x.meta.sha256===h);
      assert.ok(item,'Only existing verified synthetic bytes can be shared');
      const changed=!shares.some(x=>x.asset===a);
@@ -124,7 +137,7 @@ const server=createServer({key:await readFile('qa-key.pem'),cert:await readFile(
 const port=Number(process.env.QA_HTTPS_PORT||443);
 assert.ok(Number.isInteger(port)&&port>=443&&port<=65535);
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
-const browser=await chromium.launch({executablePath:process.env.QA_CHROMIUM_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--ignore-certificate-errors','--host-resolver-rules=MAP auditar-sst-prod.fly.dev 127.0.0.1:'+port+', MAP * ~NOTFOUND','--disable-background-networking','--no-proxy-server']});
+const browser=await chromium.launch({executablePath:process.env.QA_CHROMIUM_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--ignore-certificate-errors','--host-resolver-rules=MAP '+host+' 127.0.0.1:'+port+', MAP * ~NOTFOUND','--disable-background-networking','--no-proxy-server']});
 const ctx=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:'block',viewport:{width:1440,height:900}});
 let page;
 let report={};
@@ -459,8 +472,39 @@ try{
   await waitUntil(async()=>/PDF compartilhado no Painel/.test((await collect()).join(' ')),25,'PDF share confirmation missing');
   await capture('pdf-shared');
   assert.deepEqual(shares.map(x=>x.kind),['photo','pdf']);
-  report.shared=shares;
+  report.shared=[...shares];
   console.log('ORIGINAL_CLIENT_MEDIA_SHARE_OK',JSON.stringify(shares));
+  // Leave preview, manage the authoritative list, cancel once, then withdraw
+  // each file. The original private file rows must remain untouched.
+  await page.getByRole('button',{name:/Voltar|Back/i}).first().click({timeout:10000});
+  await page.waitForTimeout(900);
+  for(let i=0;i<16&&!/Gerenciar arquivos compartilhados/.test((await collect()).join(' '));i++){
+    await page.mouse.move(700,700);await page.mouse.wheel(0,380);await page.waitForTimeout(400);
+  }
+  await pressLabel('Gerenciar arquivos compartilhados');
+  await waitUntil(async()=>mediaLists>=1&&/Arquivos compartilhados com o cliente/.test((await collect()).join(' ')),25,'Media management list did not open');
+  await capture('shared-media-list');
+  const photoLabel='Retirar Fotografia • '+shares.find(x=>x.kind==='photo').asset.slice(0,8);
+  const pdfLabel='Retirar PDF • '+shares.find(x=>x.kind==='pdf').asset.slice(0,8);
+  await pressLabel(pdfLabel);
+  await waitUntil(async()=>/Confirmar retirada/.test((await collect()).join(' ')),25,'Withdrawal review missing');
+  await capture('withdrawal-review');
+  await pressLabel('Cancelar');
+  await waitUntil(async()=>mediaLists>=2&&/Arquivos compartilhados com o cliente/.test((await collect()).join(' ')),25,'Cancelled withdrawal did not return to list');
+  assert.equal(revoked.length,0);assert.equal(shares.length,2);
+  await pressLabel(pdfLabel);await waitUntil(async()=>/Confirmar retirada/.test((await collect()).join(' ')),25,'PDF withdrawal review missing');
+  await pressLabel('Confirmar retirada');
+  await waitUntil(async()=>revoked.length===1&&mediaLists>=3&&/Arquivos compartilhados com o cliente/.test((await collect()).join(' ')),30,'PDF withdrawal did not refresh list');
+  assert.equal(revoked[0].kind,'pdf');assert.equal(shares.length,1);assert.doesNotMatch((await collect()).join(' '),/Retirar PDF/);
+  await pressLabel(photoLabel);await waitUntil(async()=>/Confirmar retirada/.test((await collect()).join(' ')),25,'Photo withdrawal review missing');
+  await pressLabel('Confirmar retirada');
+  await waitUntil(async()=>revoked.length===2&&/Nenhum arquivo est. compartilhado/.test((await collect()).join(' ')),30,'Photo withdrawal did not refresh empty list');
+  assert.equal(shares.length,0);assert.deepEqual(revoked.map(x=>x.kind),['pdf','photo']);
+  assert.ok(revoked.every(x=>[...mediaRows.values()].some(y=>y.meta.assetId===x.asset)),'Original private files must remain');
+  await capture('all-media-withdrawn');
+  await pressLabel('Fechar');
+  report.revoked=revoked;
+  console.log('ORIGINAL_CLIENT_MEDIA_WITHDRAWAL_OK',JSON.stringify({revoked,mediaLists,originalsPreserved:true}));
   assert.equal(errors.length,0);
   console.log('SYNTHETIC_ONLINE_INSPECTION_OK',role);
 }finally{
