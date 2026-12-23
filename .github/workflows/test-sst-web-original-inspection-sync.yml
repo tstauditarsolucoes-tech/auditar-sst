@@ -1,0 +1,41 @@
+name: SST - original online inspection and checklist sync
+on:
+  push:
+    branches: ['feature/sst-web-online-inspection-20261223']
+    paths:
+      - '.github/workflows/test-sst-web-original-inspection-sync.yml'
+      - 'tools/test_fly_original_inspection_sync_v1.mjs'
+permissions:
+  contents: read
+jobs:
+  inspection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      QA_ROLE: admin
+      SOURCE_SHA: '2a8ac777689c1078a757d9c2734762a2215bdf00'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify exact published Web package
+        run: |
+          set -euo pipefail
+          python3 tools/package_original_fly_web_v1.py --verify fly_sst_prod/technician-web --manifest fly_sst_prod/technician-web-manifest.json --commit "$SOURCE_SHA"
+          cp -a fly_sst_prod/technician-web approved-static
+          cp fly_sst_prod/technician-web-manifest.json web-package-manifest.json
+      - name: Run original inspection UI with synthetic central only
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false playwright-core@1.51.1
+          mkdir -p role-evidence
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout qa-key.pem -out qa-cert.pem -days 1 -subj '/CN=auditar-sst-prod.fly.dev' -addext 'subjectAltName=DNS:auditar-sst-prod.fly.dev' 2>/dev/null
+          node tools/test_fly_original_inspection_sync_v1.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sst-web-inspection-sync-evidence
+          path: role-evidence/
+          retention-days: 7
+# No database, credentials, production network, deploy or data migration.
