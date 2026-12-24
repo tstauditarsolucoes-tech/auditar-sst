@@ -20,13 +20,23 @@ export function originalPortalPage(html){
   res.end(req.method==='HEAD'?undefined:body);
  };
 }
-export const loadOriginalPortalPage=(admin=false,firstAccess=false)=>{
+export const loadOriginalPortalPage=(admin=false,firstAccess=false,qaFirstAccess=false)=>{
  let html=readFileSync(new URL(admin?'./client-admin-portal.html':'./client-portal.html',import.meta.url),'utf8');
  if(admin&&firstAccess){
   const re=/(<form id="loginForm">[\s\S]*?<\/form>)/;
   if(!re.test(html))throw Error('login_form_missing');
-  html=html.replace(re,'$1<p class="muted"><a href="/primeiro-acesso">Primeiro acesso administrativo</a></p>');
+  html=html.replace(re,'$1<p class="muted"><a href="/primeiro-acesso">'+(qaFirstAccess?'Primeiro acesso de homologação':'Primeiro acesso administrativo')+'</a></p>');
  }
  return originalPortalPage(html);
 };
-export const loadFirstAccessPage=()=>originalPortalPage(readFileSync(new URL('./first-access.html',import.meta.url),'utf8'));
+export const loadFirstAccessPage=(qa=false)=>{
+ let html=readFileSync(new URL('./first-access.html',import.meta.url),'utf8');
+ if(qa)html=html.replace('Prévia de integração • Central ADM','Prévia de integração • Homologação')
+  .replace('Primeiro acesso administrativo','Primeiro acesso de homologação')
+  .replace('Use somente a conta pré-cadastrada pela Auditar.','Use somente uma conta fictícia pré-cadastrada para homologação.')
+  .replace('E-mail administrativo','E-mail fictício de homologação')
+  .replace('Depois de concluir as duas etapas, avise a Auditar para liberar seu perfil administrativo. A liberação não é automática.','Depois de concluir as duas etapas, aguarde a vinculação do perfil fictício pela Auditar. A liberação não é automática.')
+  .replace('<a href="/cliente">Voltar ao painel</a>','<a href="/">Voltar ao Auditar SST</a> · <a href="/cliente">Painel do Cliente</a>');
+ return originalPortalPage(html);
+};
+

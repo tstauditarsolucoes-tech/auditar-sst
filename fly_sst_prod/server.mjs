@@ -231,7 +231,8 @@ async function main(){
  if(allowFirstAccess&&!allowAdmin)throw Error('first_access_stage_not_ready');
  if(allowAdmin&&!allowPortal)throw Error('admin_stage_not_ready');
  if(allowPortal&&!allowClientMedia)throw Error('portal_preview_not_ready');
- const portalPage=allowPortal?loadOriginalPortalPage(allowAdmin,allowFirstAccess):null;
+ const qaFirstAccess=allowFirstAccess&&APP==='auditar-sst-qa'&&env.SST_FIRST_ACCESS_QA_BINDINGS!==undefined;
+ const portalPage=allowPortal?loadOriginalPortalPage(allowAdmin,allowFirstAccess,qaFirstAccess):null;
  if(allowClientMedia&&(!allowClientPanel||!allowMedia))throw Error('client_media_stage_not_ready');
  if(allowClientPanel&&env.SST_IDENTITY_SYNC_STAGE!=='true')throw Error('client_panel_stage_not_ready');
  if(env.SST_R2_PROD_PROBE==='true'||allowMedia){
@@ -245,10 +246,11 @@ async function main(){
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
   stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia});
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage():null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia});
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage(qaFirstAccess):null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
  main().catch(()=>{console.error('Auditar SST: ambiente de produção inválido.');process.exitCode=1;});
+
