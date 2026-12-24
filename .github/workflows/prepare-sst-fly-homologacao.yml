@@ -3,7 +3,7 @@ name: SST - prepare original candidate for Fly homologation
 # PR #115 original Web candidate for the pinned homologation target
 # (auditar-sst-qa, its own epoch), then stages a fast-forward-only release
 # branch for the QA app. No deployment, secret, database or production change.
-# Run authorized by the owner on 23/12/2026 17h: report-centre test fix (437ff08).
+# 24/12: retest the already-green report centre with local licensed fonts.
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
@@ -52,7 +52,9 @@ jobs:
           python3 tools/patch_original_web_publication_media_management_v1.py original-app
           cp original-app/lib/screens/home_screen.dart pre-field-reports-home.dart
           python3 tools/patch_original_web_field_reports_v1.py original-app
+          python3 tools/patch_original_web_fonts_v1.py original-app
           python3 tools/test_original_web_field_reports_navigation_v1.py pre-field-reports-home.dart original-app/lib/screens/home_screen.dart
+          node --test tools/test_original_web_rendered_control_v1.mjs
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -71,6 +73,14 @@ jobs:
           flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao --dart-define=SST_NEON_ORIGIN=$QA_ORIGIN --dart-define=SST_NEON_EPOCH=$QA_EPOCH --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true --dart-define=SST_NEON_ORIGINAL_WEB_PHOTOS=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION_MEDIA=true
           grep -q "$QA_ORIGIN" build/web/main.dart.js
           grep -q "$QA_EPOCH" build/web/main.dart.js
+          test -s build/web/assets/assets/web_fonts/Roboto-Regular.ttf
+          test -s build/web/assets/assets/web_fonts/Roboto-Bold.ttf
+          test -s build/web/assets/NOTICES
+          if ! grep -aFq "The Roboto Project Authors" build/web/assets/NOTICES; then
+            printf '\n--------------------------------------------------------------------------------\nRoboto\n\n' >> build/web/assets/NOTICES
+            cat ../tools/web_fonts_v1/OFL.txt >> build/web/assets/NOTICES
+          fi
+          grep -aFq "The Roboto Project Authors" build/web/assets/NOTICES
       - name: Bundle the exact existing PDF renderer on the same origin
         run: |
           set -euo pipefail

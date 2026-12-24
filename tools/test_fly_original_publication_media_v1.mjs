@@ -153,7 +153,12 @@ try{
   });
   page=await ctx.newPage();
   page.on('pageerror',e=>errors.push(e.message.slice(0,500)));
-  page.on('response',r=>{const u=new URL(r.url());if(u.origin===origin&&u.pathname.startsWith('/assets/pdfjs-6.2.108/'))pdfRuntime.push({path:u.pathname,status:r.status()});});
+  const localFonts=[];
+  page.on('response',r=>{
+    const u=new URL(r.url());
+    if(u.origin===origin&&u.pathname.startsWith('/assets/pdfjs-6.2.108/'))pdfRuntime.push({path:u.pathname,status:r.status()});
+    if(u.origin===origin&&/\/assets\/web_fonts\/Roboto-(Regular|Bold)\.ttf$/.test(u.pathname))localFonts.push({name:path.basename(u.pathname),status:r.status()});
+  });
   const failedRequests=[];
   page.on('requestfailed',req=>{
     const url=new URL(req.url());
@@ -236,6 +241,15 @@ try{
   assert.doesNotMatch(words,/Bem-vindo ao Auditar SST/i,'Welcome modal remained visible');
   assert.match(words,/Vistorias/i,'Original inspection module not visible');
   if(isHomologation)assert.match(words,/Central de Relat.rios SST/i,'Original report centre shortcut missing');
+  // Do not pass a visually blank interface just because the accessibility
+  // tree is populated. The Web candidate ships its original typography.
+  if(isHomologation){
+    for(let attempt=0;attempt<10&&!['Roboto-Regular.ttf','Roboto-Bold.ttf'].every(filename=>localFonts.some(f=>f.name===filename&&f.status===200));attempt++)await page.waitForTimeout(500);
+    for(const filename of ['Roboto-Regular.ttf','Roboto-Bold.ttf']){
+      assert.ok(localFonts.some(f=>f.name===filename&&f.status===200),'Bundled Web font not loaded: '+filename);
+    }
+    report.localFonts=localFonts;
+  }
   await page.screenshot({path:'role-evidence/home.png'});
   report.navigation=[];
   // Flutter virtualises its scrollable sidebar: a module below the fold
