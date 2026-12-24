@@ -153,7 +153,12 @@ try{
   });
   page=await ctx.newPage();
   page.on('pageerror',e=>errors.push(e.message.slice(0,500)));
-  page.on('response',r=>{const u=new URL(r.url());if(u.origin===origin&&u.pathname.startsWith('/assets/pdfjs-6.2.108/'))pdfRuntime.push({path:u.pathname,status:r.status()});});
+  const localFonts=[];
+  page.on('response',r=>{
+    const u=new URL(r.url());
+    if(u.origin===origin&&u.pathname.startsWith('/assets/pdfjs-6.2.108/'))pdfRuntime.push({path:u.pathname,status:r.status()});
+    if(u.origin===origin&&/\/assets\/web_fonts\/Roboto-(Regular|Bold)\.ttf$/.test(u.pathname))localFonts.push({name:path.basename(u.pathname),status:r.status()});
+  });
   const failedRequests=[];
   page.on('requestfailed',req=>{
     const url=new URL(req.url());
@@ -236,6 +241,14 @@ try{
   assert.doesNotMatch(words,/Bem-vindo ao Auditar SST/i,'Welcome modal remained visible');
   assert.match(words,/Vistorias/i,'Original inspection module not visible');
   if(isHomologation)assert.match(words,/Central de Relat.rios SST/i,'Original report centre shortcut missing');
+  // Do not pass a visually blank interface just because the accessibility
+  // tree is populated. The Web candidate ships its original typography.
+  if(isHomologation){
+    for(const filename of ['Roboto-Regular.ttf','Roboto-Bold.ttf']){
+      assert.ok(localFonts.some(f=>f.name===filename&&f.status===200),'Bundled Web font not loaded: '+filename);
+    }
+    report.localFonts=localFonts;
+  }
   await page.screenshot({path:'role-evidence/home.png'});
   report.navigation=[];
   // Flutter virtualises its scrollable sidebar: a module below the fold
@@ -248,7 +261,11 @@ try{
         for(const e of root.querySelectorAll('*')){
           if(e.shadowRoot)scan(e.shadowRoot);
           if(e.tagName.toLowerCase()!=='flt-semantics')continue;
-          if(norm(e.getAttribute('aria-label'))!==label&&norm(e.textContent)!==label)continue;
+          // A ListTile exposes its title and subtitle as ONE label separated
+          // by a line break. Match the first line exactly, never a substring
+          // of an ancestor containing multiple controls.
+          const matchesTitle=value=>norm(value)===label||norm(String(value||'').split(/\r?\n/,1)[0])===label;
+          if(!matchesTitle(e.getAttribute('aria-label'))&&!matchesTitle(e.textContent))continue;
           const b=e.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;
           if(b.width<5||b.height<5||x<xMin||x>xMax||x<0||x>=innerWidth||y<56||y>=innerHeight-8)continue;
           hits.push({x,y,area:b.width*b.height});
@@ -338,7 +355,6 @@ try{
     for(let i=0;i<stageTitles.length;i++){
       // Every step must expose the real content and progress, and the
       // actual next control must advance the original guide.
-      if(i===0)await scrollToControl(nextStage);
       let text=(await collect()).join(' ');
       const stageShown=()=>text.includes('Etapa '+(i+1)+' de 6')&&text.includes(stageTitles[i]);
       // Progress and the next button may not fit together on a short
