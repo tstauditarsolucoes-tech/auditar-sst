@@ -3,6 +3,7 @@ name: SST - prepare original candidate for Fly homologation
 # PR #115 original Web candidate for the pinned homologation target
 # (auditar-sst-qa, its own epoch), then stages a fast-forward-only release
 # branch for the QA app. No deployment, secret, database or production change.
+# 24/12: retest the already-green report centre with local licensed fonts.
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
@@ -74,6 +75,11 @@ jobs:
           grep -q "$QA_EPOCH" build/web/main.dart.js
           test -s build/web/assets/assets/web_fonts/Roboto-Regular.ttf
           test -s build/web/assets/assets/web_fonts/Roboto-Bold.ttf
+          test -s build/web/assets/NOTICES
+          if ! grep -aFq "The Roboto Project Authors" build/web/assets/NOTICES; then
+            printf '\n--------------------------------------------------------------------------------\nRoboto\n\n' >> build/web/assets/NOTICES
+            cat ../tools/web_fonts_v1/OFL.txt >> build/web/assets/NOTICES
+          fi
           grep -aFq "The Roboto Project Authors" build/web/assets/NOTICES
       - name: Bundle the exact existing PDF renderer on the same origin
         run: |
