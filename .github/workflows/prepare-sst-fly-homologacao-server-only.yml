@@ -1,0 +1,66 @@
+name: SST - verify server-only homologation candidate
+# Only this explicit QA build branch can stage the existing, byte-identical
+# Web candidate with a restricted server change. No build of Flutter, no deploy,
+# no cloud credentials and no production writes.
+on:
+  push:
+    branches: ['qa/sst-fly-homologacao-build-20261223']
+    paths:
+      - '.github/workflows/prepare-sst-fly-homologacao-server-only.yml'
+concurrency:
+  group: sst-fly-homologacao-release
+  cancel-in-progress: false
+env:
+  BASE_RELEASE: '99d6eb474f2b272db75e629d5faa86b430237452'
+  SOURCE_WEB: '65b88adc049328d27c3e2c65846dbe618174d0a1'
+  RELEASE_BRANCH: 'release/sst-fly-homologacao'
+jobs:
+  validate-and-stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify QA target, reviewed changes and exact approved Web
+        run: |
+          set -euo pipefail
+          git fetch -q origin "$RELEASE_BRANCH"
+          test "$(git rev-parse FETCH_HEAD)" = "$BASE_RELEASE"
+          git merge-base --is-ancestor "$BASE_RELEASE" HEAD
+          python3 - <<'PY'
+          import subprocess,tomllib,os
+          from pathlib import Path
+          changed=set(subprocess.check_output(['git','diff','--name-only',os.environ['BASE_RELEASE'],'HEAD'],text=True).splitlines())
+          allowed={
+            '.github/workflows/prepare-sst-fly-homologacao-server-only.yml',
+            'docs/AUDITORIA_PARIDADE_WEB_SST_20261223.md',
+            'fly_sst_prod/Dockerfile','fly_sst_prod/first-access-runtime.mjs',
+            'fly_sst_prod/first-access-qa-runtime.test.mjs','fly_sst_prod/identity-runtime.mjs',
+            'fly_sst_prod/original-portal-page.mjs','fly_sst_prod/server.mjs',
+          }
+          assert changed==allowed, changed
+          conf=tomllib.loads(Path('fly.toml').read_text())
+          assert conf['app']=='auditar-sst-qa' and conf['env']['SST_ENVIRONMENT']=='homologacao'
+          assert conf['env']['SST_WEB_CANDIDATE_COMMIT']==os.environ['SOURCE_WEB']
+          assert conf['http_service']['min_machines_running']==0
+          assert 'SST_FIRST_ACCESS_QA_BINDINGS' not in conf['env']
+          PY
+          python3 tools/package_original_fly_web_v1.py --target homologacao --verify fly_sst_prod/technician-web --manifest fly_sst_prod/technician-web-manifest.json --commit "$SOURCE_WEB"
+          node --test fly_sst_prod/first-access-qa-runtime.test.mjs
+      - name: Test and smoke the exact QA server image
+        run: |
+          set -euo pipefail
+          docker build -f fly_sst_prod/Dockerfile -t sst-fly-homologacao:server-candidate .
+          docker run --rm --entrypoint node -e FLY_APP_NAME=auditar-sst-qa -e SOURCE_WEB="$SOURCE_WEB" sst-fly-homologacao:server-candidate --input-type=module -e "const c=await import('./fly_sst_prod/config.mjs'); if(c.APP!=='auditar-sst-qa')throw Error('target'); const {loadOriginalTechnicianWeb}=await import('./fly_sst_prod/technician-web-page.mjs'); loadOriginalTechnicianWeb(process.env.SOURCE_WEB); console.log('QA_IMAGE_OK');"
+          if docker run --rm --entrypoint node -e FLY_APP_NAME=auditar-sst-prod -e SOURCE_WEB="$SOURCE_WEB" sst-fly-homologacao:server-candidate --input-type=module -e "const {loadOriginalTechnicianWeb}=await import('./fly_sst_prod/technician-web-page.mjs'); loadOriginalTechnicianWeb(process.env.SOURCE_WEB);"; then echo 'QA Web accepted by production target' >&2; exit 1; fi
+      - name: Fast-forward only the QA release branch
+        run: |
+          set -euo pipefail
+          git fetch -q origin "$RELEASE_BRANCH"
+          test "$(git rev-parse FETCH_HEAD)" = "$BASE_RELEASE"
+          git merge-base --is-ancestor FETCH_HEAD HEAD
+          git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+          echo "QA server release: $(git rev-parse HEAD), reuses approved Web from $SOURCE_WEB" >> "$GITHUB_STEP_SUMMARY"

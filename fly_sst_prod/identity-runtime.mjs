@@ -5,11 +5,11 @@ import {createNeonAuthAdapter} from '../central_neon/neon-auth-adapter.mjs';
 import {createNativeRouter} from '../central_neon/native-router.mjs';
 import {createClientLoginRouter} from '../central_neon/client-login-router.mjs';
 import {createCipaMemberRouter} from '../central_neon/cipa-member-router.mjs';
-import {productionConfig,productionPostgresOptions,AUTH_BASE,ORIGIN,EPOCH} from './config.mjs';
+import {productionConfig,productionPostgresOptions,APP,AUTH_BASE,ORIGIN,EPOCH} from './config.mjs';
 import {createProductionMediaRoute,isOriginalMediaPath} from './production-media-runtime.mjs';
 import {createClientPanelStage,clientPanelRouteMethod,clientPanelIsPath,clientPanelBodyLimit,validClientPanelQuery} from './client-panel-runtime.mjs';
 import {adminPanelPath,adminEvidencePath,adminNativePath,adminRouteMethod,validAdminQuery,createAdminPanelStage,requireAdminProfile} from './admin-panel-runtime.mjs';
-import {firstAccessPath,createFirstAccessStage} from './first-access-runtime.mjs';
+import {firstAccessPath,createFirstAccessStage,firstAccessConfiguration} from './first-access-runtime.mjs';
 import {MAX_MEDIA_BYTES} from '../central_neon/private-media.mjs';
 import {publicationMediaPath,createPublicationMediaStage} from './publication-media-runtime.mjs';
 const authOrigin=new URL(AUTH_BASE).origin;
@@ -105,7 +105,9 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
   if(allowClientMedia&&env.SST_CLIENT_PANEL_STAGE!=='true')throw Error('client_media_requires_panel');
   const clientPanel=env.SST_CLIENT_PANEL_STAGE==='true'?createClientPanelStage({verify:auth.verify,transaction,mediaOptions:allowClientMedia?{env,binding:mediaBinding}:null}):null;
   const adminPanel=env.SST_ADMIN_PANEL_STAGE==='true'?createAdminPanelStage({verify:auth.verify,transaction,mediaOptions:allowClientMedia?{env,binding:mediaBinding}:null}):null;
-  const firstAccess=env.SST_FIRST_ACCESS_STAGE==='true'?createFirstAccessStage({baseUrl:AUTH_BASE,origin:ORIGIN,emailDigest:env.SST_FIRST_ACCESS_EMAIL_SHA256,subject:env.SST_FIRST_ACCESS_SUBJECT,transaction,limitLogin,fetcher}):null;
+  const firstAccessConfig=firstAccessConfiguration(env,APP);
+  const firstAccess=firstAccessConfig?createFirstAccessStage({baseUrl:AUTH_BASE,origin:ORIGIN,...firstAccessConfig,transaction,limitLogin,fetcher}):null;
   return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia}),close:()=>pool.end()};
  }catch(e){void pool.end();throw e;}
 }
+
