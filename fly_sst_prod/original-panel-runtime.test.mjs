@@ -30,7 +30,7 @@ async function serve(handler,fn){
 }
 
 test('page serves the verified original panel with theme, navigation fix and first-access link',async()=>{
- const page=createFullPanelPage({source,firstAccess:true});
+ const page=await createFullPanelPage({source,firstAccess:true});
  await serve(async(req,res)=>{if(!await page(req,res,req.url.split('?')[0])){res.statusCode=404;res.end();}},async b=>{
   for(const path of ['/cliente','/cliente/','/cliente?from=app']){
    const r=await fetch(b+path);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);
@@ -42,17 +42,18 @@ test('page serves the verified original panel with theme, navigation fix and fir
   }
   const js=await (await fetch(b+'/cliente-original.js')).text();
   assert.ok(js.includes('Selecione uma empresa para consultar este módulo.'));
+  assert.ok(js.includes('function auditarFlyJpeg(')&&js.includes('reviewedForPrivacy:true'));
   const transport=Buffer.from(await (await fetch(b+'/auditar-transport.js')).arrayBuffer());
   assert.equal(createHash('sha1').update(transport).digest('hex'),'fc3d1ada58669e570a930956246eb38b5071d9e9');
   const css=await (await fetch(b+'/panel-professional-v15.css')).text();assert.ok(css.includes('--sst-navy'));
   assert.equal((await fetch(b+'/cliente',{method:'HEAD'})).status,200);
   for(const path of ['/index.html','/cliente/extra','/manifest.json'])assert.equal((await fetch(b+path)).status,404);
  });
- const noLink=createFullPanelPage({source,firstAccess:false});
+ const noLink=await createFullPanelPage({source,firstAccess:false});
  await serve(async(req,res)=>{if(!await noLink(req,res,req.url.split('?')[0])){res.statusCode=404;res.end();}},async b=>{
   assert.equal((await (await fetch(b+'/cliente')).text()).includes('/primeiro-acesso'),false);
  });
- assert.throws(()=>createFullPanelPage({source:{...source,'src/public/index.html':Buffer.from('<html></html>').toString('base64')},firstAccess:true}),/original_ui_hash_mismatch/);
+ await assert.rejects(createFullPanelPage({source:{...source,'src/public/index.html':Buffer.from('<html></html>').toString('base64')},firstAccess:true}),/original_ui_hash_mismatch/);
 });
 
 const jwtFor=exp=>'h.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.s';
@@ -74,6 +75,7 @@ function harness({clientProfile,device,limit=true,loginSubject=subject}={}){
   if(sql.includes('panel_session_v1()'))return {rows:[{result:{ok:true,role:sub===admin?'admin':'cliente',globalAdmin:sub===admin}}]};
   if(sql.includes('original_alert_center_v1'))return {rows:[{result:{ok:true,alerts:[],companyId:args[0]}}]};
   if(sql.includes('original_global_agenda_v1'))return {rows:[{result:{ok:true,items:[]}}]};
+  if(sql.includes('original_panel_archive_change_v1'))return {rows:[{result:{ok:true,archived:args[1],changed:true}}]};
   throw Error('unexpected sql '+sql);
  });
  const auth={login:async(email,password)=>password==='correct-password'?{subject:loginSubject,token:jwtFor(Math.floor(Date.now()/1000)+900)}:null,verify:async()=>loginSubject};
@@ -156,4 +158,23 @@ test('HTTP adapter forwards only same-origin JSON posts from the Fly proxy',asyn
   assert.equal((await post(good,'x'.repeat(65))).status,413);
   assert.equal(seen.length,1);
  });
+});
+
+test('write actions run with the session subject; only the evidence upload may be large',async()=>{
+ const denied=Object.assign(Error('not a client'),{code:'42501'});
+ const a=harness({clientProfile:denied,device:{ok:true,role:'admin',account:admin,name:'QA ADM',globalLegacyAccess:true},loginSubject:admin});
+ const {token}=await (await call(a.api,{method:'agUnifiedLogin',args:['adm@example.com','correct-password']})).json();
+ const r=await call(a.api,{method:'clientPortalAdminArchivePanel',args:[company,'Encerrado']},{token});
+ assert.equal(r.status,200);assert.equal((await r.json()).ok,true);
+ const archive=a.log.find(x=>x.sql.includes('original_panel_archive_change_v1'));
+ assert.equal(archive.sub,admin);assert.deepEqual(archive.args,[company,true,'Encerrado']);
+ assert.equal((await call(a.api,{method:'clientPortalAdminArchivePanel',args:[company,'x']})).status,401);
+ assert.equal((await call(a.api,{method:'clientPortalCompanyLogo',args:[company]},{token})).status,404);
+ const photo={mimeType:'image/png',base64:'A'.repeat(600000),reviewedForPrivacy:true};
+ const big=await call(a.api,{method:'clientPortalSubmitEvidence',args:[company,company,'nota',photo]},{token});
+ assert.equal(big.status,400);assert.match((await big.json()).message,/JPG/);
+ const tooBig=await call(a.api,{method:'clientPortalSubmitEvidence',args:[company,company,'nota',{...photo,base64:'A'.repeat(1100000)}]},{token});
+ assert.equal(tooBig.status,400);assert.equal((await tooBig.json()).message,'Solicitação inválida.');
+ const smallOnly=await call(a.api,{method:'clientPortalTreatmentPost',args:[company,'GERAL',{message:'x'.repeat(5000)}]},{token});
+ assert.equal(smallOnly.status,400);assert.equal((await smallOnly.json()).message,'Solicitação inválida.');
 });

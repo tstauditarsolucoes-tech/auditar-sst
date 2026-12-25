@@ -6,6 +6,7 @@ import {isIP} from 'node:net';
 import {loadEmbeddedOriginalUi} from '../central_neon/original-ui-candidate-v1.mjs';
 import {createLegacyReadRouter} from '../central_neon/legacy-read-router-v1.mjs';
 import {isReportExtension,runReportExtension} from '../central_neon/original-report-extension-v1.mjs';
+import {isPanelAction,panelActionMaxBytes,createPanelActions,PanelActionError,patchEvidencePhotoUpload} from './original-panel-actions.mjs';
 
 const QA_APP='auditar-sst-qa';
 const QA_ORIGIN='https://auditar-sst-qa.fly.dev';
@@ -22,28 +23,28 @@ export function fullPanelEnabled(env,app){
 
 // Paths the original index.html loads. The panel page itself lives at /cliente.
 const assetPaths=new Map([['/cliente','/'],['/cliente/','/'],['/cliente-original.js','/cliente-original.js'],['/auditar-transport.js','/auditar-transport.js'],['/panel-professional-v15.css','/panel-professional-v15.css']]);
-export function createFullPanelPage({source,firstAccess=false}){
+export async function createFullPanelPage({source,firstAccess=false}){
  const serve=loadEmbeddedOriginalUi({source,compatibilityReady:true,environment:'homologacao',navigationFix:true,priorityCenter:true,professional:true});
  const files=new Map();
  for(const path of new Set(assetPaths.values())){
   const r=serve(new Request(QA_ORIGIN+path));
   if(!r)throw Error('original_ui_missing');
-  files.set(path,{response:r,data:null});
+  let data=Buffer.from(await r.arrayBuffer());
+  if(path==='/'&&firstAccess){
+   const html=data.toString('utf8'),re=/(<form id="loginForm">[\s\S]*?<\/form>)/;
+   if(html.split(re).length!==3)throw Error('login_form_missing');
+   data=Buffer.from(html.replace(re,'$1<p class="muted"><a href="/primeiro-acesso">Primeiro acesso de homologação</a></p>'));
+  }
+  // Evidence photos: JPEG conversion and privacy review before upload.
+  if(path==='/cliente-original.js')data=Buffer.from(patchEvidencePhotoUpload(data.toString('utf8')));
+  const headers=[...r.headers].filter(([k])=>k!=='content-length');
+  files.set(path,{headers,data});
  }
  return async(req,res,path)=>{
   const target=assetPaths.get(path);if(!target)return false;
-  const entry=files.get(target);
-  if(!entry.data){
-   let data=Buffer.from(await entry.response.clone().arrayBuffer());
-   if(target==='/'&&firstAccess){
-    const html=data.toString('utf8'),re=/(<form id="loginForm">[\s\S]*?<\/form>)/;
-    if(html.split(re).length!==3)throw Error('login_form_missing');
-    data=Buffer.from(html.replace(re,'$1<p class="muted"><a href="/primeiro-acesso">Primeiro acesso de homologação</a></p>'));
-   }
-   entry.data=data;
-  }
   if(!['GET','HEAD'].includes(req.method)){res.statusCode=405;res.setHeader('Allow','GET, HEAD');res.end();return true;}
-  for(const [k,v] of entry.response.headers)if(k!=='content-length')res.setHeader(k,v);
+  const entry=files.get(target);
+  for(const [k,v] of entry.headers)res.setHeader(k,v);
   res.setHeader('Content-Length',String(entry.data.length));
   res.statusCode=200;res.end(req.method==='HEAD'?undefined:entry.data);
   return true;
@@ -56,12 +57,13 @@ async function readPayload(request,maxBytes){
  try{
   while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>maxBytes){await reader.cancel();return null;}chunks.push(Buffer.from(value));}
   const p=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,n)));
-  return p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===2&&typeof p.method==='string'&&Array.isArray(p.args)&&(n<=4096||isReportExtension(p.method))?p:null;
+  return p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===2&&typeof p.method==='string'&&Array.isArray(p.args)&&(n<=4096||isReportExtension(p.method)||(isPanelAction(p.method)&&n<=panelActionMaxBytes(p.method)))?p:null;
  }catch{return null;}finally{reader.releaseLock();}
 }
 
 export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin}){
  if(typeof transaction!=='function'||typeof auth?.login!=='function'||typeof auth?.verify!=='function'||typeof jose?.decodeJwt!=='function'||typeof limitLogin!=='function')throw TypeError('full panel configuration required');
+ const actions=createPanelActions({transaction});
  const session=(subject,mode,h,ttl=null)=>transaction(subject,async q=>(await q('SELECT auditar_sst.original_panel_session_v1($1,$2,$3::integer) AS result',[mode,h,ttl])).rows[0]?.result);
  // A non-client must not abort the transaction used for the admin check.
  const clientProfile=async(subject,email)=>{try{return await transaction(subject,async q=>(await q('SELECT auditar_sst.original_client_login_profile_v1($1) AS result',[email])).rows[0]?.result);}catch(e){if(e?.code==='42501')return null;throw e;}};
@@ -98,6 +100,10 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
    }
    if(logout){if((await session('','revoke',sha256(token)))?.ok!==true)return fail(503,'Central indisponível.');return reply(200,{ok:true});}
    const verify=async t=>{if(t!==token)throw Error('invalid token');const s=await session('','resolve',sha256(t));if(s?.ok!==true||typeof s.subject!=='string'||!s.subject)throw Error('invalid session');return s.subject;};
+   if(isPanelAction(p.method)){
+    let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}
+    try{return reply(200,await actions({method:p.method,args:p.args,subject}));}catch(e){if(e instanceof PanelActionError)return fail(e.status,e.message);throw e;}
+   }
    if(isReportExtension(p.method)){let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}return await runReportExtension({payload:p,subject,transaction});}
    const router=createLegacyReadRouter({verify,transaction,enabled:true,tokenFormat:'opaque'});
    return await router(new Request(u.href,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(p)}));

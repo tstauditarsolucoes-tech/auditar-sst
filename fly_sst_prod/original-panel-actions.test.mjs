@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createPanelActions,isPanelAction,panelActionMaxBytes,patchEvidencePhotoUpload,PanelActionError} from './original-panel-actions.mjs';
+
+const C='2da52ca8-53b8-4df2-8588-c3812aa12b05',F='11111111-1111-4111-8111-111111111111',I='22222222-2222-4222-8222-222222222222';
+const K='33333333-3333-4333-8333-333333333333',A='44444444-4444-4444-8444-444444444444',P='55555555-5555-4555-8555-555555555555';
+const SUB='00d07c3a-13b2-4228-bbbe-c5dac34336f3';
+const jpeg=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.alloc(40,7),Buffer.from([255,217])]);
+const pdf=Buffer.from('%PDF-1.4 test file content');
+
+function db({role='cliente',globalAdmin=false,permissions={relatorios:true,naoConformidades:true,enviarEvidencia:true}}={}){
+ const calls=[];
+ const transaction=async(subject,cb)=>cb(async(sql,args=[])=>{
+  calls.push({subject,sql,args});
+  const r=v=>({rows:[{result:v}]});
+  if(sql.includes('panel_session_v1()'))return r({ok:true,role,globalAdmin});
+  if(sql.includes('treatment_post('))return r({ok:true,duplicate:false,eventId:'e1'});
+  if(sql.includes('treatment_email_preferences('))return r({ok:true,enabled:JSON.parse(args[1]).enabled});
+  if(sql.includes('submit_correction('))return r({ok:true,correction_id:K});
+  if(sql.includes('finding_correction_evidence_v1(')){
+   const mode=args[2];
+   if(mode==='list')return r({ok:true,companyId:args[0],findingId:args[1],items:[{id:K,status:'pending',created_at:'2026-12-25T10:00:00Z',description:'Corrigido',photos:[{kind:'after'}]}]});
+   if(mode==='submit')return r({ok:true,companyId:args[0],findingId:args[1],correctionId:K,submissionStatus:'submitted'});
+  }
+  if(sql.includes('review_correction('))return r({correction_id:args[1],finding_status:args[2]==='approved'?'resolved':'open'});
+  if(sql.includes('original_client_pdfs_v1($1::uuid,NULL,NULL)'))return r({ok:true,items:[{inspectionId:I,fileId:P,filename:'externo.pdf',source:'external'},{inspectionId:I,fileId:A,filename:'relatorio-'+A+'.pdf',source:'app'}]});
+  if(sql.includes('original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid)'))return r({ok:true,filename:'relatorio-'+args[2]+'.pdf',base64:pdf.toString('base64')});
+  if(sql.includes('original_visible_catalog_v1($1::uuid,true)'))return r({ok:true,company:{id:C,permissions,inspections:[{id:I,title:'Vistoria',site:'Obra',date:'2026-12-20'}],nonConformities:[{id:F,status:'AGUARDANDO VALIDACAO'}]}});
+  if(sql.includes('original_visible_catalog_v1(NULL,false)'))return r({ok:true,companies:[{id:'99999999-9999-4999-8999-999999999999'},{id:C}]});
+  if(sql.includes('original_evidence_queue_v1(')){
+   if(args[0]!==C)throw Object.assign(Error('forbidden'),{code:'42501'});
+   return r({ok:true,evidences:[{id:K,ncId:F,status:'PENDENTE_VALIDACAO'}]});
+  }
+  if(sql.includes('portal_media_v1(')){
+   if(args[2]==='list')return r({ok:true,items:[{kind:'photo',assetId:A},{kind:'pdf',assetId:P}]});
+   return r({ok:true,kind:'photo',assetId:args[4],mime:'image/jpeg',size:jpeg.length,base64:jpeg.toString('base64'),sha256:createHash('sha256').update(jpeg).digest('hex')});
+  }
+  if(sql.includes('original_panel_archive_change_v1('))return r({ok:true,archived:args[1],changed:true});
+  throw Error('unexpected sql '+sql);
+ });
+ return {calls,run:createPanelActions({transaction})};
+}
+const run=(h,method,args)=>h.run({method,args,subject:SUB});
+const rejects=async(p,status,re)=>{await assert.rejects(p,e=>e instanceof PanelActionError&&e.status===status&&(!re||re.test(e.message)));};
+
+test('action list and body limits',()=>{
+ assert.equal(isPanelAction('clientPortalSubmitEvidence'),true);
+ assert.equal(isPanelAction('clientPortalCompanyData'),false);
+ assert.equal(panelActionMaxBytes('clientPortalSubmitEvidence'),1000000);
+ assert.equal(panelActionMaxBytes('clientPortalTreatmentPost'),4096);
+});
+
+test('treatment message and e-mail preferences go through the central routers as the session subject',async()=>{
+ const h=db();
+ const post=await run(h,'clientPortalTreatmentPost',[C,'GERAL',{type:'mensagem',message:'Olá',requestId:'req-12345678'}]);
+ assert.deepEqual(post,{duplicate:false,eventId:'e1',ok:true});
+ const call=h.calls.find(x=>x.sql.includes('treatment_post('));
+ assert.equal(call.subject,SUB);assert.deepEqual(call.args.slice(0,2),[C,'GERAL']);
+ await rejects(run(h,'clientPortalTreatmentPost',[C,'GERAL',{type:'resposta_tecnica',message:'x',requestId:'req-12345678'}]),403);
+ await rejects(run(h,'clientPortalTreatmentPost',[C,'not-a-topic',{message:'x'}]),400);
+ const prefs=await run(h,'clientTreatmentEmailPrefsSet',[C,{enabled:true,correcoes:false,apoio:false,respostas:true,validacoes:false}]);
+ assert.equal(prefs.ok,true);assert.equal(prefs.enabled,true);
+ await rejects(run(h,'clientTreatmentEmailPrefsSet',[C,{enabled:true}]),400,/Preferências/);
+});
+
+test('report PDF prefers the app report of the inspection and returns base64',async()=>{
+ const h=db();
+ const r=await run(h,'clientPortalReportPdf',[C,I]);
+ assert.equal(r.ok,true);assert.equal(Buffer.from(r.base64,'base64').toString(),pdf.toString());assert.equal(r.mimeType,'application/pdf');
+ assert.deepEqual(h.calls.at(-1).args,[C,I,A]);
+ await rejects(run(h,'clientPortalReportPdf',[C,F]),404,/PDF/);
+ await rejects(run(h,'clientPortalReportPdf',[C,'x']),400);
+});
+
+test('published photos are listed per inspection and opened with integrity checks',async()=>{
+ const h=db();
+ const list=await run(h,'clientPortalPhotoEvidenceList',[C]);
+ assert.deepEqual(list,{ok:true,items:[{id:I+':'+A,recordId:I,category:'Inspeção',title:'Vistoria',sector:'Obra',date:'2026-12-20'}],limited:false});
+ const file=await run(h,'clientPortalPhotoEvidenceFile',[C,I+':'+A]);
+ assert.equal(file.mimeType,'image/jpeg');assert.equal(file.base64,jpeg.toString('base64'));
+ await rejects(run(h,'clientPortalPhotoEvidenceFile',[C,I+':'+A+':x']),400);
+ await rejects(run(db({permissions:{relatorios:false}}),'clientPortalPhotoEvidenceList',[C]),403);
+});
+
+test('client evidence: history, text-only correction and reviewed JPEG photo',async()=>{
+ const h=db();
+ const mine=await run(h,'clientPortalMyEvidence',[C]);
+ assert.deepEqual(mine,{ok:true,evidences:[{id:K,ncId:F,date:'2026-12-25T10:00:00Z',note:'Corrigido',status:'PENDENTE_VALIDACAO',hasPhoto:true}]});
+ const textOnly=await run(h,'clientPortalSubmitEvidence',[C,F,'  Trocado o extintor  ',null]);
+ assert.equal(textOnly.ok,true);
+ const sub=h.calls.find(x=>x.sql.includes('submit_correction('));assert.equal(sub.args[2],'Trocado o extintor');
+ await rejects(run(h,'clientPortalSubmitEvidence',[C,F,'   ',null]),400,/Descreva/);
+ const photo=await run(h,'clientPortalSubmitEvidence',[C,F,'',{mimeType:'image/jpeg',base64:jpeg.toString('base64'),reviewedForPrivacy:true}]);
+ assert.equal(photo.ok,true);
+ const sent=JSON.parse(h.calls.find(x=>x.sql.includes('finding_correction_evidence_v1(')&&x.args[2]==='submit').args[3]);
+ assert.equal(sent.after,jpeg.toString('base64'));assert.equal(sent.reviewedForPrivacy,true);assert.match(sent.description,/Fotografia/);
+ await rejects(run(h,'clientPortalSubmitEvidence',[C,F,'x',{mimeType:'image/png',base64:'AAAA',reviewedForPrivacy:true}]),400,/JPG/);
+ await rejects(run(h,'clientPortalSubmitEvidence',[C,F,'x',{mimeType:'image/jpeg',base64:jpeg.toString('base64')}]),400,/privacidade/);
+});
+
+test('staff review finds the evidence company and records the decision',async()=>{
+ const h=db({role:'admin',globalAdmin:true});
+ const ok=await run(h,'clientPortalReviewEvidence',[K,'VALIDADA']);
+ assert.equal(ok.ok,true);
+ const review=h.calls.find(x=>x.sql.includes('review_correction('));
+ assert.deepEqual(review.args.slice(0,4),[C,K,'approved','']);
+ await run(h,'clientPortalReviewEvidence',[K,'REJEITADA']);
+ assert.equal(h.calls.filter(x=>x.sql.includes('review_correction(')).at(-1).args[2],'rejected');
+ await rejects(run(h,'clientPortalReviewEvidence',[A,'VALIDADA']),404);
+ await rejects(run(db(),'clientPortalReviewEvidence',[K,'VALIDADA']),403);
+});
+
+test('archive and restore panel, logo and invalid calls',async()=>{
+ const h=db({role:'admin',globalAdmin:true});
+ assert.equal((await run(h,'clientPortalAdminArchivePanel',[C,''])).ok,true);
+ assert.deepEqual(h.calls.at(-1).args,[C,true,'Arquivado pela Central ADM.']);
+ assert.equal((await run(h,'clientPortalAdminRestorePanel',[C])).ok,true);
+ assert.deepEqual(h.calls.at(-1).args,[C,false,'']);
+ await rejects(run(h,'clientPortalCompanyLogo',[C]),404,/Logo/);
+ await rejects(run(h,'clientPortalCompanyData',[C]),400);
+});
+
+test('photo upload patch converts to JPEG and asks for the privacy review',()=>{
+ const src="a;reader.onload=()=>{\n   const raw=String(reader.result||'');send({mimeType:file.type,base64:raw.split(',')[1]||''});\n  };b";
+ const out=patchEvidencePhotoUpload(src);
+ assert.ok(out.includes("send({mimeType:'image/jpeg',base64:image,reviewedForPrivacy:true})"));
+ assert.ok(out.includes('window.confirm('));assert.ok(out.includes('function auditarFlyJpeg('));
+ assert.equal(out.includes('mimeType:file.type'),false);
+ assert.throws(()=>patchEvidencePhotoUpload('nothing'),/evidence_upload_patch_failed/);
+});

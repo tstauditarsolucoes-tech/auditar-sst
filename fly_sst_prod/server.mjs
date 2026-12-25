@@ -262,7 +262,7 @@ async function main(){
   if(typeof candidate?.fullPanelApi!=='function')throw Error('full_panel_stage_not_ready');
   // Generated at image build time from the hash-verified reference assets.
   const {originalUiSource}=await import('../central_neon/generated-original-ui-assets.mjs');
-  originalPanel={page:createFullPanelPage({source:originalUiSource,firstAccess:allowFirstAccess}),api:createLegacyHttp(candidate.fullPanelApi,{origin:ORIGIN,clientIps})};
+  originalPanel={page:await createFullPanelPage({source:originalUiSource,firstAccess:allowFirstAccess}),api:createLegacyHttp(candidate.fullPanelApi,{origin:ORIGIN,clientIps})};
  }
  const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage(qaFirstAccess):null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,originalPanel});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
