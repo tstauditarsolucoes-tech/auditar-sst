@@ -58,7 +58,7 @@ test('page serves the verified original panel with theme, navigation fix and fir
 
 const jwtFor=exp=>'h.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.s';
 const jose={decodeJwt:t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url').toString())};
-function harness({clientProfile,device,limit=true,loginSubject=subject}={}){
+function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false}={}){
  const log=[];const sessions=new Map();
  const transaction=async(sub,cb)=>cb(async(sql,args=[])=>{
   log.push({sub,sql,args});
@@ -76,6 +76,8 @@ function harness({clientProfile,device,limit=true,loginSubject=subject}={}){
   if(sql.includes('original_alert_center_v1'))return {rows:[{result:{ok:true,alerts:[],companyId:args[0]}}]};
   if(sql.includes('original_global_agenda_v1'))return {rows:[{result:{ok:true,items:[]}}]};
   if(sql.includes('original_panel_archive_change_v1'))return {rows:[{result:{ok:true,archived:args[1],changed:true}}]};
+  if(sql.includes('original_visible_catalog_v1(NULL,false)'))return {rows:[{result:{ok:true,companies:[{id:company,name:'B'},{id:'not-a-uuid'}]}}]};
+  if(sql.includes('original_panel_config_v1(')){if(configMissing)throw Object.assign(Error('missing'),{code:'42883'});return {rows:[{result:{ok:true,configs:{[company]:{audience:'diretoria',modules:{cipa:false},home:{},highlights:[],order:[]}}}}]};}
   throw Error('unexpected sql '+sql);
  });
  const auth={login:async(email,password)=>password==='correct-password'?{subject:loginSubject,token:jwtFor(Math.floor(Date.now()/1000)+900)}:null,verify:async()=>loginSubject};
@@ -169,7 +171,7 @@ test('write actions run with the session subject; only the evidence upload may b
  const archive=a.log.find(x=>x.sql.includes('original_panel_archive_change_v1'));
  assert.equal(archive.sub,admin);assert.deepEqual(archive.args,[company,true,'Encerrado']);
  assert.equal((await call(a.api,{method:'clientPortalAdminArchivePanel',args:[company,'x']})).status,401);
- assert.equal((await call(a.api,{method:'clientPortalCompanyLogo',args:[company]},{token})).status,404);
+ const logo=await call(a.api,{method:'clientPortalCompanyLogo',args:[company]},{token});assert.equal(logo.status,200);assert.deepEqual(await logo.json(),{ok:true,available:false});
  const photo={mimeType:'image/png',base64:'A'.repeat(600000),reviewedForPrivacy:true};
  const big=await call(a.api,{method:'clientPortalSubmitEvidence',args:[company,company,'nota',photo]},{token});
  assert.equal(big.status,400);assert.match((await big.json()).message,/JPG/);
@@ -177,4 +179,19 @@ test('write actions run with the session subject; only the evidence upload may b
  assert.equal(tooBig.status,400);assert.equal((await tooBig.json()).message,'Solicitação inválida.');
  const smallOnly=await call(a.api,{method:'clientPortalTreatmentPost',args:[company,'GERAL',{message:'x'.repeat(5000)}]},{token});
  assert.equal(smallOnly.status,400);assert.equal((await smallOnly.json()).message,'Solicitação inválida.');
+});
+
+test('catalog reads carry the saved panel configuration when it exists',async()=>{
+ for(const configMissing of [false,true]){
+  const h=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'QA Cliente B'},configMissing});
+  const {token}=await (await call(h.api,{method:'agUnifiedLogin',args:['cliente@example.com','correct-password']})).json();
+  const r=await call(h.api,{method:'clientPortalStartData',args:[]},{token});
+  assert.equal(r.status,200);
+  const d=await r.json();
+  assert.equal(d.ok,true);assert.equal(d.companies.length,2);
+  if(configMissing)assert.equal(d.companies[0].panelConfig,undefined);
+  else assert.deepEqual(d.companies[0].panelConfig,{audience:'diretoria',modules:{cipa:false},home:{},highlights:[],order:[]});
+  const many=h.log.find(x=>x.sql.includes('original_panel_config_v1('));
+  assert.deepEqual(many.args,['read_many',JSON.stringify([company])]);assert.equal(many.sub,subject);
+ }
 });

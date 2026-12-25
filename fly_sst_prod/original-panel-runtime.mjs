@@ -14,6 +14,8 @@ const jsonHeaders={'Cache-Control':'private, no-store','X-Content-Type-Options':
 const reply=(status,data)=>Response.json(data,{status,headers:jsonHeaders});
 const fail=(status,message)=>reply(status,{ok:false,message});
 const sha256=value=>createHash('sha256').update(value).digest('hex');
+const uuidRe=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const catalogMethods=['clientPortalStartData','clientPortalData','clientPortalCompanyData'];
 
 export function fullPanelEnabled(env,app){
  if(env.SST_ORIGINAL_FULL_PANEL_QA===undefined)return false;
@@ -64,6 +66,19 @@ async function readPayload(request,maxBytes){
 export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin}){
  if(typeof transaction!=='function'||typeof auth?.login!=='function'||typeof auth?.verify!=='function'||typeof jose?.decodeJwt!=='function'||typeof limitLogin!=='function')throw TypeError('full panel configuration required');
  const actions=createPanelActions({transaction});
+ // Saved panel configuration (modules, Home, highlights, order) for companies the caller already sees.
+ // Without the configuration migration the catalog is returned unchanged.
+ const withPanelConfig=async(response,subject)=>{
+  let data;try{data=await response.clone().json();}catch{return response;}
+  const list=Array.isArray(data?.companies)?data.companies:data?.company&&typeof data.company==='object'?[data.company]:[];
+  const ids=[...new Set(list.map(c=>c?.id).filter(id=>typeof id==='string'&&uuidRe.test(id)))].slice(0,500);
+  if(!ids.length)return response;
+  let configs;
+  try{configs=await transaction(subject,async q=>(await q('SELECT auditar_sst.original_panel_config_v1($1,NULL,$2::jsonb,NULL) AS result',['read_many',JSON.stringify(ids)])).rows[0]?.result?.configs);}catch{return response;}
+  if(!configs||typeof configs!=='object'||Array.isArray(configs))return response;
+  for(const c of list)if(c&&configs[c.id]&&typeof configs[c.id]==='object'&&!Array.isArray(configs[c.id]))c.panelConfig=configs[c.id];
+  return reply(200,data);
+ };
  const session=(subject,mode,h,ttl=null)=>transaction(subject,async q=>(await q('SELECT auditar_sst.original_panel_session_v1($1,$2,$3::integer) AS result',[mode,h,ttl])).rows[0]?.result);
  // A non-client must not abort the transaction used for the admin check.
  const clientProfile=async(subject,email)=>{try{return await transaction(subject,async q=>(await q('SELECT auditar_sst.original_client_login_profile_v1($1) AS result',[email])).rows[0]?.result);}catch(e){if(e?.code==='42501')return null;throw e;}};
@@ -105,8 +120,11 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
     try{return reply(200,await actions({method:p.method,args:p.args,subject}));}catch(e){if(e instanceof PanelActionError)return fail(e.status,e.message);throw e;}
    }
    if(isReportExtension(p.method)){let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}return await runReportExtension({payload:p,subject,transaction});}
+   const catalog=catalogMethods.includes(p.method);let subject=null;
+   if(catalog){try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}}
    const router=createLegacyReadRouter({verify,transaction,enabled:true,tokenFormat:'opaque'});
-   return await router(new Request(u.href,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(p)}));
+   const response=await router(new Request(u.href,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(p)}));
+   return catalog&&response.status===200?await withPanelConfig(response,subject):response;
   }catch(e){return fail(e?.code==='42501'?403:e?.code==='54000'?429:503,e?.code==='42501'?'Acesso não autorizado.':e?.code==='54000'?'Limite de sessões atingido.':'Central indisponível.');}
  };
 }

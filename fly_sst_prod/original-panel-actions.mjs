@@ -10,7 +10,7 @@ import {createPortalMediaRouter} from '../central_neon/portal-media-router.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE='https://panel.internal';
 const MAX_PHOTO_INSPECTIONS=60,MAX_REVIEW_COMPANIES=200;
-export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo']);
+export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig']);
 export const isPanelAction=method=>panelActionMethods.includes(method);
 // Only the evidence upload carries a photo; every other action stays small.
 export const panelActionMaxBytes=method=>method==='clientPortalSubmitEvidence'?1000000:4096;
@@ -44,7 +44,29 @@ export function createPanelActions({transaction}){
   switch(method){
    case 'clientPortalCompanyLogo':
     need(args.length===1&&uuid.test(a??''));
-    throw fail(404,'Logo não cadastrado.');
+    // No logo storage yet: the page keeps the company initials.
+    return {ok:true,available:false};
+   case 'clientPortalAdminPanelConfig':{
+    need(args.length===2&&['company','group'].includes(a)&&uuid.test(b??''));
+    if(a!=='company')throw fail(404,'A personalização por grupo ainda não está disponível.');
+    const r=await sql('SELECT auditar_sst.original_panel_config_v1($1,$2::uuid,NULL,NULL) AS result',['read',b]);
+    if(r?.ok!==true)throw fail(503,'Central indisponível.');
+    return {ok:true,scopeType:'company',scopeId:b,resolved:r.config&&typeof r.config==='object'?r.config:null};
+   }
+   case 'clientPortalAdminSavePanelConfig':{
+    need(args.length===1&&a&&typeof a==='object'&&!Array.isArray(a)&&['company','group'].includes(a.scopeType)&&uuid.test(a.scopeId??''));
+    if(a.scopeType!=='company')throw fail(404,'A personalização por grupo ainda não está disponível.');
+    const config={preset:typeof a.preset==='string'?a.preset:'PERSONALIZADO',audience:a.audience,modules:a.modules,home:a.home,highlights:a.highlights,order:a.order};
+    const r=await sql('SELECT auditar_sst.original_panel_config_v1($1,$2::uuid,$3::jsonb,NULL) AS result',['save',a.scopeId,JSON.stringify(config)]);
+    if(r?.ok!==true)throw fail(503,'Central indisponível.');
+    return {ok:true,message:'Personalização do painel salva.'};
+   }
+   case 'clientPortalAdminCopyPanelConfig':{
+    need(args.length===2&&uuid.test(a??'')&&uuid.test(b??'')&&a!==b);
+    const r=await sql('SELECT auditar_sst.original_panel_config_v1($1,$2::uuid,NULL,$3::uuid) AS result',['copy',a,b]);
+    if(r?.ok!==true)throw fail(503,'Central indisponível.');
+    return {ok:true,message:'Configuração copiada.'};
+   }
    case 'clientPortalTreatmentPost':{
     need(args.length===3&&uuid.test(a??'')&&(b==='GERAL'||uuid.test(b??''))&&c3&&typeof c3==='object'&&!Array.isArray(c3));
     const r=await (await send(createTreatmentRouter,`/api/v1/companies/${a}/treatments/${b}/events`,{verb:'POST',body:c3})).json();

@@ -37,6 +37,11 @@ function db({role='cliente',globalAdmin=false,permissions={relatorios:true,naoCo
    return r({ok:true,kind:'photo',assetId:args[4],mime:'image/jpeg',size:jpeg.length,base64:jpeg.toString('base64'),sha256:createHash('sha256').update(jpeg).digest('hex')});
   }
   if(sql.includes('original_panel_archive_change_v1('))return r({ok:true,archived:args[1],changed:true});
+  if(sql.includes('original_panel_config_v1(')){
+   if(args[0]==='read')return r({ok:true,companyId:args[1],config:args[1]===C?{audience:'diretoria',modules:{cipa:false},home:{},highlights:[],order:[]}:null});
+   if(args[0]==='save'){const cfg=JSON.parse(args[2]);if(cfg.audience!=='gerencia'&&cfg.audience!=='diretoria')throw Object.assign(Error('invalid'),{code:'22023'});return r({ok:true,companyId:args[1],config:cfg});}
+   if(args[0]==='copy')return r({ok:true,companyId:args[3],config:null});
+  }
   throw Error('unexpected sql '+sql);
  });
  return {calls,run:createPanelActions({transaction})};
@@ -117,7 +122,7 @@ test('archive and restore panel, logo and invalid calls',async()=>{
  assert.deepEqual(h.calls.at(-1).args,[C,true,'Arquivado pela Central ADM.']);
  assert.equal((await run(h,'clientPortalAdminRestorePanel',[C])).ok,true);
  assert.deepEqual(h.calls.at(-1).args,[C,false,'']);
- await rejects(run(h,'clientPortalCompanyLogo',[C]),404,/Logo/);
+ assert.deepEqual(await run(h,'clientPortalCompanyLogo',[C]),{ok:true,available:false});
  await rejects(run(h,'clientPortalCompanyData',[C]),400);
 });
 
@@ -128,4 +133,21 @@ test('photo upload patch converts to JPEG and asks for the privacy review',()=>{
  assert.ok(out.includes('window.confirm('));assert.ok(out.includes('function auditarFlyJpeg('));
  assert.equal(out.includes('mimeType:file.type'),false);
  assert.throws(()=>patchEvidencePhotoUpload('nothing'),/evidence_upload_patch_failed/);
+});
+
+test('panel configuration: read, save and copy per company; groups are not yet available',async()=>{
+ const h=db({role:'admin',globalAdmin:true});
+ const cfg=await run(h,'clientPortalAdminPanelConfig',['company',C]);
+ assert.deepEqual(cfg,{ok:true,scopeType:'company',scopeId:C,resolved:{audience:'diretoria',modules:{cipa:false},home:{},highlights:[],order:[]}});
+ assert.equal((await run(h,'clientPortalAdminPanelConfig',['company',F])).resolved,null);
+ await rejects(run(h,'clientPortalAdminPanelConfig',['group',C]),404,/grupo/);
+ const saved=await run(h,'clientPortalAdminSavePanelConfig',[{scopeType:'company',scopeId:C,preset:'PERSONALIZADO',audience:'gerencia',modules:{summary:true},home:{summary:true},highlights:['actions'],order:['summary']}]);
+ assert.equal(saved.ok,true);
+ const call=h.calls.find(x=>x.sql.includes('original_panel_config_v1(')&&x.args[0]==='save');
+ assert.deepEqual(JSON.parse(call.args[2]),{preset:'PERSONALIZADO',audience:'gerencia',modules:{summary:true},home:{summary:true},highlights:['actions'],order:['summary']});
+ await rejects(run(h,'clientPortalAdminSavePanelConfig',[{scopeType:'company',scopeId:C,audience:'x',modules:{},home:{},highlights:[],order:[]}]),400);
+ await rejects(run(h,'clientPortalAdminSavePanelConfig',[{scopeType:'group',scopeId:C,audience:'gerencia'}]),404);
+ assert.equal((await run(h,'clientPortalAdminCopyPanelConfig',[C,F])).ok,true);
+ assert.deepEqual(h.calls.at(-1).args,['copy',C,F]);
+ await rejects(run(h,'clientPortalAdminCopyPanelConfig',[C,C]),400);
 });
