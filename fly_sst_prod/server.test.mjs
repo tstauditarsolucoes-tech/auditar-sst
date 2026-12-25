@@ -7,7 +7,7 @@ const env={FLY_APP_NAME:APP,SST_ENVIRONMENT:'producao',NEON_BRANCH_ID:BRANCH,SST
  SST_SYNC_EPOCH:EPOCH,SST_AUTH_BASE_URL:AUTH_BASE,SST_AUTH_JWKS_URL:AUTH_BASE+'/.well-known/jwks.json',SST_AUTH_ORIGIN:ORIGIN,SST_DATABASE_URL:connection};
 const keys=['restricted_role','expected_login','no_subject','schema_ok','session_ok','limiter_ok','media_ok','media_private','limits_private','followup_ok','client_catalog_ok','external_report_ok','external_photo_ok','external_report_private','external_photo_private','action_ok','action_private','action_no_public','correction_evidence_ok','correction_evidence_private','correction_evidence_no_public','least_privilege'];
 const good=Object.fromEntries(keys.map(k=>[k,true]));
-const schema={database_ok:true,tables_ok:true,functions_ok:true};
+const schema={database_ok:true,tables_ok:true,functions_ok:true,panel_config_ok:true};
 test('prod exact branch, auth origin, epoch and diagnostics only',()=>{
  assert.equal(productionConfig(env).port,8080);
  for(const edit of [{FLY_APP_NAME:'auditar-sst-qa'},{SST_ENVIRONMENT:'homologacao'},{NEON_BRANCH_ID:'br-noisy-mode-bess53yc'},{SST_NATIVE_ENABLED:'true'},{SST_SYNC_EPOCH:'sst-homologacao-20261207'},{SST_AUTH_ORIGIN:'https://auditar-sst-qa.fly.dev'},{SST_AUTH_BASE_URL:'https://qa.example/auth'},{SST_AUTH_JWKS_URL:'https://qa.example/jwks'},{PORT:'80'}])
@@ -26,6 +26,8 @@ test('database probe fails closed, closes connection, and never writes applicati
   async end(){ended++;}
  };
  assert.equal(await productionDatabaseState(env,mock(good,schema)),'ready');
+ assert.equal(await productionDatabaseState(env,mock(good,{...schema,panel_config_ok:false})),'blocked');
+ assert.equal(await productionDatabaseState(env,mock(good,{database_ok:true,tables_ok:true,functions_ok:true})),'blocked');
  assert.equal(await productionDatabaseState(env,mock({...good,media_private:false},schema)),'blocked');
  assert.equal(await productionDatabaseState(env,mock(good,schema,null)),'blocked');
  assert.equal(await productionDatabaseState(env,mock(good,schema,'08006')),'blocked');
@@ -44,7 +46,7 @@ test('database probe fails closed, closes connection, and never writes applicati
  assert.equal(await productionDatabaseState({...env,SST_TECH_WEB_ENROLL_STAGE:'true'},mock(good,schema,'42501',true,true,true,true,true,false)),'blocked');
  assert.equal(await productionDatabaseState({...env,SST_TECH_PUBLICATION_MEDIA_STAGE:'true'},mock(good,schema)),'ready');
  assert.equal(await productionDatabaseState({...env,SST_TECH_PUBLICATION_MEDIA_STAGE:'true'},mock(good,schema,'42501',true,true,true,true,true,true,false)),'blocked');
- assert.equal(ended,18);
+ assert.equal(ended,20);
  assert.equal(queries.some(q=>/^\s*(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i.test(q)),false);
 });
 test('public health shows only database state; operational routes never execute',async()=>{

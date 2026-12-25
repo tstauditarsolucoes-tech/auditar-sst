@@ -27,31 +27,46 @@ export async function productionDatabaseState(env,Pool){
   const {transaction}=createSstDatabase(pool);
   const result=await transaction('',async q=>(await q(`
    SELECT current_database()='neondb' AS database_ok,
-    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p'))=91 AS tables_ok,
+    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname<>'original_panel_config_v1')=91 AS tables_ok,
     ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid)))=149
+       coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid)))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid)))=150
+       coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid)))=150
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid)))=151
+       coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid)))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
          AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid)))=152
+       coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid)))=152
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
          AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL
-         AND to_regprocedure('auditar_sst.original_company_create_web_v1(text,text,text,text,text)') IS NOT NULL)) AS functions_ok
+         AND to_regprocedure('auditar_sst.original_company_create_web_v1(text,text,text,text,text)') IS NOT NULL)) AS functions_ok,
+    -- Optional panel configuration (20261225): absent, or present with private table and API-only function.
+    (CASE WHEN to_regclass('auditar_sst.original_panel_config_v1') IS NULL AND to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)') IS NULL
+      AND to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)') IS NULL THEN true
+     WHEN to_regclass('auditar_sst.original_panel_config_v1') IS NOT NULL AND to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)') IS NOT NULL
+      AND to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)') IS NOT NULL THEN
+      coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE')
+       FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')),false)
+      AND NOT has_function_privilege('public',to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)'),'EXECUTE')
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_panel_config_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_panel_config_v1'),'SELECT,INSERT,UPDATE,DELETE')
+     ELSE false END) AS panel_config_ok
   `)).rows[0]);
-  if(!['database_ok','tables_ok','functions_ok'].every(k=>result?.[k]===true))return 'blocked';
+  if(!['database_ok','tables_ok','functions_ok','panel_config_ok'].every(k=>result?.[k]===true))return 'blocked';
   if(env.SST_TECH_WEB_ENROLL_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`
     SELECT coalesce((SELECT prosecdef
