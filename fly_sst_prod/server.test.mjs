@@ -69,6 +69,41 @@ test('health stays 503 with missing or failed connection and never leaks errors'
  }
 });
 
+test('full original panel takes /cliente and /api/legacy; the integration preview moves to /cliente-integracao',async()=>{
+ const page=label=>(req,res)=>{res.setHeader('Content-Type','text/html');res.end(req.method==='HEAD'?undefined:label);};
+ const apiCalls=[];let db='ready';
+ const originalPanel={
+  page:async(req,res,path)=>{if(!['/cliente','/cliente/','/cliente-original.js'].includes(path))return false;res.setHeader('Content-Type','text/html');res.end('full panel '+path);return true;},
+  api:async(req,res)=>{apiCalls.push(req.url);res.statusCode=200;res.end('{"ok":true}');}
+ };
+ const server=makeProductionServer({probe:async()=>db,portalPage:page('integration preview'),originalPanel,stage:(req,res)=>{res.statusCode=403;res.end();}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const b='http://127.0.0.1:'+server.address().port;
+  for(const path of ['/cliente','/cliente/','/cliente?from=app'])assert.equal(await (await fetch(b+path)).text(),'full panel '+path.split('?')[0]);
+  assert.equal(await (await fetch(b+'/cliente-original.js')).text(),'full panel /cliente-original.js');
+  for(const path of ['/cliente-integracao','/cliente-integracao/'])assert.equal(await (await fetch(b+path)).text(),'integration preview');
+  const r=await fetch(b+'/',{redirect:'manual'});assert.equal(r.status,302);assert.equal(r.headers.get('location'),'/cliente');
+  const ok=await fetch(b+'/api/legacy',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  assert.equal(ok.status,200);assert.deepEqual(apiCalls,['/api/legacy']);
+  db='blocked';await new Promise(r=>setTimeout(r,5));
+ }finally{await new Promise(r=>server.close(r));}
+ const blocked=makeProductionServer({probe:async()=> 'blocked',originalPanel});
+ await new Promise(r=>blocked.listen(0,'127.0.0.1',r));
+ try{
+  const res=await fetch('http://127.0.0.1:'+blocked.address().port+'/api/legacy',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  assert.equal(res.status,503);assert.equal(apiCalls.length,1);
+ }finally{await new Promise(r=>blocked.close(r));}
+ const without=makeProductionServer({probe:async()=> 'ready',portalPage:page('integration preview')});
+ await new Promise(r=>without.listen(0,'127.0.0.1',r));
+ try{
+  const b='http://127.0.0.1:'+without.address().port;
+  assert.equal(await (await fetch(b+'/cliente')).text(),'integration preview');
+  assert.equal((await fetch(b+'/cliente-integracao')).status,404);
+  assert.equal((await fetch(b+'/api/legacy',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,405);
+ }finally{await new Promise(r=>without.close(r));}
+});
+
 test('browser navigation accepts root, trailing slash and query only for enabled public HTML pages',async()=>{
  let staged=[];
  const page=label=>(req,res)=>{res.setHeader('Content-Type','text/html');res.end(req.method==='HEAD'?undefined:label);};

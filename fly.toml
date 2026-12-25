@@ -24,6 +24,7 @@ primary_region = "iad"
   SST_ADMIN_PANEL_STAGE = "true"
   SST_TECH_PUBLICATION_STAGE = "true"
   SST_TECH_PUBLICATION_MEDIA_STAGE = "true"
+  SST_ORIGINAL_FULL_PANEL_QA = "true"
   PORT = "8080"
 [http_service]
   internal_port = 8080

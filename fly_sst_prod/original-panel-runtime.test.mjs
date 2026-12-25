@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {fullPanelEnabled,createFullPanelPage,createFullPanelApi,createLegacyHttp} from './original-panel-runtime.mjs';
+
+const origin='https://auditar-sst-qa.fly.dev';
+const qaEnv={FLY_APP_NAME:'auditar-sst-qa',SST_ENVIRONMENT:'homologacao',SST_ORIGINAL_FULL_PANEL_QA:'true'};
+const ref=new URL('../reference_sources/vercel-auditar-sst-dpl_3ZmYC3wMNGjcLDsnspAgyp94ksqa/src/public/',import.meta.url);
+const source={
+ 'src/public/index.html':readFileSync(new URL('index.html',ref)).toString('base64'),
+ 'src/public/cliente-original.js':readFileSync(new URL('cliente-original.js',ref)).toString('base64'),
+ 'src/public/auditar-transport.js':readFileSync(new URL('auditar-transport.js',ref)).toString('base64'),
+ professionalCss:readFileSync(new URL('../feature_sources/panel-professional-v15.css',import.meta.url)).toString('base64')
+};
+const subject='00d07c3a-13b2-4228-bbbe-c5dac34336f3',admin='54925d6f-287b-49ac-90de-2b522fe6769d';
+const company='edc46cd9-3b25-4b80-9a01-21218d7def89';
+
+test('full panel flag is off by default and only allowed in the QA app',()=>{
+ assert.equal(fullPanelEnabled({},'auditar-sst-qa'),false);
+ assert.equal(fullPanelEnabled(qaEnv,'auditar-sst-qa'),true);
+ for(const [env,app] of [[qaEnv,'auditar-sst-prod'],[{...qaEnv,FLY_APP_NAME:'auditar-sst-prod'},'auditar-sst-qa'],[{...qaEnv,SST_ENVIRONMENT:'producao'},'auditar-sst-qa'],[{...qaEnv,SST_ORIGINAL_FULL_PANEL_QA:'1'},'auditar-sst-qa']])
+  assert.throws(()=>fullPanelEnabled(env,app),/full_panel_not_allowed/);
+});
+
+async function serve(handler,fn){
+ const server=http.createServer(handler);await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{return await fn('http://127.0.0.1:'+server.address().port);}finally{await new Promise(r=>server.close(r));}
+}
+
+test('page serves the verified original panel with theme, navigation fix and first-access link',async()=>{
+ const page=createFullPanelPage({source,firstAccess:true});
+ await serve(async(req,res)=>{if(!await page(req,res,req.url.split('?')[0])){res.statusCode=404;res.end();}},async b=>{
+  for(const path of ['/cliente','/cliente/','/cliente?from=app']){
+   const r=await fetch(b+path);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);
+   const html=await r.text();
+   assert.ok(html.includes('<link rel="stylesheet" href="/panel-professional-v15.css">'));
+   assert.ok(html.includes('<a href="/primeiro-acesso">Primeiro acesso de homologação</a>'));
+   assert.ok(html.includes('<script src="/auditar-transport.js"></script>'));
+   assert.match(r.headers.get('content-security-policy'),/script-src 'self'/);
+  }
+  const js=await (await fetch(b+'/cliente-original.js')).text();
+  assert.ok(js.includes('Selecione uma empresa para consultar este módulo.'));
+  const transport=Buffer.from(await (await fetch(b+'/auditar-transport.js')).arrayBuffer());
+  assert.equal(createHash('sha1').update(transport).digest('hex'),'fc3d1ada58669e570a930956246eb38b5071d9e9');
+  const css=await (await fetch(b+'/panel-professional-v15.css')).text();assert.ok(css.includes('--sst-navy'));
+  assert.equal((await fetch(b+'/cliente',{method:'HEAD'})).status,200);
+  for(const path of ['/index.html','/cliente/extra','/manifest.json'])assert.equal((await fetch(b+path)).status,404);
+ });
+ const noLink=createFullPanelPage({source,firstAccess:false});
+ await serve(async(req,res)=>{if(!await noLink(req,res,req.url.split('?')[0])){res.statusCode=404;res.end();}},async b=>{
+  assert.equal((await (await fetch(b+'/cliente')).text()).includes('/primeiro-acesso'),false);
+ });
+ assert.throws(()=>createFullPanelPage({source:{...source,'src/public/index.html':Buffer.from('<html></html>').toString('base64')},firstAccess:true}),/original_ui_hash_mismatch/);
+});
+
+const jwtFor=exp=>'h.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.s';
+const jose={decodeJwt:t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url').toString())};
+function harness({clientProfile,device,limit=true,loginSubject=subject}={}){
+ const log=[];const sessions=new Map();
+ const transaction=async(sub,cb)=>cb(async(sql,args=[])=>{
+  log.push({sub,sql,args});
+  if(sql.includes('original_client_login_profile_v1')){if(clientProfile instanceof Error)throw clientProfile;return {rows:[{result:clientProfile}]};}
+  if(sql.includes('device_session()')){if(device instanceof Error)throw device;return {rows:[{result:device}]};}
+  if(sql.includes('original_panel_session_v1')){
+   const [mode,h,ttl]=args;
+   if(mode==='issue'){sessions.set(h,sub);return {rows:[{result:{ok:true}}]};}
+   if(mode==='revoke'){sessions.delete(h);return {rows:[{result:{ok:true}}]};}
+   if(!sessions.has(h))throw Object.assign(Error('forbidden'),{code:'42501'});
+   return {rows:[{result:{ok:true,subject:sessions.get(h)}}]};
+  }
+  if(sql==='SET TRANSACTION READ ONLY')return {rows:[]};
+  if(sql.includes('panel_session_v1()'))return {rows:[{result:{ok:true,role:sub===admin?'admin':'cliente',globalAdmin:sub===admin}}]};
+  if(sql.includes('original_alert_center_v1'))return {rows:[{result:{ok:true,alerts:[],companyId:args[0]}}]};
+  if(sql.includes('original_global_agenda_v1'))return {rows:[{result:{ok:true,items:[]}}]};
+  throw Error('unexpected sql '+sql);
+ });
+ const auth={login:async(email,password)=>password==='correct-password'?{subject:loginSubject,token:jwtFor(Math.floor(Date.now()/1000)+900)}:null,verify:async()=>loginSubject};
+ const limits=[];
+ const api=createFullPanelApi({origin,transaction,auth,jose,limitLogin:async({request,email})=>{limits.push(email);return limit;}});
+ return {api,log,limits,sessions};
+}
+const call=(api,body,{token,origin:o=origin,method='POST',path='/api/legacy'}={})=>api(new Request(origin+path,{method,headers:{'Content-Type':'application/json',...(o?{Origin:o}:{}),...(token?{Authorization:'Bearer '+token}:{})},...(method==='POST'?{body:JSON.stringify(body)}:{})}));
+
+test('client login issues an opaque session and reads only through the legacy read router',async()=>{
+ const h=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'QA Cliente B'}});
+ const login=await call(h.api,{method:'agUnifiedLogin',args:['  TSTAUDITARSOLUCOES+sstqa-20261223-cliente-b@gmail.com ','correct-password']});
+ assert.equal(login.status,200);
+ const d=await login.json();
+ assert.equal(d.ok,true);assert.match(d.token,/^[0-9a-f]{64}$/);assert.deepEqual(d.user,{name:'QA Cliente B',role:'cliente'});assert.equal(d.portalMode,'individual');
+ assert.deepEqual(h.limits,['tstauditarsolucoes+sstqa-20261223-cliente-b@gmail.com']);
+ const issue=h.log.find(x=>x.sql.includes('original_panel_session_v1')&&x.args[0]==='issue');
+ assert.equal(issue.sub,subject);assert.notEqual(issue.args[1],d.token);assert.ok(issue.args[2]>=1&&issue.args[2]<=600);
+ const alerts=await call(h.api,{method:'clientPortalCompanyAlerts',args:[company]},{token:d.token});
+ assert.equal(alerts.status,200);assert.deepEqual(await alerts.json(),{ok:true,alerts:[],companyId:company});
+ assert.ok(h.log.some(x=>x.sql==='SET TRANSACTION READ ONLY'&&x.sub===subject));
+ // A client cannot use an Auditar-admin read.
+ assert.equal((await call(h.api,{method:'clientPortalGlobalAgenda',args:['2026-12-01','2026-12-31']},{token:d.token})).status,403);
+ // Functions without a mapping stay closed.
+ assert.equal((await call(h.api,{method:'clientPortalAdminSaveClient',args:[]},{token:d.token})).status,404);
+ const out=await call(h.api,{method:'clientPortalLogout',args:[]},{token:d.token});assert.equal(out.status,200);
+ assert.equal(h.sessions.size,0);
+ assert.equal((await call(h.api,{method:'clientPortalCompanyAlerts',args:[company]},{token:d.token})).status,401);
+});
+
+test('Auditar global admin may log in; technicians and wrong passwords may not',async()=>{
+ const denied=Object.assign(Error('not a client'),{code:'42501'});
+ const a=harness({clientProfile:denied,device:{ok:true,role:'admin',account:admin,name:'QA ADM',globalLegacyAccess:true},loginSubject:admin});
+ const r=await call(a.api,{method:'agUnifiedLogin',args:['tstauditarsolucoes+sstqa-20261223-admin@gmail.com','correct-password']});
+ assert.equal(r.status,200);const d=await r.json();assert.deepEqual(d.user,{name:'QA ADM',role:'admin'});
+ assert.equal((await call(a.api,{method:'clientPortalGlobalAgenda',args:['2026-12-01','2026-12-31']},{token:d.token})).status,200);
+ const t=harness({clientProfile:{ok:false},device:{ok:true,role:'tecnico',account:subject,name:'QA Técnico',globalLegacyAccess:false}});
+ assert.equal((await call(t.api,{method:'agUnifiedLogin',args:['tecnico@example.com','correct-password']})).status,403);
+ assert.equal(t.sessions.size,0);
+ const scoped=harness({clientProfile:{ok:false},device:{ok:true,role:'admin',account:subject,name:'Admin de empresa',globalLegacyAccess:false}});
+ assert.equal((await call(scoped.api,{method:'agUnifiedLogin',args:['admin@example.com','correct-password']})).status,403);
+ const wrong=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'x'}});
+ assert.equal((await call(wrong.api,{method:'agUnifiedLogin',args:['cliente@example.com','wrong']})).status,401);
+ const mismatch=harness({clientProfile:{ok:true,role:'cliente',account:admin,name:'x'}});
+ assert.equal((await call(mismatch.api,{method:'agUnifiedLogin',args:['cliente@example.com','correct-password']})).status,403);
+});
+
+test('login is rate limited and requests are bound to the QA origin and method',async()=>{
+ const h=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'x'},limit:false});
+ assert.equal((await call(h.api,{method:'agUnifiedLogin',args:['cliente@example.com','correct-password']})).status,429);
+ assert.equal(h.log.some(x=>x.sql.includes('original_panel_session_v1')),false);
+ assert.equal((await call(h.api,{method:'agUnifiedLogin',args:['a@b.co','x']},{origin:'https://evil.example'})).status,403);
+ assert.equal((await call(h.api,{method:'agUnifiedLogin',args:['a@b.co','x']},{origin:null})).status,403);
+ assert.equal((await call(h.api,null,{method:'GET'})).status,405);
+ assert.equal((await call(h.api,{method:'agUnifiedLogin',args:['a@b.co','x']},{path:'/api/legacy?x=1'})).status,405);
+ assert.equal(await call(h.api,{method:'x',args:[]},{path:'/api/other'}),null);
+ assert.equal((await call(h.api,{method:'clientPortalCompanyAlerts',args:[company]})).status,401);
+ assert.equal((await call(h.api,{method:'agUnifiedLogin',args:['a@b.co']})).status,400);
+ assert.equal((await call(h.api,{method:'agUnifiedLogin',args:['a@b.co','x'],extra:1})).status,400);
+});
+
+test('HTTP adapter forwards only same-origin JSON posts from the Fly proxy',async()=>{
+ const seen=[];const clientIps=new WeakMap();
+ const handle=async request=>{seen.push({auth:request.headers.get('authorization'),origin:request.headers.get('origin'),ip:clientIps.get(request),body:await request.text()});return Response.json({ok:true},{headers:{'Cache-Control':'private, no-store'}});};
+ const adapter=createLegacyHttp(handle,{origin,clientIps,maxBytes:64});
+ await serve((req,res)=>adapter(req,res),async b=>{
+  const host='auditar-sst-qa.fly.dev';
+  const post=(headers,body='{"method":"x","args":[]}')=>new Promise((resolve,reject)=>{
+   const req=http.request(b+'/api/legacy',{method:'POST',headers:{host,...headers}},res=>{let d='';res.on('data',c=>d+=c);res.on('end',()=>resolve({status:res.statusCode,body:d}));});
+   req.on('error',reject);req.end(body);
+  });
+  const good={origin,'content-type':'application/json','fly-client-ip':'203.0.113.9',authorization:'Bearer '+'a'.repeat(64)};
+  const ok=await post(good);assert.equal(ok.status,200);assert.equal(JSON.parse(ok.body).ok,true);
+  assert.deepEqual(seen[0],{auth:'Bearer '+'a'.repeat(64),origin,ip:'203.0.113.9',body:'{"method":"x","args":[]}'});
+  assert.equal((await post({...good,origin:'https://evil.example'})).status,403);
+  assert.equal((await post({...good,'fly-client-ip':'not-an-ip'})).status,403);
+  assert.equal((await post({...good,host:'evil.example'})).status,403);
+  assert.equal((await post({...good,'content-type':'text/plain'})).status,415);
+  assert.equal((await post({...good,'content-encoding':'gzip'})).status,415);
+  assert.equal((await post(good,'x'.repeat(65))).status,413);
+  assert.equal(seen.length,1);
+ });
+});

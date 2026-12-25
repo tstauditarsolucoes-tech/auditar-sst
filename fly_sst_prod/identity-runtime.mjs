@@ -12,6 +12,7 @@ import {adminPanelPath,adminEvidencePath,adminNativePath,adminRouteMethod,validA
 import {firstAccessPath,createFirstAccessStage,firstAccessConfiguration} from './first-access-runtime.mjs';
 import {MAX_MEDIA_BYTES} from '../central_neon/private-media.mjs';
 import {publicationMediaPath,createPublicationMediaStage} from './publication-media-runtime.mjs';
+import {fullPanelEnabled,createFullPanelApi} from './original-panel-runtime.mjs';
 const authOrigin=new URL(AUTH_BASE).origin;
 const methods=new Map([
  ['/api/v1/auth/device-login','POST'],
@@ -107,7 +108,9 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
   const adminPanel=env.SST_ADMIN_PANEL_STAGE==='true'?createAdminPanelStage({verify:auth.verify,transaction,mediaOptions:allowClientMedia?{env,binding:mediaBinding}:null}):null;
   const firstAccessConfig=firstAccessConfiguration(env,APP);
   const firstAccess=firstAccessConfig?createFirstAccessStage({baseUrl:AUTH_BASE,origin:ORIGIN,...firstAccessConfig,transaction,limitLogin,fetcher}):null;
-  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia}),close:()=>pool.end()};
+  // QA only: the complete original panel uses the same pool, Neon Auth adapter and login limiter.
+  const fullPanelApi=fullPanelEnabled(env,APP)?createFullPanelApi({origin:ORIGIN,transaction,auth,jose,limitLogin}):null;
+  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia}),close:()=>pool.end(),fullPanelApi};
  }catch(e){void pool.end();throw e;}
 }
 

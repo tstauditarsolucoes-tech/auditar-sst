@@ -11,6 +11,13 @@
 !fly_sst_prod/
 !fly_sst_prod/**
 !fly.toml
+!reference_sources/
+!reference_sources/vercel-auditar-sst-dpl_3ZmYC3wMNGjcLDsnspAgyp94ksqa/
+!reference_sources/vercel-auditar-sst-dpl_3ZmYC3wMNGjcLDsnspAgyp94ksqa/**
+!feature_sources/
+!feature_sources/panel-professional-v15.css
+!tools/
+!tools/embed-original-ui-v1.mjs
 **/.env
 **/.env.*
 **/node_modules

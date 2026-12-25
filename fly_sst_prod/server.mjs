@@ -2,7 +2,7 @@
 // The complete operational product is not released yet.
 import http from 'node:http';
 import {pathToFileURL} from 'node:url';
-import {productionConfig,productionPostgresOptions,APP,ENVIRONMENT} from './config.mjs';
+import {productionConfig,productionPostgresOptions,APP,ENVIRONMENT,ORIGIN} from './config.mjs';
 import {checkNativePermissions} from '../central_neon/native-preflight.mjs';
 import {createSstDatabase} from '../central_neon/native-infrastructure.mjs';
 import {createProductionIdentityCandidate} from './identity-runtime.mjs';
@@ -13,6 +13,7 @@ import {clientMediaIsPath,clientMediaIsBinary} from './client-panel-media-runtim
 import {loadOriginalPortalPage,loadFirstAccessPage} from './original-portal-page.mjs';
 import {loadOriginalTechnicianWeb} from './technician-web-page.mjs';
 import {isOriginalMediaPath} from './production-media-runtime.mjs';
+import {fullPanelEnabled,createFullPanelPage,createLegacyHttp} from './original-panel-runtime.mjs';
 export async function productionDatabaseState(env,Pool){
  productionConfig(env);
  if(!env.SST_DATABASE_URL)return 'not_configured';
@@ -159,8 +160,11 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null,technicianWeb=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false}){
+export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null,technicianWeb=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,originalPanel=null}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
+ if(originalPanel!==null&&(typeof originalPanel?.page!=='function'||typeof originalPanel?.api!=='function'))throw Error('original_panel_invalid');
+ // With the full original panel, the earlier integration preview stays reachable for comparison.
+ const portalPaths=originalPanel?['/cliente-integracao','/cliente-integracao/']:['/cliente','/cliente/'];
  let pending, cached, expires=0;
  let storagePending,storageCached,storageExpires=0;
  const storageState=async()=>{
@@ -186,12 +190,17 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
    if((allowMedia&&isOriginalMediaPath(req.url.split('?')[0])||allowClientMedia&&(allowAdmin&&adminEvidenceBinary(req.url.split('?')[0])||clientMediaIsBinary(req.url.split('?')[0])||req.method==='POST'&&clientMediaIsPath(req.url.split('?')[0])))&&(!storageProbe||await storageState()!=='ready'))return end(503,{ok:false,error:'media_unavailable'});
    return stage(req,res);
   }
+  if(originalPanel&&typeof req.url==='string'&&req.url.split('?')[0]==='/api/legacy'){
+   if(await state()!=='ready')return end(503,{ok:false,message:'Central indisponível.'});
+   return originalPanel.api(req,res);
+  }
   // Browser navigation may add a query or a trailing slash. Match only
   // these public HTML routes; keep every API and authentication route exact.
   if(['GET','HEAD'].includes(req.method)&&typeof req.url==='string'){
    const path=req.url.split('?')[0];
    if(firstAccessPage&&['/primeiro-acesso','/primeiro-acesso/'].includes(path))return firstAccessPage(req,res);
-   if(portalPage&&['/cliente','/cliente/'].includes(path))return portalPage(req,res);
+   if(originalPanel&&await originalPanel.page(req,res,path))return;
+   if(portalPage&&portalPaths.includes(path))return portalPage(req,res);
    if(technicianWeb&&technicianWeb(req,res,path))return;
    if(portalPage&&path==='/'){
     res.statusCode=302;res.setHeader('Location','/cliente');return res.end();
@@ -232,6 +241,8 @@ async function main(){
  if(allowAdmin&&!allowPortal)throw Error('admin_stage_not_ready');
  if(allowPortal&&!allowClientMedia)throw Error('portal_preview_not_ready');
  const qaFirstAccess=allowFirstAccess&&APP==='auditar-sst-qa'&&env.SST_FIRST_ACCESS_QA_BINDINGS!==undefined;
+ const allowFullPanel=fullPanelEnabled(env,APP);
+ if(allowFullPanel&&(env.SST_IDENTITY_SYNC_STAGE!=='true'||!allowPortal))throw Error('full_panel_stage_not_ready');
  const portalPage=allowPortal?loadOriginalPortalPage(allowAdmin,allowFirstAccess,qaFirstAccess):null;
  if(allowClientMedia&&(!allowClientPanel||!allowMedia))throw Error('client_media_stage_not_ready');
  if(allowClientPanel&&env.SST_IDENTITY_SYNC_STAGE!=='true')throw Error('client_panel_stage_not_ready');
@@ -240,13 +251,20 @@ async function main(){
   catch{storageProbe=async()=> 'not_configured';}
  }
  if(allowMedia&&(!storage||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('media_stage_not_ready');
+ const clientIps=new WeakMap();
  if(env.SST_IDENTITY_SYNC_STAGE==='true'){
-  const clientIps=new WeakMap();
   candidate=createProductionIdentityCandidate({env,Pool:pg.default.Pool,jose:await import('jose'),
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
   stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia});
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage(qaFirstAccess):null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia});
+ let originalPanel=null;
+ if(allowFullPanel){
+  if(typeof candidate?.fullPanelApi!=='function')throw Error('full_panel_stage_not_ready');
+  // Generated at image build time from the hash-verified reference assets.
+  const {originalUiSource}=await import('../central_neon/generated-original-ui-assets.mjs');
+  originalPanel={page:createFullPanelPage({source:originalUiSource,firstAccess:allowFirstAccess}),api:createLegacyHttp(candidate.fullPanelApi,{origin:ORIGIN,clientIps})};
+ }
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage(qaFirstAccess):null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,originalPanel});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 
