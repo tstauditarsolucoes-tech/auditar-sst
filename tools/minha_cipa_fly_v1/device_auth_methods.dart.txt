@@ -1,0 +1,50 @@
+  // Minha CIPA (Fly QA, 20261228): the technician's own mandates and member
+  // invitations. Same staff company check as the reads; the server rechecks it.
+  static const cipaRoles=['Presidente','Vice-presidente','Titular','Suplente','Secretário','Membro designado'];
+  Future<Map<String,dynamic>> _cipaStaffCall(String originalCompany,String method,String tail,Map<String,dynamic>? data)async{
+    final t=_token,p=_profile,g=_generation;
+    if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
+    final matches=p.companies.where((c)=>(c.id==originalCompany||c.legacyId==originalCompany)&&const ['technician','auditar_admin'].contains(c.role)).toList();
+    if(matches.length!=1)_denied('forbidden');
+    final company=matches.single.id;
+    _claims(t);
+    try{
+      final r=await _request(method,'/api/v1/cipa/staff/companies/'+company+'/'+tail,t,data==null?null:jsonEncode(data),external:true);
+      if(g!=_generation||_profile?.account!=p.account||!(_profile?.companies.any((c)=>c.id==company&&const ['technician','auditar_admin'].contains(c.role))??false))_denied('session_closed');
+      return r;
+    }on CentralSyncException catch(e){if(g==_generation&&e.code=='authentication_required')logout();rethrow;}
+  }
+  static bool _cipaDay(String value){
+    final d=RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)?DateTime.tryParse(value):null;
+    return d!=null&&d.toIso8601String().substring(0,10)==value;
+  }
+  Future<Map<String,dynamic>> cipaCreateMandate(String originalCompany,{required String mandateId,required String title,required String startsOn,required String endsOn,required bool active,required bool confirmed})async{
+    final name=title.trim();
+    if(!confirmed||!_companyUuid.hasMatch(mandateId)||name.isEmpty||name.length>300||!_cipaDay(startsOn)||!_cipaDay(endsOn)||DateTime.parse(endsOn).isBefore(DateTime.parse(startsOn)))_denied('invalid_request');
+    final data={'baseVersion':0,'establishmentKey':'matriz','title':name,'startsOn':startsOn,'endsOn':endsOn,'status':active?'active':'planned','notes':''};
+    final r=await _cipaStaffCall(originalCompany,'PUT','mandates/'+mandateId,data);
+    final item=r['item'];
+    if(item is! Map<String,dynamic>||item['id']!=mandateId||item['title']!=name||item['status']!=data['status']||item['revision'] is! int)_denied('invalid_response');
+    return Map.unmodifiable(item);
+  }
+  Future<List<Map<String,dynamic>>> cipaMemberInvites(String originalCompany,{required String mandateId})async{
+    if(!_companyUuid.hasMatch(mandateId))_denied('invalid_request');
+    final r=await _cipaStaffCall(originalCompany,'GET','mandates/'+mandateId+'/member-invites',null);
+    final list=r['invites'];
+    if(r['mandateId']!=mandateId||list is! List||list.length>500)_denied('invalid_response');
+    return List.unmodifiable([for(final x in list)if(x is Map<String,dynamic>&&x['id'] is String&&_companyUuid.hasMatch(x['id'] as String))Map<String,dynamic>.unmodifiable(x)]);
+  }
+  Future<Map<String,dynamic>> cipaInviteMember(String originalCompany,{required String mandateId,required String email,required String workerId,required String role,required String representation,required String jobTitle,required bool confirmed})async{
+    final mail=email.trim().toLowerCase(),job=jobTitle.trim();
+    if(!confirmed||!_companyUuid.hasMatch(mandateId)||mail.length<6||mail.length>254||!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(mail)||
+       workerId.isEmpty||workerId.length>200||workerId.trim()!=workerId||!cipaRoles.contains(role)||!const ['Empregador','Empregados','Designado'].contains(representation)||
+       (role=='Membro designado')!=(representation=='Designado')||job.length>160)_denied('invalid_request');
+    final r=await _cipaStaffCall(originalCompany,'POST','mandates/'+mandateId+'/member-invites',{'email':mail,'workerId':workerId,'role':role,'representation':representation,'jobTitle':job});
+    if(r['status']!='pending'||r['id'] is! String||!_companyUuid.hasMatch(r['id'] as String))_denied('invalid_response');
+    return Map.unmodifiable(r);
+  }
+  Future<void> cipaCancelMemberInvite(String originalCompany,{required String inviteId,required bool confirmed})async{
+    if(!confirmed||!_companyUuid.hasMatch(inviteId))_denied('invalid_request');
+    final r=await _cipaStaffCall(originalCompany,'POST','member-invites/'+inviteId+'/cancel',const {});
+    if(r['id']!=inviteId||r['status']!='cancelled')_denied('invalid_response');
+  }

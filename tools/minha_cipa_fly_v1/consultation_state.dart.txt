@@ -1,0 +1,125 @@
+ // Minha CIPA (Fly QA, 20261228): new mandate and member invitations by the technician.
+ static const inviteQa=bool.fromEnvironment('SST_CIPA_MEMBER_INVITE_QA',defaultValue:false);
+ bool get canInvite=>inviteQa&&allowed;
+ List<Map<String,dynamic>> invites=[];
+ List<Worker> companyWorkers=[];
+ bool inviteOpen=false,inviteConfirmed=false,inviteUncertain=false;
+ String? inviteWorker;
+ String inviteRole='Titular',inviteRepresentation='Empregados';
+ final inviteEmail=TextEditingController(),inviteJob=TextEditingController();
+ void clearInvite(){inviteOpen=false;inviteConfirmed=false;inviteUncertain=false;inviteWorker=null;inviteRole='Titular';inviteRepresentation='Empregados';inviteEmail.clear();inviteJob.clear();}
+ bool mandateOpen=false,mandateConfirmed=false,mandateUncertain=false,mandateActive=true;
+ String? newMandateId;
+ final mandateTitle=TextEditingController(),mandateStart=TextEditingController(),mandateEnd=TextEditingController();
+ void clearMandate(){mandateOpen=false;mandateConfirmed=false;mandateUncertain=false;mandateActive=true;newMandateId=null;for(final c in [mandateTitle,mandateStart,mandateEnd]){c.clear();}}
+ String inviteError(Object e){
+  final code=e is CentralSyncException?e.code:'';
+  return code=='operation_conflict'?'Já existe convite pendente ou acesso para este e-mail ou para este trabalhador. Confira a lista de convites.':
+   code=='forbidden'?'Convite não aceito: o trabalhador precisa estar sincronizado com a Central e o mandato precisa estar ativo e em vigor hoje.':
+   code=='invalid_request'?'Confira o e-mail, a função e a representação.':'';
+ }
+ Future<void> openInvite()async{
+  if(!canInvite||busy||mandate==null||inviteUncertain)return;
+  final current=++generation;
+  setState((){clearEditor();busy=true;error='';notice='';});
+  try{
+   final list=await AppDatabase.instance.getWorkers(companyId:widget.companyId);
+   if(!allowed||generation!=current)return;
+   setState((){companyWorkers=list;inviteOpen=true;});
+  }catch(_){if(mounted&&generation==current)setState(()=>error='Não foi possível ler os trabalhadores desta empresa neste aparelho.');}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Future<void> saveInvite()async{
+  final selected=mandate,w=inviteWorker,email=inviteEmail.text.trim().toLowerCase();
+  if(!canInvite||busy||!inviteConfirmed||inviteUncertain||selected==null||w==null)return;
+  final current=++generation,session=auth!;
+  setState((){busy=true;error='';notice='';});
+  try{
+   await session.cipaInviteMember(widget.companyId,mandateId:selected,email:email,workerId:w,role:inviteRole,representation:inviteRepresentation,jobTitle:inviteJob.text,confirmed:true);
+   if(!allowed||generation!=current)return;
+   setState((){clearInvite();notice='Convite registrado para '+email+'. Peça ao integrante para abrir '+neonOriginalOrigin+'/minha-cipa/primeiro-acesso, usar este e-mail e criar a senha. O convite vale 14 dias.';});
+   final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
+   if(allowed&&generation==current)setState(()=>invites=list);
+  }catch(e){
+   if(mounted&&generation==current)setState((){
+    inviteConfirmed=false;final known=inviteError(e);
+    if(known.isNotEmpty){error=known;}else{inviteUncertain=true;error='Convite não confirmado. Consulte os convites antes de repetir.';}
+   });
+  }finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Future<void> cancelInvite(Map<String,dynamic> row)async{
+  final selected=mandate,id=row['id'];
+  if(!canInvite||busy||selected==null||id is! String||row['status']!='pending')return;
+  final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Cancelar convite?'),
+   content:Text('O e-mail '+text(row,'email')+' não poderá mais criar a senha da Minha CIPA com este convite.'),
+   actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Voltar')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Cancelar convite'))]));
+  if(ok!=true||!allowed||busy)return;
+  final current=++generation,session=auth!;
+  setState((){busy=true;error='';notice='';});
+  try{
+   await session.cipaCancelMemberInvite(widget.companyId,inviteId:id,confirmed:true);
+   final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
+   if(allowed&&generation==current)setState((){invites=list;notice='Convite cancelado.';});
+  }catch(_){if(mounted&&generation==current)setState(()=>error='Cancelamento não confirmado. Consulte os convites.');}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Widget inviteEditor()=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  const Text('Convidar integrante para a Minha CIPA',style:TextStyle(fontWeight:FontWeight.bold)),
+  const Text('O integrante passa a ver só a CIPA desta empresa, no mandato selecionado. Ele cria a própria senha no Primeiro acesso com o e-mail informado. Não dá acesso ao Auditar SST nem ao Painel do Cliente.'),
+  DropdownButtonFormField<String>(value:inviteWorker,isExpanded:true,
+   items:[for(final w in companyWorkers)DropdownMenuItem(value:w.id,child:Text(w.role.isEmpty?w.name:w.name+' — '+w.role,overflow:TextOverflow.ellipsis))],
+   onChanged:busy||inviteUncertain?null:(v)=>setState((){inviteWorker=v;inviteConfirmed=false;final match=companyWorkers.where((w)=>w.id==v);if(match.isNotEmpty&&inviteJob.text.trim().isEmpty)inviteJob.text=match.first.role;}),
+   decoration:const InputDecoration(labelText:'Trabalhador cadastrado nesta empresa')),
+  if(companyWorkers.isEmpty)const Text('Nenhum trabalhador ativo neste aparelho. Cadastre e sincronize o trabalhador antes de convidar.'),
+  TextField(controller:inviteEmail,enabled:!busy&&!inviteUncertain,keyboardType:TextInputType.emailAddress,autocorrect:false,maxLength:254,onChanged:(_)=>setState(()=>inviteConfirmed=false),decoration:const InputDecoration(labelText:'E-mail pessoal do integrante')),
+  DropdownButtonFormField<String>(value:inviteRole,items:[for(final role in NeonDeviceAuth.cipaRoles)DropdownMenuItem(value:role,child:Text(role))],onChanged:busy||inviteUncertain?null:(v)=>setState((){if(v!=null){inviteRole=v;inviteRepresentation=v=='Membro designado'?'Designado':'Empregados';}inviteConfirmed=false;}),decoration:const InputDecoration(labelText:'Função na CIPA')),
+  DropdownButtonFormField<String>(key:ValueKey('invite-'+inviteRole),value:inviteRepresentation,items:[for(final v in (inviteRole=='Membro designado'?['Designado']:['Empregador','Empregados']))DropdownMenuItem(value:v,child:Text(v))],onChanged:busy||inviteUncertain?null:(v)=>setState((){if(v!=null)inviteRepresentation=v;inviteConfirmed=false;}),decoration:const InputDecoration(labelText:'Representação')),
+  TextField(controller:inviteJob,enabled:!busy&&!inviteUncertain,maxLength:160,onChanged:(_)=>setState(()=>inviteConfirmed=false),decoration:const InputDecoration(labelText:'Cargo (opcional)')),
+  CheckboxListTile(value:inviteConfirmed,onChanged:busy||inviteUncertain?null:(v)=>setState(()=>inviteConfirmed=v==true),title:const Text('Conferi o trabalhador, o e-mail, a função e o mandato.')),
+  FilledButton(onPressed:busy||inviteUncertain||!inviteConfirmed||inviteWorker==null||inviteEmail.text.trim().isEmpty?null:saveInvite,child:const Text('Registrar convite')),
+  TextButton(onPressed:busy?null:inviteUncertain?()=>load(selected:mandate):()=>setState(clearInvite),child:Text(inviteUncertain?'Consultar convites':'Fechar')),
+ ])));
+ List<Widget> inviteRows()=>[
+  TextButton.icon(onPressed:busy||inviteUncertain||mandate==null?null:openInvite,icon:const Icon(Icons.forward_to_inbox_outlined),label:const Text('Convidar integrante (Minha CIPA)')),
+  for(final row in invites)ListTile(
+   leading:Icon(row['status']=='accepted'?Icons.verified_user_outlined:row['expired']==true?Icons.timer_off_outlined:Icons.mark_email_unread_outlined),
+   title:Text(text(row,'workerName').isEmpty?text(row,'email'):text(row,'workerName')),
+   subtitle:Text([text(row,'email'),text(row,'role'),row['status']=='accepted'?'Acesso criado':row['expired']==true?'Convite vencido':'Convite pendente'].where((s)=>s.isNotEmpty).join(' • ')),
+   trailing:row['status']=='pending'?IconButton(tooltip:'Cancelar convite',onPressed:busy?null:()=>cancelInvite(row),icon:const Icon(Icons.cancel_outlined)):null),
+ ];
+ void openMandate(){
+  if(!canInvite||busy||mandateUncertain)return;
+  final now=DateTime.now(),end=DateTime(now.year+1,now.month,now.day).subtract(const Duration(days:1));
+  String day(DateTime d)=>d.toIso8601String().substring(0,10);
+  setState((){clearEditor();mandateOpen=true;newMandateId=newId();mandateTitle.text='CIPA '+now.year.toString()+'/'+(now.year+1).toString();mandateStart.text=day(DateTime(now.year,now.month,now.day));mandateEnd.text=day(end);error='';notice='';});
+ }
+ Future<void> saveMandate()async{
+  final id=newMandateId;
+  if(!canInvite||busy||!mandateConfirmed||mandateUncertain||id==null)return;
+  final current=++generation,session=auth!;
+  setState((){busy=true;error='';notice='';});
+  try{
+   await session.cipaCreateMandate(widget.companyId,mandateId:id,title:mandateTitle.text,startsOn:mandateStart.text.trim(),endsOn:mandateEnd.text.trim(),active:mandateActive,confirmed:true);
+   if(!allowed||generation!=current)return;
+   setState((){clearMandate();notice='Mandato criado. Selecione-o abaixo para convidar os integrantes.';});
+   final list=await session.cipaStaffList(widget.companyId,'mandates');
+   if(allowed&&generation==current)setState(()=>mandates=list);
+  }catch(e){
+   if(mounted&&generation==current)setState((){
+    mandateConfirmed=false;
+    if(e is CentralSyncException&&e.code=='invalid_request'){error='Confira o título e as datas (AAAA-MM-DD).';}
+    else{mandateUncertain=true;error='Mandato não confirmado. Consulte os mandatos antes de repetir.';}
+   });
+  }finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
+ Widget mandateEditor()=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  const Text('Novo mandato da CIPA',style:TextStyle(fontWeight:FontWeight.bold)),
+  const Text('Os integrantes convidados veem o mandato ativo e em vigor. Datas no formato AAAA-MM-DD.'),
+  TextField(controller:mandateTitle,enabled:!busy&&!mandateUncertain,maxLength:300,onChanged:(_)=>setState(()=>mandateConfirmed=false),decoration:const InputDecoration(labelText:'Título')),
+  TextField(controller:mandateStart,enabled:!busy&&!mandateUncertain,maxLength:10,onChanged:(_)=>setState(()=>mandateConfirmed=false),decoration:const InputDecoration(labelText:'Início')),
+  TextField(controller:mandateEnd,enabled:!busy&&!mandateUncertain,maxLength:10,onChanged:(_)=>setState(()=>mandateConfirmed=false),decoration:const InputDecoration(labelText:'Fim')),
+  SwitchListTile(value:mandateActive,onChanged:busy||mandateUncertain?null:(v)=>setState((){mandateActive=v;mandateConfirmed=false;}),title:const Text('Mandato em vigor (ativo)')),
+  CheckboxListTile(value:mandateConfirmed,onChanged:busy||mandateUncertain?null:(v)=>setState(()=>mandateConfirmed=v==true),title:const Text('Conferi o título e as datas do mandato.')),
+  FilledButton(onPressed:busy||mandateUncertain||!mandateConfirmed?null:saveMandate,child:const Text('Criar mandato')),
+  TextButton(onPressed:busy?null:mandateUncertain?()=>load():()=>setState(clearMandate),child:Text(mandateUncertain?'Consultar mandatos':'Fechar')),
+ ])));
