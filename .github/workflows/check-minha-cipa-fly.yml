@@ -2,6 +2,7 @@ name: SST - check Minha CIPA patch (Web variant)
 # Fast check of the Minha CIPA patch only: assembles the pinned original source
 # with the Web patch chain, then analyzes the changed files and runs the tests.
 # No build, deployment, secret, database or release branch change.
+# Run 1 (28/12): first check of the patch on the full Web chain.
 on:
   push:
     branches: ['qa/sst-minha-cipa-check-20261228']
