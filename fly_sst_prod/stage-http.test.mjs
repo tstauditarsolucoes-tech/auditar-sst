@@ -11,9 +11,9 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='bbbbbbbb-bbbb-4bbb-b
 const token='fixture.token.signature',subject='fixture-tech';
 const profile={ok:true,account:subject,name:'Fixture',role:'tecnico',companies:[{id:company,role:'technician',legacyId:'company-fixture'}]};
 const goodHeaders={host:new URL(ORIGIN).host,'fly-client-ip':'192.0.2.10'};
-async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowPublication=false,allowCipaStaff=false}={}){
+async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowPublication=false,allowCipaStaff=false,allowTechnicalDocuments=false}={}){
  const ips=new WeakMap();
- const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowPublication,allowCipaStaff}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin,allowPublication});
+ const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowPublication,allowCipaStaff,allowTechnicalDocuments}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin,allowPublication,allowTechnicalDocuments});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const request=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{...goodHeaders,...headers,...(body?{'content-length':Buffer.byteLength(body)}:{})}},res=>{
@@ -273,4 +273,32 @@ test('CIPA staff routes pass the public stage only when enabled, with JSON write
   assert.equal((await request('/api/v1/companies/'+company+'/operational-drafts/apr/abcde',{headers})).status,503);
  },{allowCipaStaff:true});
  assert.deepEqual(seen,['GET '+base+'mandates ','PUT '+base+'mandates/'+mandate+'/member-profiles/'+member+' {"baseVersion":0,"workerId":"w-1","representation":"Empregados","confirmed":true}']);
+});
+
+test('technical documents pass the public stage only when enabled, JSON only, with their own limits and storage gate',async()=>{
+ const base='/api/v1/technical-documents/companies/'+company+'/';
+ const sha='a'.repeat(64),seen=[];
+ const handle=async req=>{seen.push(req.method+' '+new URL(req.url).pathname+new URL(req.url).search);return Response.json({ok:true});};
+ await within(async()=>'ready',handle,async request=>{
+  assert.equal((await request(base+'entries?since=0',{headers:{authorization:'Bearer '+token}})).status,503);
+ });
+ assert.equal(seen.length,0);
+ await within(async()=>'ready',handle,async request=>{
+  const headers={authorization:'Bearer '+token};
+  assert.equal((await request(base+'entries?since=0',{headers})).status,200);
+  assert.equal((await request(base+'entries',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{"entries":[]}'})).status,200);
+  assert.equal((await request(base+'entries',{method:'POST',headers:{...headers,'content-type':'text/plain'},body:'{}'})).status,415);
+  assert.equal((await request(base+'entries',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'x'.repeat(1048577)})).status,413);
+  assert.equal((await request(base+'entries',{method:'PUT',headers:{...headers,'content-type':'application/json'},body:'{}'})).status,405);
+  // Media follow the storage readiness: blocked while R2 is not ready.
+  assert.equal((await request(base+'media/'+sha,{headers})).status,503);
+  assert.equal((await request(base+'unknown',{headers})).status,503);
+ },{allowTechnicalDocuments:true,storageProbe:async()=>'blocked'});
+ await within(async()=>'ready',handle,async request=>{
+  const headers={authorization:'Bearer '+token};
+  assert.equal((await request(base+'media/'+sha,{headers})).status,200);
+  assert.equal((await request(base+'media',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{"sha256":"x"}'})).status,200);
+  assert.equal((await request(base+'media',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'x'.repeat(4325377)})).status,413);
+ },{allowTechnicalDocuments:true,storageProbe:async()=>'ready'});
+ assert.deepEqual(seen,['GET '+base+'entries?since=0','POST '+base+'entries','GET '+base+'media/'+sha,'POST '+base+'media']);
 });

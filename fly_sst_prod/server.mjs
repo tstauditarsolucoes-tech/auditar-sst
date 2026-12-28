@@ -14,6 +14,7 @@ import {loadOriginalPortalPage,loadFirstAccessPage} from './original-portal-page
 import {loadOriginalTechnicianWeb} from './technician-web-page.mjs';
 import {isOriginalMediaPath} from './production-media-runtime.mjs';
 import {fullPanelEnabled,createFullPanelPage,createLegacyHttp} from './original-panel-runtime.mjs';
+import {technicalDocumentsMediaPath} from './technical-documents-runtime.mjs';
 export async function productionDatabaseState(env,Pool){
  productionConfig(env);
  if(!env.SST_DATABASE_URL)return 'not_configured';
@@ -27,7 +28,7 @@ export async function productionDatabaseState(env,Pool){
   const {transaction}=createSstDatabase(pool);
   const result=await transaction('',async q=>(await q(`
    SELECT current_database()='neondb' AS database_ok,
-    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1'))=91 AS tables_ok,
+    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1'))=91 AS tables_ok,
     ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
@@ -35,6 +36,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
@@ -44,6 +46,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=150
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
@@ -54,6 +57,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
@@ -65,6 +69,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=152
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
@@ -98,9 +103,21 @@ export async function productionDatabaseState(env,Pool){
        FROM pg_proc WHERE oid IN (to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)'),to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)'))),false)
       AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_management_records_v1'),'SELECT,INSERT,UPDATE,DELETE')
       AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_management_records_v1'),'SELECT,INSERT,UPDATE,DELETE')
-     ELSE false END) AS management_ok
+     ELSE false END) AS management_ok,
+    -- Optional technical documents (20261228): all absent, or all present and private.
+    (CASE WHEN to_regclass('auditar_sst.technical_documents_v1') IS NULL AND to_regclass('auditar_sst.technical_document_media_v1') IS NULL
+       AND to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)') IS NULL THEN true
+     WHEN to_regclass('auditar_sst.technical_documents_v1') IS NOT NULL AND to_regclass('auditar_sst.technical_document_media_v1') IS NOT NULL
+       AND to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)') IS NOT NULL THEN
+      coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE')
+       FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')),false)
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.technical_documents_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.technical_documents_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.technical_document_media_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.technical_document_media_v1'),'SELECT,INSERT,UPDATE,DELETE')
+     ELSE false END) AS technical_documents_ok
   `)).rows[0]);
-  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok'].every(k=>result?.[k]===true))return 'blocked';
+  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok'].every(k=>result?.[k]===true))return 'blocked';
   if(env.SST_TECH_WEB_ENROLL_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`
     SELECT coalesce((SELECT prosecdef
@@ -222,7 +239,7 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null,technicianWeb=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,originalPanel=null}){
+export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null,technicianWeb=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,originalPanel=null,allowTechnicalDocuments=false}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
  if(originalPanel!==null&&(typeof originalPanel?.page!=='function'||typeof originalPanel?.api!=='function'))throw Error('original_panel_invalid');
  // With the full original panel, the earlier integration preview stays reachable for comparison.
@@ -249,7 +266,7 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
   const end=(status,body)=>{res.statusCode=status;res.end(JSON.stringify(body));};
   if(stage&&typeof req.url==='string'&&req.url.startsWith('/api/v1/')){
    if(await state()!=='ready')return end(503,{ok:false,error:'central_unavailable'});
-   if((allowMedia&&isOriginalMediaPath(req.url.split('?')[0])||allowClientMedia&&(allowAdmin&&adminEvidenceBinary(req.url.split('?')[0])||clientMediaIsBinary(req.url.split('?')[0])||req.method==='POST'&&clientMediaIsPath(req.url.split('?')[0])))&&(!storageProbe||await storageState()!=='ready'))return end(503,{ok:false,error:'media_unavailable'});
+   if((allowMedia&&isOriginalMediaPath(req.url.split('?')[0])||allowClientMedia&&(allowAdmin&&adminEvidenceBinary(req.url.split('?')[0])||clientMediaIsBinary(req.url.split('?')[0])||req.method==='POST'&&clientMediaIsPath(req.url.split('?')[0]))||allowTechnicalDocuments&&technicalDocumentsMediaPath(req.url.split('?')[0]))&&(!storageProbe||await storageState()!=='ready'))return end(503,{ok:false,error:'media_unavailable'});
    return stage(req,res);
   }
   if(originalPanel&&typeof req.url==='string'&&req.url.split('?')[0]==='/api/legacy'){
@@ -295,6 +312,9 @@ async function main(){
  const allowPublication=env.SST_TECH_PUBLICATION_STAGE==='true';
  const allowPublicationMedia=env.SST_TECH_PUBLICATION_MEDIA_STAGE==='true';
  const allowWebCompanyEnrollment=env.SST_TECH_WEB_ENROLL_STAGE==='true';
+ // QA only: the technician's own documents (the identity candidate validates the configuration).
+ const allowTechnicalDocuments=env.SST_TECH_DOCUMENTS_QA==='true';
+ if(allowTechnicalDocuments&&(APP!=='auditar-sst-qa'||!allowMedia||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('technical_documents_not_configured');
  if(allowWebCompanyEnrollment&&(!allowTechnicianWeb||!allowAdmin||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('web_enrollment_stage_not_ready');
  if(allowPublicationMedia&&(!allowPublication||!allowClientMedia||!allowMedia))throw Error('publication_media_stage_not_ready');
  if(allowPublication&&(env.SST_IDENTITY_SYNC_STAGE!=='true'||!allowClientPanel))throw Error('publication_stage_not_ready');
@@ -322,7 +342,7 @@ async function main(){
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
   // QA only: CIPA management by the technician (configuration validated by the identity candidate).
   const allowCipaStaff=env.SST_CIPA_STAFF_QA==='true';
-  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff});
+  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff,allowTechnicalDocuments});
  }
  let originalPanel=null;
  if(allowFullPanel){
@@ -331,7 +351,7 @@ async function main(){
   const {originalUiSource}=await import('../central_neon/generated-original-ui-assets.mjs');
   originalPanel={page:await createFullPanelPage({source:originalUiSource,firstAccess:allowFirstAccess,firstAccessLabel:inviteFirstAccess?'Primeiro acesso do cliente':'Primeiro acesso de homologação'}),api:createLegacyHttp(candidate.fullPanelApi,{origin:ORIGIN,clientIps})};
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage(qaFirstAccess,inviteFirstAccess):null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,originalPanel});
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage(qaFirstAccess,inviteFirstAccess):null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,originalPanel,allowTechnicalDocuments});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 

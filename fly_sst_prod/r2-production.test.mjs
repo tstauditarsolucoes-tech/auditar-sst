@@ -77,3 +77,17 @@ test('chunked reads remain bounded and verify the exact bytes',async()=>{
  assert.deepEqual(await r.verifyConnection(),{ok:true,write:true,read:true,immutable:true});
  assert.equal(await r.probe(),'ready');
 });
+
+test('technical document images use their own key shape with the exact hash and extension',async()=>{
+ const f=fake(),r=createProductionR2({env,fetcher:f.fetcher});
+ const owner='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(200,7)]),h=createHash('sha256').update(png).digest('hex');
+ const ok='companies/'+company+'/technical-documents/'+owner+'/'+h+'.png';
+ const put=(key,body,type)=>r.binding.put(key,body,{onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:type,cacheControl:'private, no-store'}});
+ assert.deepEqual(await put(ok,png,'image/png'),{key:ok,size:png.length});
+ assert.equal(await put(ok,png,'image/png'),null);
+ const read=await r.binding.get(ok);assert.deepEqual(Buffer.from(await read.arrayBuffer()),png);
+ for(const [key,type] of [[ok.replace('.png','.jpg'),'image/png'],[ok,'image/jpeg'],[ok.replace('.png',''),'image/png'],[ok.replace(h,'0'.repeat(64)),'image/png'],
+  ['companies/'+company+'/technical-documents/not-an-owner/'+h+'.png','image/png'],[ok+'.png','image/png'],[ok.replace('.png','.pdf'),'application/pdf']])
+  await assert.rejects(put(key,png,type),/invalid_media_write/,key);
+});

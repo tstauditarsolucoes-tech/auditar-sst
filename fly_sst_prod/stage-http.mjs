@@ -8,6 +8,7 @@ import {ORIGIN} from './config.mjs';
 import {isOriginalMediaPath} from './production-media-runtime.mjs';
 import {stageRouteMethod,stageBodyLimit} from './identity-runtime.mjs';
 import {CIPA_STAFF_PREFIX,CIPA_STAFF_MAX_BODY,cipaStaffRouteMethod} from './cipa-staff-runtime.mjs';
+import {TECHNICAL_DOCUMENTS_PREFIX,technicalDocumentsRouteMethod,technicalDocumentsBodyLimit} from './technical-documents-runtime.mjs';
 const allowedHeaders=new Set(['accept','authorization','content-type','content-length','content-encoding','origin','host','fly-client-ip','x-content-sha256']);
 const maxPath=4096;
 const host=new URL(ORIGIN).host;
@@ -27,7 +28,7 @@ function headers(req){
  }
  return result;
 }
-export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowFirstAccess=false,allowPublication=false,allowPublicationMedia=false,allowCipaStaff=false}={}){
+export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowFirstAccess=false,allowPublication=false,allowPublicationMedia=false,allowCipaStaff=false,allowTechnicalDocuments=false}={}){
  if(typeof handle!=='function'||typeof clientIps?.set!=='function')throw TypeError('invalid_stage');
  let active=0;
  return async(req,res)=>{
@@ -39,7 +40,9 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
   const u=target(req.url);if(!u)return fail(404,'not_found');
   // QA only: CIPA management by the technician, with its own route table.
   const cipaPath=allowCipaStaff===true&&u.pathname.startsWith(CIPA_STAFF_PREFIX);
-  const method=cipaPath?cipaStaffRouteMethod(u.pathname,req.method):stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true,allowClientMedia===true,allowAdmin===true,allowFirstAccess===true,allowPublication===true,allowPublicationMedia===true&&allowMedia===true&&allowClientMedia===true&&allowClientPanel===true);
+  // QA only: the technician's own documents between devices, JSON only.
+  const documentsPath=allowTechnicalDocuments===true&&u.pathname.startsWith(TECHNICAL_DOCUMENTS_PREFIX);
+  const method=documentsPath?technicalDocumentsRouteMethod(u.pathname,req.method):cipaPath?cipaStaffRouteMethod(u.pathname,req.method):stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true,allowClientMedia===true,allowAdmin===true,allowFirstAccess===true,allowPublication===true,allowPublicationMedia===true&&allowMedia===true&&allowClientMedia===true&&allowClientPanel===true);
   if(!method)return fail(503,'operational_api_disabled');
   if(req.method!==method)return fail(405,'method_not_allowed');
   let source;try{source=headers(req);}catch{return fail(400,'invalid_headers');}
@@ -49,7 +52,7 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
   // malformed values and never use user-controlled X-Forwarded-For.
   const ip=source.get('fly-client-ip');if(!ip||!isIP(ip))return fail(403,'forbidden');
   const encoding=source.get('content-encoding');if(encoding&&encoding!=='identity')return fail(415,'encoding_unsupported');
-  const limit=cipaPath?CIPA_STAFF_MAX_BODY:stageBodyLimit(u.pathname),length=source.get('content-length');
+  const limit=documentsPath?technicalDocumentsBodyLimit(u.pathname):cipaPath?CIPA_STAFF_MAX_BODY:stageBodyLimit(u.pathname),length=source.get('content-length');
   if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>limit))return fail(413,'payload_too_large');
   if(method==='GET'&&(req.headers['transfer-encoding']!==undefined||length!==undefined&&Number(length)!==0))return fail(400,'invalid_request');
   const jsonPut=method==='PUT'&&(cipaPath||allowAdmin&&adminJsonPut(u.pathname));

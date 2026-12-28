@@ -81,3 +81,17 @@ test('CIPA staff paths stay closed by default and reach the CIPA stage only when
  assert.equal((await handle(new Request('https://other.example'+tail))).status,400);
  assert.equal(seen.length,1);
 });
+
+test('technical document paths stay closed by default and reach their stage only when configured',async()=>{
+ const tail='/api/v1/technical-documents/companies/'+company+'/entries';
+ const closed=make();
+ assert.equal((await closed.get(tail+'?since=0','staff-fixture')).status,503);
+ const seen=[];
+ const handle=createIdentityRoutes({auth:{login:async()=>null,verify:async()=>'staff-fixture'},transaction:async()=>{throw Error('no db');},limitLogin:async()=>true,
+  syncEpoch:EPOCH,origin:ORIGIN,technicalDocuments:async request=>{seen.push(new URL(request.url).pathname+new URL(request.url).search);return Response.json({ok:true});}});
+ assert.equal((await handle(new Request(ORIGIN+tail+'?since=0',{headers:{authorization:'Bearer '+token}}))).status,200);
+ assert.deepEqual(seen,[tail+'?since=0']);
+ assert.equal((await handle(new Request(ORIGIN+'/api/v1/companies/'+company+'/operational-drafts/apr/abcde',{headers:{authorization:'Bearer '+token}}))).status,503);
+ assert.equal((await handle(new Request('https://other.example'+tail))).status,400);
+ assert.equal(seen.length,1);
+});

@@ -14,6 +14,7 @@ import {MAX_MEDIA_BYTES} from '../central_neon/private-media.mjs';
 import {publicationMediaPath,createPublicationMediaStage} from './publication-media-runtime.mjs';
 import {fullPanelEnabled,createFullPanelApi} from './original-panel-runtime.mjs';
 import {CIPA_STAFF_PREFIX,cipaStaffConfiguration,createFlyCipaStaff} from './cipa-staff-runtime.mjs';
+import {TECHNICAL_DOCUMENTS_PREFIX,technicalDocumentsConfiguration,createFlyTechnicalDocuments} from './technical-documents-runtime.mjs';
 const authOrigin=new URL(AUTH_BASE).origin;
 const methods=new Map([
  ['/api/v1/auth/device-login','POST'],
@@ -45,7 +46,7 @@ function validQuery(url,sync){
 }
 // Reuse original routers and enforce a closed path+method policy *before*
 // passing requests to them. Same existing protocol and payloads for every app.
-export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null,allowClientMedia=false,adminPanel=null,firstAccess=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,cipaStaff=null}){
+export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null,allowClientMedia=false,adminPanel=null,firstAccess=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,cipaStaff=null,technicalDocuments=null}){
  if(allowPublicationMedia&&(!allowSync||!allowPublication||!allowClientMedia||typeof media!=='function'||typeof clientPanel!=='function'))throw Error('publication_media_stage_not_ready');
  const publicationMedia=allowPublicationMedia?createPublicationMediaStage({verify:auth.verify,transaction,media,syncEpoch}):null;
  const input={...auth,transaction,limitLogin};
@@ -58,6 +59,8 @@ export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,orig
   if(u.origin!==origin||u.hash)return fail(400,'invalid_request');
   // QA only: CIPA management by the technician has its own closed route table and scope check.
   if(typeof cipaStaff==='function'&&u.pathname.startsWith(CIPA_STAFF_PREFIX))return cipaStaff(request);
+  // QA only: the technician's own documents, with their own closed route table.
+  if(typeof technicalDocuments==='function'&&u.pathname.startsWith(TECHNICAL_DOCUMENTS_PREFIX))return technicalDocuments(request);
   const setupPath=typeof firstAccess==='function'&&firstAccessPath(u.pathname);
   const mediaPath=typeof media==='function'&&isOriginalMediaPath(u.pathname);
   const panelPath=typeof clientPanel==='function'&&clientPanelIsPath(u.pathname,allowClientMedia);
@@ -116,7 +119,10 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
    createMedia:allowClientMedia?options=>createClientPanelStage({...options,mediaOptions:{env,binding:mediaBinding}}):null}):null;
   const cipaStaffConfig=cipaStaffConfiguration(env,APP);
   const cipaStaff=cipaStaffConfig?createFlyCipaStaff({verify:auth.verify,transaction,origin:ORIGIN,...cipaStaffConfig}):null;
-  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,cipaStaff}),close:()=>pool.end(),fullPanelApi};
+  const technicalDocumentsConfig=technicalDocumentsConfiguration(env,APP);
+  if(technicalDocumentsConfig&&!mediaBinding)throw Error('technical_documents_not_configured');
+  const technicalDocuments=technicalDocumentsConfig?createFlyTechnicalDocuments({verify:auth.verify,transaction,origin:ORIGIN,binding:mediaBinding}):null;
+  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,cipaStaff,technicalDocuments}),close:()=>pool.end(),fullPanelApi};
  }catch(e){void pool.end();throw e;}
 }
 
