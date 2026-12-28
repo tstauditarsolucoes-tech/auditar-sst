@@ -23,14 +23,15 @@
 
 - O convite só pode ser criado por administrador global com acesso à empresa.
 - A liberação exige: conta do provedor com e-mail confirmado e senha, **nenhuma sessão aberta** no provedor e convite pendente para aquele e-mail exato.
-- O Neon Auth da homologação precisa de `allow_sign_up = true` e `revoke_sessions_on_password_reset = true`. Uma conta criada direto no provedor não dá acesso a nada sem o convite.
-- Risco residual: alguém que crie a conta no provedor antes do cliente fica com um token curto (minutos) que passa a valer quando o cliente aceitar. Para produção, preferir criação da conta pelo servidor com chave administrativa, mantendo o cadastro público fechado.
+- Neon Auth da homologação (aplicado em 28/12): cadastro aberto, `require_email_verification = true` (ninguém entra antes de confirmar o e-mail, então quem criar a conta sem acesso à caixa de entrada não recebe sessão) e `revoke_sessions_on_password_reset = true`. Uma conta criada direto no provedor não dá acesso a nada sem o convite.
+- Para produção, avaliar a criação da conta pelo servidor com chave administrativa, mantendo o cadastro público fechado.
 
-## Ordem de publicação
+## Ordem de publicação (feita na homologação em 28/12)
 
-1. Publicar o código (a checagem aceita o banco sem a migração).
-2. Aplicar a migração no banco da homologação.
-3. Ajustar o Neon Auth da homologação (cadastro aberto e revogação de sessões na troca de senha).
+1. Publicar o código (a checagem aceita o banco sem a migração): commit 70cee31c, release Fly 2562638.
+2. Aplicar a migração no banco da homologação (`br-snowy-lab-besdjf1f`): função com md5 de código `95caaaf962d07091ab28a9ad32bc6004`, igual à testada; API executa, público não; tabela privada.
+3. Ajustar o Neon Auth da homologação (acima).
+4. Conferência: saúde `database: ready`; primeiro acesso sem convite responde 403.
 
 ## Pendências
 
