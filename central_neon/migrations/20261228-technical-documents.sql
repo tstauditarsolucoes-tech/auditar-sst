@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS auditar_sst.technical_document_media_v1(
  owner_id uuid NOT NULL REFERENCES auditar_sst.identities(id),
  sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
  mime text NOT NULL CHECK (mime IN ('image/jpeg','image/png')),
- size_bytes integer NOT NULL CHECK (size_bytes BETWEEN 100 AND 3145728),
+ -- Both app transports read at most 2 MB per response: base64 of 1.4 MB fits.
+ size_bytes integer NOT NULL CHECK (size_bytes BETWEEN 100 AND 1400000),
  object_key text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(company_id,owner_id,sha256)
@@ -73,7 +74,8 @@ BEGIN
   END IF;
   SELECT coalesce(max(d.seq),0) INTO maxs FROM auditar_sst.technical_documents_v1 d WHERE d.company_id=p_company AND d.owner_id=a;
   IF since>maxs THEN since:=0; reset:=true; END IF;
-  -- Page by size: always at least one entry, never above 1.5 MB after it.
+  -- Page by size (the app reads at most 2 MB per response): at least one entry,
+  -- and the values of a page never exceed 900 kB after the first.
   WITH s AS (
    SELECT d.entry_key,d.revision,d.seq,d.value,d.edited_at,
     sum(octet_length(d.value)) OVER (ORDER BY d.seq) AS run,row_number() OVER (ORDER BY d.seq) AS rn
@@ -81,7 +83,7 @@ BEGIN
    ORDER BY d.seq LIMIT lim::integer)
   SELECT coalesce(jsonb_agg(jsonb_build_object('key',s.entry_key,'revision',s.revision,'seq',s.seq,'value',s.value,
     'editedAt',floor(extract(epoch FROM s.edited_at)*1000)::bigint) ORDER BY s.seq),'[]'::jsonb),max(s.seq)
-   INTO rows,last FROM s WHERE s.rn=1 OR s.run<=1500000;
+   INTO rows,last FROM s WHERE s.rn=1 OR s.run<=900000;
   last:=coalesce(last,since::bigint);
   RETURN jsonb_build_object('ok',true,'cursor',last,'reset',reset,'entries',rows,
    'hasMore',EXISTS(SELECT 1 FROM auditar_sst.technical_documents_v1 d WHERE d.company_id=p_company AND d.owner_id=a AND d.seq>last));
@@ -108,7 +110,7 @@ BEGIN
    RAISE EXCEPTION 'invalid media' USING ERRCODE='22023';
   END IF;
   sz:=(p_payload->>'size')::numeric;
-  IF sz<>trunc(sz) OR sz NOT BETWEEN 100 AND 3145728
+  IF sz<>trunc(sz) OR sz NOT BETWEEN 100 AND 1400000
      OR p_payload->>'objectKey' IS DISTINCT FROM format('companies/%s/technical-documents/%s/%s.%s',p_company,a,sha,CASE mime WHEN 'image/png' THEN 'png' ELSE 'jpg' END) THEN
    RAISE EXCEPTION 'invalid media' USING ERRCODE='22023';
   END IF;

@@ -100,7 +100,7 @@ SELECT pg_temp.expect(format($$SELECT pg_temp.push(%L,pg_temp.entry('field/nr12/
 SELECT pg_temp.ok((pg_temp.td('media_read',:'A',jsonb_build_object('sha256',:'SHA1')))=jsonb_build_object('ok',true,'exists',false,'prefix',format('companies/%s/technical-documents/%s/',:'A','00000000-0000-4000-8000-0000000000d1')),'media absent names the owner prefix');
 SELECT pg_temp.expect(format($$SELECT pg_temp.td('media_register',%L,%L)$$,:'A',jsonb_build_object('sha256',:'SHA1','mime','image/png','size',2048,'objectKey','companies/x/'||:'SHA1'||'.png')),'22023');
 SELECT pg_temp.expect(format($$SELECT pg_temp.td('media_register',%L,%L)$$,:'A',jsonb_build_object('sha256',:'SHA1','mime','image/gif','size',2048,'objectKey','x')),'22023');
-SELECT pg_temp.expect(format($$SELECT pg_temp.td('media_register',%L,%L)$$,:'A',jsonb_build_object('sha256',:'SHA1','mime','image/png','size',3145729,'objectKey',format('companies/%s/technical-documents/%s/%s.png',:'A','00000000-0000-4000-8000-0000000000d1',:'SHA1'))),'22023');
+SELECT pg_temp.expect(format($$SELECT pg_temp.td('media_register',%L,%L)$$,:'A',jsonb_build_object('sha256',:'SHA1','mime','image/png','size',1400001,'objectKey',format('companies/%s/technical-documents/%s/%s.png',:'A','00000000-0000-4000-8000-0000000000d1',:'SHA1'))),'22023');
 SELECT pg_temp.ok((pg_temp.td('media_register',:'A',jsonb_build_object('sha256',:'SHA1','mime','image/png','size',2048,'objectKey',format('companies/%s/technical-documents/%s/%s.png',:'A','00000000-0000-4000-8000-0000000000d1',:'SHA1'))))->>'created'='true','media registered');
 SELECT pg_temp.ok((pg_temp.td('media_register',:'A',jsonb_build_object('sha256',:'SHA1','mime','image/png','size',2048,'objectKey',format('companies/%s/technical-documents/%s/%s.png',:'A','00000000-0000-4000-8000-0000000000d1',:'SHA1'))))->>'created'='false','media registration is idempotent');
 SELECT pg_temp.expect(format($$SELECT pg_temp.td('media_register',%L,%L)$$,:'A',jsonb_build_object('sha256',:'SHA1','mime','image/jpeg','size',2048,'objectKey',format('companies/%s/technical-documents/%s/%s.jpg',:'A','00000000-0000-4000-8000-0000000000d1',:'SHA1'))),'22023');
@@ -130,7 +130,7 @@ SELECT pg_temp.ok(jsonb_array_length((pg_temp.td('pull',:'A','{"since":0}'))->'e
 SELECT pg_temp.as_(:'T1');
 SELECT pg_temp.ok(jsonb_array_length((pg_temp.td('pull',:'B','{"since":0}'))->'entries')=0,'other company sees nothing');
 
--- Large values are paged by size: at least one entry per page, never above ~1.5 MB after the first.
+-- Large values are paged by size: at least one entry per page, never above 900 kB after the first.
 SELECT pg_temp.ok(jsonb_array_length((pg_temp.push(:'B',
  pg_temp.entry('risk/ar/item/big-00001',0,'{"version":1,"id":"big-00001","kind":"ar","companyId":"qa-b","x":"'||repeat('a',390000)||'"}'),
  pg_temp.entry('risk/ar/item/big-00002',0,'{"version":1,"id":"big-00002","kind":"ar","companyId":"qa-b","x":"'||repeat('b',390000)||'"}')))->'accepted')=2,'two big items');
@@ -139,8 +139,8 @@ SELECT pg_temp.ok(jsonb_array_length((pg_temp.push(:'B',
  pg_temp.entry('risk/ar/item/big-00004',0,'{"version":1,"id":"big-00004","kind":"ar","companyId":"qa-b","x":"'||repeat('d',390000)||'"}')))->'accepted')=2,'two more big items');
 SELECT pg_temp.expect(format($$SELECT pg_temp.push(%L,%s)$$,:'B',(SELECT string_agg(format('pg_temp.entry(%L,0,%L)','risk/ar/item/big-1000'||g,'{"version":1,"id":"big-1000'||g||'","kind":"ar","companyId":"qa-b","x":"'||repeat('e',390000)||'"}'),',') FROM generate_series(1,3) g)),'22023');
 CREATE TEMP TABLE pb AS SELECT pg_temp.td('pull',:'B','{"since":0}') r;
-SELECT pg_temp.ok((SELECT jsonb_array_length(r->'entries')=3 AND r->>'hasMore'='true' FROM pb),'first page holds three');
-SELECT pg_temp.ok((SELECT jsonb_array_length((pg_temp.td('pull',:'B',jsonb_build_object('since',(r->>'cursor')::bigint)))->'entries')=1 FROM pb),'second page holds the rest');
+SELECT pg_temp.ok((SELECT jsonb_array_length(r->'entries')=2 AND r->>'hasMore'='true' FROM pb),'first page holds two');
+SELECT pg_temp.ok((SELECT jsonb_array_length((pg_temp.td('pull',:'B',jsonb_build_object('since',(r->>'cursor')::bigint)))->'entries')=2 FROM pb),'second page holds the rest');
 
 -- Quota: the document limit is enforced per technician and company.
 SELECT pg_temp.ok((SELECT count(*)<5000 FROM auditar_sst.technical_documents_v1),'quota not reached yet');

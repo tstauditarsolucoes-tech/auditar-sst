@@ -8,9 +8,10 @@ export const TECHNICAL_DOCUMENTS_PREFIX='/api/v1/technical-documents/companies/'
 const QA_APP='auditar-sst-qa';
 const ROUTE=/^\/api\/v1\/technical-documents\/companies\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(entries|media)(?:\/([0-9a-f]{64}))?$/;
 const ENTRIES_MAX_BODY=1048576;
-// Base64 of the largest image plus its JSON envelope.
-const MEDIA_MAX_BODY=4325376;
-const MEDIA_MAX_BYTES=3145728;
+// The app reads at most 2 MB per response on Web and native: base64 of the
+// largest image (1.4 MB) plus its JSON envelope stays below that.
+const MEDIA_MAX_BODY=1900000;
+const MEDIA_MAX_BYTES=1400000;
 const SQL='SELECT auditar_sst.technical_document_v1($1,$2::uuid,$3::jsonb) AS result';
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
 const fail=(status,error)=>Response.json({ok:false,error},{status,headers});

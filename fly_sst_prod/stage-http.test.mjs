@@ -298,7 +298,7 @@ test('technical documents pass the public stage only when enabled, JSON only, wi
   const headers={authorization:'Bearer '+token};
   assert.equal((await request(base+'media/'+sha,{headers})).status,200);
   assert.equal((await request(base+'media',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{"sha256":"x"}'})).status,200);
-  assert.equal((await request(base+'media',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'x'.repeat(4325377)})).status,413);
+  assert.equal((await request(base+'media',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'x'.repeat(1900001)})).status,413);
  },{allowTechnicalDocuments:true,storageProbe:async()=>'ready'});
  assert.deepEqual(seen,['GET '+base+'entries?since=0','POST '+base+'entries','GET '+base+'media/'+sha,'POST '+base+'media']);
 });

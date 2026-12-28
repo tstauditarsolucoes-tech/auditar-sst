@@ -64,7 +64,7 @@ test('closed route table, methods and body limits',()=>{
  for(const bad of [p,p+'/',p+'/entries/1',p+'/media/'+sha(png).toUpperCase(),p+'/media/abc',TECHNICAL_DOCUMENTS_PREFIX+'not-a-company/entries','/api/v1/companies/'+c+'/entries'])
   assert.equal(technicalDocumentsRouteMethod(bad,'GET'),null,bad);
  assert.equal(technicalDocumentsBodyLimit(p+'/entries'),1048576);
- assert.equal(technicalDocumentsBodyLimit(p+'/media'),4325376);
+ assert.equal(technicalDocumentsBodyLimit(p+'/media'),1900000);
  assert.equal(technicalDocumentsBodyLimit(p+'/media/'+sha(png)),0);
  assert.equal(technicalDocumentsMediaPath(p+'/media'),true);
  assert.equal(technicalDocumentsMediaPath(p+'/media/'+sha(png)),true);
@@ -139,7 +139,7 @@ test('media upload checks the bytes, writes R2 once and registers the exact key'
 
 test('media upload refuses wrong hashes, encodings, types and sizes before any write',async()=>{
  const a=setup({db:{media_read:{ok:true,exists:false,prefix:`companies/${c}/technical-documents/${owner}/`},media_register:{ok:true,created:true}}});
- const big=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.alloc(3145729-4)]);
+ const big=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.alloc(1400001-4)]);
  for(const body of [
   {sha256:sha(jpg),mime:'image/png',base64:png.toString('base64')},
   {sha256:sha(png),mime:'image/jpeg',base64:png.toString('base64')},
