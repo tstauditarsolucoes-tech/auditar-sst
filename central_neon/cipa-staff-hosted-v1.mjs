@@ -119,3 +119,6 @@ export function createHostedCipaStaff({env,Pool,jose,preflight=checkNativeDataba
   }catch{return fail(503,'central_unavailable');}finally{if(pool)try{await pool.end();}catch{}}
  };
 }
+
+// Same route table for the Fly homologation stage (fly_sst_prod/cipa-staff-runtime.mjs).
+export const cipaStaffHostedRoute=route;

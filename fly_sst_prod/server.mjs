@@ -320,7 +320,9 @@ async function main(){
  if(env.SST_IDENTITY_SYNC_STAGE==='true'){
   candidate=createProductionIdentityCandidate({env,Pool:pg.default.Pool,jose:await import('jose'),
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
-  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia});
+  // QA only: CIPA management by the technician (configuration validated by the identity candidate).
+  const allowCipaStaff=env.SST_CIPA_STAFF_QA==='true';
+  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff});
  }
  let originalPanel=null;
  if(allowFullPanel){

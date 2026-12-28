@@ -66,3 +66,18 @@ test('strict production private-candidate guards never start a pool for ambiguou
  for(const change of [{SST_IDENTITY_PRIVATE_CANDIDATE:'false'},{SST_AUTH_ISSUER:'qa'},{SST_AUTH_AUDIENCE:'qa'},{SST_AUTH_ALGORITHMS:'RS256'},{SST_LOGIN_LIMIT_SECRET:''},{SST_NATIVE_ENABLED:'true'},{SST_DATABASE_URL:env.SST_DATABASE_URL.replace('ep-shy-haze-bemmfxt1','ep-divine-butterfly-bea0o7k0')}])
   assert.throws(()=>createProductionIdentityCandidate({env:{...env,...change},Pool}),e=>e.message!=='pool unexpectedly started');
 });
+
+test('CIPA staff paths stay closed by default and reach the CIPA stage only when it is configured',async()=>{
+ const tail='/api/v1/cipa/staff/companies/'+company+'/overview';
+ const closed=make();
+ assert.equal((await closed.get(tail,'staff-fixture')).status,503);
+ const seen=[];
+ const handle=createIdentityRoutes({auth:{login:async()=>null,verify:async()=>'staff-fixture'},transaction:async()=>{throw Error('no db');},limitLogin:async()=>true,
+  syncEpoch:EPOCH,origin:ORIGIN,cipaStaff:async request=>{seen.push(new URL(request.url).pathname);return Response.json({ok:true});}});
+ assert.equal((await handle(new Request(ORIGIN+tail,{headers:{authorization:'Bearer '+token}}))).status,200);
+ assert.deepEqual(seen,[tail]);
+ // Other closed routes are unaffected and cross-origin is still refused first.
+ assert.equal((await handle(new Request(ORIGIN+'/api/v1/companies/'+company+'/operational-drafts/apr/abcde',{headers:{authorization:'Bearer '+token}}))).status,503);
+ assert.equal((await handle(new Request('https://other.example'+tail))).status,400);
+ assert.equal(seen.length,1);
+});

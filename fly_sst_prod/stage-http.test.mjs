@@ -11,9 +11,9 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='bbbbbbbb-bbbb-4bbb-b
 const token='fixture.token.signature',subject='fixture-tech';
 const profile={ok:true,account:subject,name:'Fixture',role:'tecnico',companies:[{id:company,role:'technician',legacyId:'company-fixture'}]};
 const goodHeaders={host:new URL(ORIGIN).host,'fly-client-ip':'192.0.2.10'};
-async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowPublication=false}={}){
+async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowPublication=false,allowCipaStaff=false}={}){
  const ips=new WeakMap();
- const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowPublication}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin,allowPublication});
+ const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowPublication,allowCipaStaff}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin,allowPublication});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const request=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{...goodHeaders,...headers,...(body?{'content-length':Buffer.byteLength(body)}:{})}},res=>{
@@ -249,4 +249,28 @@ test('original publication preview is read-only, version-scoped, staff-only and 
   assert.equal(calls,6);
  },{allowClientPanel:true,allowPublication:true});
  await within(async()=> 'ready',handle,async request=>assert.equal((await post(request)).status,503),{allowClientPanel:true});
+});
+
+test('CIPA staff routes pass the public stage only when enabled, with JSON writes and their own size limit',async()=>{
+ const base='/api/v1/cipa/staff/companies/'+company+'/';
+ const mandate='cccccccc-cccc-4ccc-8ccc-cccccccccccc',member='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const seen=[];
+ const handle=async req=>{seen.push(req.method+' '+new URL(req.url).pathname+' '+(req.method==='GET'?'':await req.text()));return Response.json({ok:true});};
+ await within(async()=>'ready',handle,async request=>{
+  assert.equal((await request(base+'mandates',{headers:{authorization:'Bearer '+token}})).status,503);
+ });
+ assert.equal(seen.length,0);
+ await within(async()=>'ready',handle,async request=>{
+  const headers={authorization:'Bearer '+token};
+  assert.equal((await request(base+'mandates',{headers})).status,200);
+  const body=JSON.stringify({baseVersion:0,workerId:'w-1',representation:'Empregados',confirmed:true});
+  assert.equal((await request(base+'mandates/'+mandate+'/member-profiles/'+member,{method:'PUT',headers:{...headers,'content-type':'application/json'},body})).status,200);
+  assert.equal((await request(base+'mandates/'+mandate+'/member-profiles/'+member,{method:'PUT',headers:{...headers,'content-type':'text/plain'},body})).status,415);
+  assert.equal((await request(base+'mandates/'+mandate+'/member-profiles/'+member,{method:'PUT',headers:{...headers,'content-type':'application/json'},body:'x'.repeat(32001)})).status,413);
+  assert.equal((await request(base+'mandates',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'})).status,405);
+  assert.equal((await request(base+'unknown',{headers})).status,503);
+  // Other closed routes stay closed.
+  assert.equal((await request('/api/v1/companies/'+company+'/operational-drafts/apr/abcde',{headers})).status,503);
+ },{allowCipaStaff:true});
+ assert.deepEqual(seen,['GET '+base+'mandates ','PUT '+base+'mandates/'+mandate+'/member-profiles/'+member+' {"baseVersion":0,"workerId":"w-1","representation":"Empregados","confirmed":true}']);
 });
