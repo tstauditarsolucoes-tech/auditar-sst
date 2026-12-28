@@ -489,6 +489,11 @@ try{
   await waitUntil(async()=>/Revisar antes de finalizar/.test((await collect()).join(' ')),20,'Original final review did not open');
   await pressLabel('Continuar');
   await waitUntil(async()=>/Finalizar vistoria/.test((await collect()).join(' '))&&/Finalizar e gerar relat.rio/.test((await collect()).join(' ')),30,'Original signature screen did not open');
+  if(process.env.QA_AUTO_PUBLICATION==='true'){
+    assert.ok(isHomologation,'Automatic publication smoke is QA only');
+    await waitUntil(async()=>/Publicar automaticamente no Painel do Cliente/.test((await collect()).join(' ')),20,'Automatic publication option not visible');
+    assert.equal(publishedCalls,0,'Draft must not publish');
+  }
   await capture('signature-screen');
   // Open the actual full-screen signature surface. Draw a synthetic zigzag,
   // never a real signature or name.
@@ -527,27 +532,41 @@ try{
   for(let i=0;i<18&&!/Publicar vistoria no Painel do Cliente/.test((await collect()).join(' '));i++){
     await page.mouse.move(700,700);await page.mouse.wheel(0,420);await page.waitForTimeout(450);
   }
-  // Allow the existing queue acknowledgment to settle before asking for a read-only preview.
-  await page.waitForTimeout(4000);
-  await pressLabel('Publicar vistoria no Painel do Cliente');
-  await waitUntil(()=>previewCalls===1,30,'Publication preview was not requested');
-  await waitUntil(async()=>/Conferir publica..o ao Painel do Cliente/.test((await collect()).join(' ')),25,'Publication review dialog did not open');
-  assert.equal(publishedCalls,0);
-  await capture('publication-review');
-  await pressLabel('Cancelar');
-  await page.waitForTimeout(1000);
-  assert.equal(publishedCalls,0,'Cancellation must not publish');
-  await pressLabel('Publicar vistoria no Painel do Cliente');
-  await waitUntil(()=>previewCalls===2,30,'Second publication preview was not requested');
-  await waitUntil(async()=>/Revisei os dados/.test((await collect()).join(' ')),25,'Confirmation checkbox not visible');
-  const publishButton=page.getByRole('button',{name:'Publicar vistoria',exact:true});
-  if(await publishButton.count())assert.equal(await publishButton.first().isEnabled(),false,'Must require confirmation');
-  await pressLabel('Revisei os dados e autorizo a publicação para o cliente.');
-  await pressLabel('Publicar vistoria');
-  await waitUntil(()=>publishedCalls===1,30,'Expected exactly one confirmed publication');
-  await waitUntil(async()=>!/Conferir publica..o ao Painel do Cliente/.test((await collect()).join(' ')),25,'Review did not close');
-  await capture('publication-confirmed');
-  console.log('SYNTHETIC_PUBLICATION_CONFIRMED',JSON.stringify({previews:previewCalls,publishes:publishedCalls}));
+  if(process.env.QA_AUTO_PUBLICATION==='true'){
+    // No press of the publication button: finalization and the real
+    // foreground synchronization coordinator must publish exactly once.
+    await waitUntil(()=>publishedCalls===1,115,'Automatic publication did not complete after acknowledged synchronization');
+    assert.equal(previewCalls,1,'One version-bound projection expected');
+    assert.equal(shares.length,0,'Finalization must not expose private files');
+    assert.equal(revoked.length,0);assert.equal(replaced.length,0);
+    await pressLabel('Publicar vistoria no Painel do Cliente');
+    await waitUntil(async()=>/Publica..o desta vistoria j. confirmada/.test((await collect()).join(' ')),25,'Manual status did not recognize automatic receipt');
+    assert.equal(publishedCalls,1,'Manual status must not publish again');
+    await capture('publication-confirmed');
+    console.log('SYNTHETIC_AUTOMATIC_PUBLICATION_OK',JSON.stringify({previews:previewCalls,publishes:publishedCalls,sharedAssets:shares.length}));
+  }else{
+    // Allow the existing queue acknowledgment to settle before asking for a read-only preview.
+    await page.waitForTimeout(4000);
+    await pressLabel('Publicar vistoria no Painel do Cliente');
+    await waitUntil(()=>previewCalls===1,30,'Publication preview was not requested');
+    await waitUntil(async()=>/Conferir publica..o ao Painel do Cliente/.test((await collect()).join(' ')),25,'Publication review dialog did not open');
+    assert.equal(publishedCalls,0);
+    await capture('publication-review');
+    await pressLabel('Cancelar');
+    await page.waitForTimeout(1000);
+    assert.equal(publishedCalls,0,'Cancellation must not publish');
+    await pressLabel('Publicar vistoria no Painel do Cliente');
+    await waitUntil(()=>previewCalls===2,30,'Second publication preview was not requested');
+    await waitUntil(async()=>/Revisei os dados/.test((await collect()).join(' ')),25,'Confirmation checkbox not visible');
+    const publishButton=page.getByRole('button',{name:'Publicar vistoria',exact:true});
+    if(await publishButton.count())assert.equal(await publishButton.first().isEnabled(),false,'Must require confirmation');
+    await pressLabel('Revisei os dados e autorizo a publicação para o cliente.');
+    await pressLabel('Publicar vistoria');
+    await waitUntil(()=>publishedCalls===1,30,'Expected exactly one confirmed publication');
+    await waitUntil(async()=>!/Conferir publica..o ao Painel do Cliente/.test((await collect()).join(' ')),25,'Review did not close');
+    await capture('publication-confirmed');
+    console.log('SYNTHETIC_PUBLICATION_CONFIRMED',JSON.stringify({previews:previewCalls,publishes:publishedCalls}));
+  }
   await page.waitForTimeout(2000);
   for(let i=0;i<8&&!/Compartilhar fotografia com cliente/.test((await collect()).join(' '));i++){
     await page.mouse.move(700,700);await page.mouse.wheel(0,300);await page.waitForTimeout(400);
