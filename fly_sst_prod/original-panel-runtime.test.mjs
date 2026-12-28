@@ -68,7 +68,7 @@ test('page serves the verified original panel with theme, navigation fix and fir
 
 const jwtFor=exp=>'h.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.s';
 const jose={decodeJwt:t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url').toString())};
-function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false,createMedia=null}={}){
+function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false,createMedia=null,legacySessions=false}={}){
  const log=[];const sessions=new Map();
  const transaction=async(sub,cb)=>cb(async(sql,args=[])=>{
   log.push({sub,sql,args});
@@ -76,7 +76,7 @@ function harness({clientProfile,device,limit=true,loginSubject=subject,configMis
   if(sql.includes('device_session()')){if(device instanceof Error)throw device;return {rows:[{result:device}]};}
   if(sql.includes('original_panel_session_v1')){
    const [mode,h,ttl]=args;
-   if(mode==='issue'){sessions.set(h,sub);return {rows:[{result:{ok:true}}]};}
+   if(mode==='issue'){if(legacySessions&&ttl>600)throw Object.assign(Error('invalid lifetime'),{code:'22023'});sessions.set(h,sub);return {rows:[{result:{ok:true}}]};}
    if(mode==='revoke'){sessions.delete(h);return {rows:[{result:{ok:true}}]};}
    if(!sessions.has(h))throw Object.assign(Error('forbidden'),{code:'42501'});
    return {rows:[{result:{ok:true,subject:sessions.get(h)}}]};
@@ -130,7 +130,7 @@ test('client login issues an opaque session and reads only through the legacy re
  assert.equal(d.ok,true);assert.match(d.token,/^[0-9a-f]{64}$/);assert.deepEqual(d.user,{name:'QA Cliente B',role:'cliente'});assert.equal(d.portalMode,'individual');
  assert.deepEqual(h.limits,['tstauditarsolucoes+sstqa-20261223-cliente-b@gmail.com']);
  const issue=h.log.find(x=>x.sql.includes('original_panel_session_v1')&&x.args[0]==='issue');
- assert.equal(issue.sub,subject);assert.notEqual(issue.args[1],d.token);assert.ok(issue.args[2]>=1&&issue.args[2]<=600);
+ assert.equal(issue.sub,subject);assert.notEqual(issue.args[1],d.token);assert.equal(issue.args[2],1800);
  const alerts=await call(h.api,{method:'clientPortalCompanyAlerts',args:[company]},{token:d.token});
  assert.equal(alerts.status,200);assert.deepEqual(await alerts.json(),{ok:true,alerts:[],companyId:company});
  assert.ok(h.log.some(x=>x.sql==='SET TRANSACTION READ ONLY'&&x.sub===subject));
@@ -234,4 +234,13 @@ test('catalog reads carry the saved panel configuration and management records w
   const many=h.log.find(x=>x.sql.includes('original_panel_config_v1('));
   assert.deepEqual(many.args,['read_many',JSON.stringify([company])]);assert.equal(many.sub,subject);
  }
+});
+
+test('panel sessions last 30 minutes, with the 10-minute lifetime kept for a database not yet migrated',async()=>{
+ const h=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'QA Cliente B'},legacySessions:true});
+ const r=await call(h.api,{method:'agUnifiedLogin',args:['cliente@example.com','correct-password']});
+ assert.equal(r.status,200);
+ const issues=h.log.filter(x=>x.sql.includes('original_panel_session_v1')&&x.args[0]==='issue');
+ assert.equal(issues.length,2);assert.equal(issues[0].args[2],1800);assert.ok(issues[1].args[2]>=1&&issues[1].args[2]<=600);
+ assert.equal(issues[0].args[1],issues[1].args[1]);
 });

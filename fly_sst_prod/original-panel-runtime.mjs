@@ -66,6 +66,7 @@ async function readPayload(request,maxBytes){
  }catch{return null;}finally{reader.releaseLock();}
 }
 
+const PANEL_SESSION_SECONDS=1800;
 export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin,createMedia=null}){
  if(typeof transaction!=='function'||typeof auth?.login!=='function'||typeof auth?.verify!=='function'||typeof jose?.decodeJwt!=='function'||typeof limitLogin!=='function')throw TypeError('full panel configuration required');
  const actions=createPanelActions({transaction,createMedia});
@@ -110,8 +111,10 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
     if(await limitLogin({request,email})!==true)return fail(429,'Muitas tentativas. Aguarde antes de tentar novamente.');
     const s=await auth.login(email,p.args[1]);
     if(!s||typeof s.subject!=='string'||await auth.verify(s.token)!==s.subject)return fail(401,'Credenciais inválidas.');
-    const claims=jose.decodeJwt(s.token),ttl=Math.min(600,Math.floor(claims.exp-Date.now()/1000)-5);
-    if(!Number.isInteger(ttl)||ttl<1)return fail(401,'Sessão inválida.');
+    // Previous lifetime, tied to the provider token: kept only for a database
+    // without the sliding-session migration (20261228).
+    const claims=jose.decodeJwt(s.token),legacyTtl=Math.min(600,Math.floor(claims.exp-Date.now()/1000)-5);
+    if(!Number.isInteger(legacyTtl)||legacyTtl<1)return fail(401,'Sessão inválida.');
     let profile=await clientProfile(s.subject,email);
     if(profile?.ok!==true||profile.role!=='cliente'){
      const d=await deviceProfile(s.subject);
@@ -120,7 +123,11 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
     }
     if(!profile||profile.account!==s.subject||typeof profile.name!=='string')return fail(403,'Acesso não autorizado.');
     const bearer=randomBytes(32).toString('hex');
-    if((await session(s.subject,'issue',sha256(bearer),ttl))?.ok!==true)return fail(503,'Central indisponível.');
+    // 30 minutes without use; the database slides it on use, up to 12 hours after login.
+    let issued;
+    try{issued=await session(s.subject,'issue',sha256(bearer),PANEL_SESSION_SECONDS);}
+    catch(e){if(e?.code!=='22023')throw e;issued=await session(s.subject,'issue',sha256(bearer),legacyTtl);}
+    if(issued?.ok!==true)return fail(503,'Central indisponível.');
     return reply(200,{ok:true,token:bearer,portalMode:'individual',user:{name:profile.name,role:profile.role}});
    }
    if(logout){if((await session('','revoke',sha256(token)))?.ok!==true)return fail(503,'Central indisponível.');return reply(200,{ok:true});}
