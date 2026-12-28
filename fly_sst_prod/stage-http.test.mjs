@@ -11,9 +11,9 @@ const company='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',other='bbbbbbbb-bbbb-4bbb-b
 const token='fixture.token.signature',subject='fixture-tech';
 const profile={ok:true,account:subject,name:'Fixture',role:'tecnico',companies:[{id:company,role:'technician',legacyId:'company-fixture'}]};
 const goodHeaders={host:new URL(ORIGIN).host,'fly-client-ip':'192.0.2.10'};
-async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowPublication=false,allowCipaStaff=false,allowTechnicalDocuments=false}={}){
+async function within(probe,handle,run,{allowMedia=false,storageProbe=null,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowPublication=false,allowCipaStaff=false,allowTechnicalDocuments=false,allowCipaMember=false}={}){
  const ips=new WeakMap();
- const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowPublication,allowCipaStaff,allowTechnicalDocuments}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin,allowPublication,allowTechnicalDocuments});
+ const server=makeProductionServer({probe,stage:createStageHttpHandler(req=>handle(req,ips),ips,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowPublication,allowCipaStaff,allowTechnicalDocuments,allowCipaMember}),allowMedia,storageProbe,allowClientPanel,allowClientMedia,allowAdmin,allowPublication,allowTechnicalDocuments});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const request=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{...goodHeaders,...headers,...(body?{'content-length':Buffer.byteLength(body)}:{})}},res=>{
@@ -301,4 +301,40 @@ test('technical documents pass the public stage only when enabled, JSON only, wi
   assert.equal((await request(base+'media',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'x'.repeat(1900001)})).status,413);
  },{allowTechnicalDocuments:true,storageProbe:async()=>'ready'});
  assert.deepEqual(seen,['GET '+base+'entries?since=0','POST '+base+'entries','GET '+base+'media/'+sha,'POST '+base+'media']);
+});
+
+test('Minha CIPA member paths pass the public stage only when enabled, JSON writes and checked binaries',async()=>{
+ const C='/api/v1/companies/'+company+'/cipa',id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+ const jpeg=Buffer.concat([Buffer.from([0xff,0xd8,0xff]),Buffer.alloc(40,3)]),sha=createHash('sha256').update(jpeg).digest('hex');
+ const pdf=Buffer.from('%PDF-1.4 fixture');
+ const seen=[];
+ const handle=async req=>{
+  const path=new URL(req.url).pathname;seen.push(req.method+' '+path);
+  if(path.endsWith('/photos/before'))return new Response(jpeg,{status:200,headers:{'content-type':'image/jpeg','content-length':String(jpeg.length),'x-content-sha256':sha}});
+  if(path.endsWith('/photos/after'))return new Response(jpeg,{status:200,headers:{'content-type':'image/jpeg','content-length':String(jpeg.length),'x-content-sha256':'b'.repeat(64)}});
+  if(path.endsWith('/minutes-publication/pdf'))return new Response(pdf,{status:200,headers:{'content-type':'application/pdf','content-length':String(pdf.length),'content-disposition':'attachment; filename="ata-cipa-'+id+'.pdf"'}});
+  return Response.json({ok:true});
+ };
+ await within(async()=>'ready',handle,async request=>{
+  assert.equal((await request('/api/v1/cipa/member/dashboard',{headers:{authorization:'Bearer '+token}})).status,503);
+ });
+ assert.equal(seen.length,0);
+ await within(async()=>'ready',handle,async request=>{
+  const headers={authorization:'Bearer '+token};
+  assert.equal((await request('/api/v1/cipa/member/dashboard',{headers})).status,200);
+  assert.equal((await request(C+'/mandates/'+id+'/inspection-schedules/'+id+'/submit',{method:'PUT',headers:{...headers,'content-type':'application/json'},body:'{"baseVersion":1}'})).status,200);
+  assert.equal((await request(C+'/observations/'+id+'/recommendation/ack',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{"reviewId":"x"}'})).status,200);
+  assert.equal((await request(C+'/observations/'+id+'/recommendation',{method:'PUT',headers:{...headers,'content-type':'application/json'},body:'{}'})).status,405);
+  assert.equal((await request(C+'/meetings/'+id+'/minutes',{method:'PUT',headers:{...headers,'content-type':'application/json'},body:'x'.repeat(32001)})).status,413);
+  assert.equal((await request(C+'/observations/'+id+'/corrections/'+id+'/photos',{method:'PUT',headers:{...headers,'content-type':'application/json'},body:'{"before":1}'})).status,200);
+  const photo=await request(C+'/observations/'+id+'/corrections/'+id+'/photos/before',{headers});
+  assert.equal(photo.status,200);assert.equal(photo.headers['content-type'],'image/jpeg');assert.deepEqual(photo.bytes,jpeg);assert.equal(photo.headers['x-content-sha256'],sha);
+  // A photo whose bytes do not match its digest never leaves the stage.
+  assert.equal((await request(C+'/observations/'+id+'/corrections/'+id+'/photos/after',{headers})).status,503);
+  const file=await request(C+'/meetings/'+id+'/minutes-publication/pdf',{headers});
+  assert.equal(file.status,200);assert.equal(file.headers['content-type'],'application/pdf');assert.deepEqual(file.bytes,pdf);
+  assert.equal(file.headers['content-disposition'],'attachment; filename="ata-cipa-'+id+'.pdf"');
+  assert.equal((await request(C+'/overview',{headers})).status,503);
+ },{allowCipaMember:true});
+ assert.equal(seen.filter(x=>x.includes('/overview')).length,0);
 });

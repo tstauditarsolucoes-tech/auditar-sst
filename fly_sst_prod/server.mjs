@@ -28,7 +28,7 @@ export async function productionDatabaseState(env,Pool){
   const {transaction}=createSstDatabase(pool);
   const result=await transaction('',async q=>(await q(`
    SELECT current_database()='neondb' AS database_ok,
-    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1'))=91 AS tables_ok,
+    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1','cipa_member_invites_v1'))=91 AS tables_ok,
     ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
@@ -37,6 +37,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
@@ -47,6 +48,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=150
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
@@ -58,6 +60,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
@@ -70,6 +73,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=152
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
@@ -115,9 +119,17 @@ export async function productionDatabaseState(env,Pool){
       AND NOT has_table_privilege('public',to_regclass('auditar_sst.technical_documents_v1'),'SELECT,INSERT,UPDATE,DELETE')
       AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.technical_document_media_v1'),'SELECT,INSERT,UPDATE,DELETE')
       AND NOT has_table_privilege('public',to_regclass('auditar_sst.technical_document_media_v1'),'SELECT,INSERT,UPDATE,DELETE')
-     ELSE false END) AS technical_documents_ok
+     ELSE false END) AS technical_documents_ok,
+    -- Optional Minha CIPA invitations (20261228): absent, or present with private table and API-only function.
+    (CASE WHEN to_regclass('auditar_sst.cipa_member_invites_v1') IS NULL AND to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)') IS NULL THEN true
+     WHEN to_regclass('auditar_sst.cipa_member_invites_v1') IS NOT NULL AND to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)') IS NOT NULL THEN
+      coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE')
+       FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')),false)
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.cipa_member_invites_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.cipa_member_invites_v1'),'SELECT,INSERT,UPDATE,DELETE')
+     ELSE false END) AS cipa_member_invite_ok
   `)).rows[0]);
-  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok'].every(k=>result?.[k]===true))return 'blocked';
+  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok','cipa_member_invite_ok'].every(k=>result?.[k]===true))return 'blocked';
   if(env.SST_TECH_WEB_ENROLL_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`
     SELECT coalesce((SELECT prosecdef
@@ -239,8 +251,9 @@ export async function productionDatabaseState(env,Pool){
  }catch{return 'blocked';}
  finally{if(pool)try{await pool.end();}catch{}}
 }
-export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null,technicianWeb=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,originalPanel=null,allowTechnicalDocuments=false}){
+export function makeProductionServer({probe,stage=null,storageProbe=null,allowMedia=false,allowClientPanel=false,allowClientMedia=false,portalPage=null,allowAdmin=false,firstAccessPage=null,technicianWeb=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,originalPanel=null,allowTechnicalDocuments=false,cipaMemberWeb=false,cipaFirstAccessPage=null}){
  if(typeof probe!=='function'||stage!==null&&typeof stage!=='function')throw Error('production_probe_required');
+ if(cipaMemberWeb!==false&&(cipaMemberWeb!==true||typeof technicianWeb!=='function'))throw Error('cipa_member_web_invalid');
  if(originalPanel!==null&&(typeof originalPanel?.page!=='function'||typeof originalPanel?.api!=='function'))throw Error('original_panel_invalid');
  // With the full original panel, the earlier integration preview stays reachable for comparison.
  const portalPaths=originalPanel?['/cliente-integracao','/cliente-integracao/']:['/cliente','/cliente/'];
@@ -278,6 +291,9 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
   if(['GET','HEAD'].includes(req.method)&&typeof req.url==='string'){
    const path=req.url.split('?')[0];
    if(firstAccessPage&&['/primeiro-acesso','/primeiro-acesso/'].includes(path))return firstAccessPage(req,res);
+   // QA only: Minha CIPA is the same verified web app, opened at its own address.
+   if(cipaFirstAccessPage&&['/minha-cipa/primeiro-acesso','/minha-cipa/primeiro-acesso/'].includes(path))return cipaFirstAccessPage(req,res);
+   if(cipaMemberWeb&&['/minha-cipa','/minha-cipa/'].includes(path)&&technicianWeb(req,res,'/'))return;
    if(originalPanel&&await originalPanel.page(req,res,path))return;
    if(portalPage&&portalPaths.includes(path))return portalPage(req,res);
    if(technicianWeb&&technicianWeb(req,res,path))return;
@@ -326,6 +342,10 @@ async function main(){
  const qaFirstAccess=allowFirstAccess&&APP==='auditar-sst-qa'&&env.SST_FIRST_ACCESS_QA_BINDINGS!==undefined;
  // QA client invitations; the identity candidate validates the whole configuration.
  const inviteFirstAccess=allowFirstAccess&&APP==='auditar-sst-qa'&&env.SST_CLIENT_INVITE_QA==='true';
+ // QA only: Minha CIPA members at /minha-cipa (the identity candidate validates the configuration).
+ const allowCipaMember=env.SST_CIPA_MEMBER_QA==='true';
+ if(allowCipaMember&&(APP!=='auditar-sst-qa'||env.SST_CIPA_STAFF_QA!=='true'||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('cipa_member_not_configured');
+ const cipaMemberInvites=inviteFirstAccess&&env.SST_CIPA_MEMBER_INVITE_QA==='true';
  const allowFullPanel=fullPanelEnabled(env,APP);
  if(allowFullPanel&&(env.SST_IDENTITY_SYNC_STAGE!=='true'||!allowPortal))throw Error('full_panel_stage_not_ready');
  const portalPage=allowPortal?loadOriginalPortalPage(allowAdmin,allowFirstAccess,qaFirstAccess):null;
@@ -342,7 +362,7 @@ async function main(){
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
   // QA only: CIPA management by the technician (configuration validated by the identity candidate).
   const allowCipaStaff=env.SST_CIPA_STAFF_QA==='true';
-  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff,allowTechnicalDocuments});
+  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff,allowTechnicalDocuments,allowCipaMember});
  }
  let originalPanel=null;
  if(allowFullPanel){
@@ -351,7 +371,9 @@ async function main(){
   const {originalUiSource}=await import('../central_neon/generated-original-ui-assets.mjs');
   originalPanel={page:await createFullPanelPage({source:originalUiSource,firstAccess:allowFirstAccess,firstAccessLabel:inviteFirstAccess?'Primeiro acesso do cliente':'Primeiro acesso de homologação'}),api:createLegacyHttp(candidate.fullPanelApi,{origin:ORIGIN,clientIps})};
  }
- const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage(qaFirstAccess,inviteFirstAccess):null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,originalPanel,allowTechnicalDocuments});
+ const server=makeProductionServer({probe:()=>productionDatabaseState(env,pg.default.Pool),stage,storageProbe,allowMedia,allowClientPanel,allowClientMedia,portalPage,allowAdmin,firstAccessPage:allowFirstAccess?loadFirstAccessPage(qaFirstAccess,inviteFirstAccess):null,technicianWeb,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,originalPanel,allowTechnicalDocuments,
+  // The /minha-cipa address needs the packaged web app; the member API does not.
+  cipaMemberWeb:allowCipaMember&&technicianWeb!==null,cipaFirstAccessPage:cipaMemberInvites?loadFirstAccessPage(false,true,'cipa'):null});
  server.listen(port,'0.0.0.0',()=>console.log(stage?'Auditar SST: etapa restrita de identidade e sincronização.':'Auditar SST: servidor definitivo em preparação.'));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await candidate?.close();process.exit(0);}));
 
