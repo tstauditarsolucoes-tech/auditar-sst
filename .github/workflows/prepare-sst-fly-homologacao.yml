@@ -4,6 +4,8 @@ name: SST - prepare original candidate for Fly homologation
 # (auditar-sst-qa, its own epoch), then stages a fast-forward-only release
 # branch for the QA app. No deployment, secret, database or production change.
 # 28/12: build QA-only atomic PDF replacement after local regression and SQL rollback proof.
+# 28/12: the technician's documents (APR/PT/AR, PET, field reports, photos and
+# signatures) follow the account between devices (SST_TECH_DOCUMENTS_SYNC).
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
@@ -55,6 +57,7 @@ jobs:
           python3 tools/patch_original_web_fonts_v1.py original-app
           python3 tools/test_original_web_auto_publication_patch_v1.py original-app
           python3 tools/patch_original_web_auto_publication_v1.py original-app
+          python3 tools/patch_original_technical_documents_sync_v1.py original-app
           python3 tools/test_original_web_field_reports_navigation_v1.py pre-field-reports-home.dart original-app/lib/screens/home_screen.dart
           node --test tools/test_original_web_rendered_control_v1.mjs
       - uses: subosito/flutter-action@v2
@@ -67,14 +70,16 @@ jobs:
           flutter pub get
           flutter test test/neon_original_web_evidence_v1_test.dart test/neon_original_publication_v1_test.dart test/neon_original_auto_publication_v1_test.dart test/neon_original_web_target_v1_test.dart
           flutter test test/sst_field_web_media_v1_test.dart
+          flutter test test/sst_document_sync_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true test/neon_original_web_target_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao test/neon_original_web_target_v1_test.dart
           dart run sqflite_common_ffi_web:setup
           test -s web/sqlite3.wasm
           test -s web/sqflite_sw.js
-          flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao --dart-define=SST_NEON_ORIGIN=$QA_ORIGIN --dart-define=SST_NEON_EPOCH=$QA_EPOCH --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true --dart-define=SST_NEON_ORIGINAL_WEB_PHOTOS=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION_MEDIA=true --dart-define=SST_NEON_ORIGINAL_WEB_AUTO_PUBLICATION_QA=true
+          flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao --dart-define=SST_NEON_ORIGIN=$QA_ORIGIN --dart-define=SST_NEON_EPOCH=$QA_EPOCH --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true --dart-define=SST_NEON_ORIGINAL_WEB_PHOTOS=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION_MEDIA=true --dart-define=SST_NEON_ORIGINAL_WEB_AUTO_PUBLICATION_QA=true --dart-define=SST_TECH_DOCUMENTS_SYNC=true
           grep -q "$QA_ORIGIN" build/web/main.dart.js
           grep -q "$QA_EPOCH" build/web/main.dart.js
+          grep -q "technical-documents/companies" build/web/main.dart.js
           test -s build/web/assets/assets/web_fonts/Roboto-Regular.ttf
           test -s build/web/assets/assets/web_fonts/Roboto-Bold.ttf
           test -s build/web/assets/NOTICES

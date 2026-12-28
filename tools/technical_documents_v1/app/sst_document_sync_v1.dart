@@ -491,7 +491,8 @@ class SstDocumentSyncEngine {
     final detected=sstDocMime(raw);
     String type=detected??'image/jpeg';
     if(detected==null||raw.length>sstDocMaxMediaBytes){
-      final again=_reencode==null?null:await _reencode!(raw);
+      final reencode=_reencode;
+      final again=reencode==null?null:await reencode(raw);
       if(again==null||again.length<100||again.length>sstDocMaxMediaBytes||sstDocMime(again)!='image/jpeg')return null;
       bytes=again;type='image/jpeg';
     }
