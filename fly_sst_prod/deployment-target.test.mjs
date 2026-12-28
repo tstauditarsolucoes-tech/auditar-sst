@@ -83,9 +83,11 @@ test('Fly homologation config matches the pinned QA target and nothing from prod
  assert.equal(env.SST_AUTH_ISSUER,new URL(qa.authBase).origin);
  assert.equal(env.SST_AUTH_AUDIENCE,new URL(qa.authBase).origin);
  for(const key of ['SST_IDENTITY_SYNC_STAGE','SST_MEDIA_STAGE','SST_CLIENT_PANEL_STAGE','SST_CLIENT_MEDIA_STAGE','SST_CLIENT_PORTAL_PREVIEW',
-  'SST_ADMIN_PANEL_STAGE','SST_TECH_PUBLICATION_STAGE','SST_TECH_PUBLICATION_MEDIA_STAGE'])assert.equal(env[key],'true',key);
- // First access, Web enrollment and the Web build commit are not set here.
- for(const key of ['SST_FIRST_ACCESS_STAGE','SST_TECH_WEB_ENROLL_STAGE','SST_TECH_WEB_PREVIEW','SST_WEB_CANDIDATE_COMMIT'])assert.equal(env[key],undefined,key);
+  'SST_ADMIN_PANEL_STAGE','SST_TECH_PUBLICATION_STAGE','SST_TECH_PUBLICATION_MEDIA_STAGE',
+  'SST_ORIGINAL_FULL_PANEL_QA','SST_FIRST_ACCESS_STAGE','SST_CLIENT_INVITE_QA'])assert.equal(env[key],'true',key);
+ // QA panel and invitation settings survive Web re-packaging; account bindings
+ // remain secrets. Web enrollment and the generated build commit remain absent.
+ for(const key of ['SST_FIRST_ACCESS_QA_BINDINGS','SST_FIRST_ACCESS_EMAIL_SHA256','SST_FIRST_ACCESS_SUBJECT','SST_TECH_WEB_ENROLL_STAGE','SST_TECH_WEB_PREVIEW','SST_WEB_CANDIDATE_COMMIT'])assert.equal(env[key],undefined,key);
  for(const pin of ['auditar-sst-prod','ep-shy-haze-bemmfxt1','br-solitary-poetry-be269aeb','sst-producao-limpa-20261222','producao'])
   assert.equal(text.includes(pin),false,pin);
 });
