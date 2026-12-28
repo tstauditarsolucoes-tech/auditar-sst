@@ -134,11 +134,83 @@ def manage_report(s):
             onPressed: _reportBusy ? null : _sendReportByEmail,""")
 
 
+def replace_pdf_coordinator(s):
+ return once(s,' Future<OriginalPublicationReview> confirmedReview(String id)async{',''' Future<void> replacePdf(String record,String newAsset,OriginalSharedMediaReview previous,OriginalSharedMediaItem item,{required String expectedReceipt})async{
+  if(previous.scope!=scope||previous.companyId!=companyId||previous.recordId!=record||previous.inspectionId!=expectedReceipt||
+    !previous.items.contains(item)||item.kind!='pdf'||!_uuid.hasMatch(newAsset)||newAsset==item.assetId)_fail('publication_confirmation_required');
+  final fresh=await confirmedReview(record);
+  if(fresh.receiptId!=expectedReceipt)_fail('publication_review_changed');
+  _check();
+  await transport.replacePublicationPdf(companyId,expectedReceipt,record,newAsset,item.assetId);
+  _check();
+ }
+ Future<OriginalPublicationReview> confirmedReview(String id)async{''')
+
+def replace_pdf_transport(s):
+ return once(s,'  Future<void> sharePublicationMedia(String companyId,String inspectionId,String recordId,String kind,String assetId,{bool share=true})async{','''  Future<void> replacePublicationPdf(String companyId,String inspectionId,String recordId,String assetId,String previousAssetId)async{
+    if(expectedCompany!=companyId||!_uuid.hasMatch(companyId)||!_uuid.hasMatch(inspectionId)||!_uuid.hasMatch(assetId)||!_uuid.hasMatch(previousAssetId)||assetId==previousAssetId||
+      !RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(recordId))_bad('invalid_scope');
+    await verifyEpoch();
+    final r=await _request('POST','/api/v1/companies/$companyId/sync/publication-media',
+      query:{'epoch':expectedEpoch},body:jsonEncode({'action':'replace','inspectionId':inspectionId,'recordId':recordId,'kind':'pdf','assetId':assetId,'previousAssetId':previousAssetId}));
+    if(r['shared']!=true||r['changed'] is! bool)_bad('invalid_response');
+  }
+  Future<void> sharePublicationMedia(String companyId,String inspectionId,String recordId,String kind,String assetId,{bool share=true})async{''')
+
+def replace_pdf_entry(s):
+ s=once(s,'static Future<void> shareClientPdf(Database db,String company,String record,Uint8List bytes)async{',
+         'static Future<void> shareClientPdf(Database db,String company,String record,Uint8List bytes,{OriginalSharedMediaReview? replacementReview,OriginalSharedMediaItem? replacementItem})async{')
+ s=once(s,'   final item=NeonMediaItem.inspectionPdf(companyId:c.companyId,recordId:record,assetId:asset,bytes:bytes);','''   if((replacementReview==null)!=(replacementItem==null))throw const CentralSyncException('publication_confirmation_required');
+   if(replacementReview!=null&&replacementItem!=null){
+    if(replacementReview.scope!=c.scope||replacementReview.companyId!=c.companyId||replacementReview.recordId!=record||
+      replacementReview.inspectionId!=review.receiptId||replacementItem.kind!='pdf'||!replacementReview.items.contains(replacementItem))throw const CentralSyncException('publication_confirmation_required');
+    if(replacementItem.assetId==asset)throw const CentralSyncException('already_shared_pdf');
+   }
+   final item=NeonMediaItem.inspectionPdf(companyId:c.companyId,recordId:record,assetId:asset,bytes:bytes);''')
+ return once(s,"   await c.shareMedia(record,'pdf',asset,expectedReceipt:review.receiptId!);",'''   if(replacementReview!=null&&replacementItem!=null){
+    await c.replacePdf(record,asset,replacementReview,replacementItem,expectedReceipt:review.receiptId!);
+   }else{
+    await c.shareMedia(record,'pdf',asset,expectedReceipt:review.receiptId!);
+   }''')
+
+def replace_pdf_report(s):
+ s=once(s,"'media_not_ready'=>'A fotografia ainda não foi confirmada na Central.',",''' 'media_not_ready'=>'O arquivo ou o vínculo anterior ainda não foi confirmado na Central. Confira os arquivos compartilhados e tente novamente.',
+      'already_shared_pdf'=>'Este mesmo PDF já está compartilhado. Não é necessário substituí-lo.',
+      'media_share_limit'=>'Esta vistoria já tem 100 arquivos compartilhados. Retire um vínculo ou use a opção de substituir um PDF.',
+      'publication_confirmation_required'=>'Confira novamente o arquivo anterior antes de substituí-lo.', ''')
+ s=once(s,"      final confirmed=await showDialog<bool>(context:preview,barrierDismissible:false,builder:(c)=>AlertDialog(\n        title:const Text('Compartilhar este PDF com o cliente?'),",'''      final db=await AppDatabase.instance.database;
+      final company=reportCompanyId,record=widget.inspectionId;
+      final review=await NeonOriginalInspectionInsert.clientSharedMedia(db,company,record);
+      if(!mounted||!preview.mounted||reportCompanyId!=company||widget.inspectionId!=record)return;
+      final pdfs=review.items.where((item)=>item.kind=='pdf').toList(growable:false);
+      OriginalSharedMediaItem? previous;
+      if(pdfs.isNotEmpty){
+        final selected=await showDialog<String>(context:preview,builder:(c)=>SimpleDialog(
+          title:const Text('Como compartilhar este PDF?'),
+          children:[
+            SimpleDialogOption(onPressed:()=>Navigator.pop(c,'new'),child:const Text('Compartilhar como novo arquivo')),
+            for(final item in pdfs)SimpleDialogOption(
+              onPressed:()=>Navigator.pop(c,item.assetId),
+              child:Text('Substituir ${item.label} — ${item.sharedAt.toUtc().subtract(const Duration(hours:3)).toIso8601String().substring(0,16).replaceFirst("T"," ")} UTC-3')),
+            SimpleDialogOption(onPressed:()=>Navigator.pop(c),child:const Text('Cancelar')),
+          ]));
+        if(selected==null||!mounted||!preview.mounted||reportCompanyId!=company||widget.inspectionId!=record)return;
+        if(selected!='new')previous=pdfs.firstWhere((item)=>item.assetId==selected);
+      }
+      final confirmed=await showDialog<bool>(context:preview,barrierDismissible:false,builder:(c)=>AlertDialog(
+        title:Text(previous==null?'Compartilhar este PDF com o cliente?':'Substituir o PDF compartilhado?'),''')
+ s=once(s,"        content:const Text('O arquivo mostrado nesta pré-visualização, incluindo as informações e assinaturas contidas no relatório, ficará disponível aos usuários autorizados desta empresa.'),",'''        content:Text(previous==null?'O arquivo mostrado nesta pré-visualização, incluindo as informações e assinaturas contidas no relatório, ficará disponível aos usuários autorizados desta empresa.':
+          'Somente ${previous!.label} será retirado do painel quando o novo PDF estiver confirmado. O arquivo original será preservado, mas cópias já baixadas não podem ser removidas.'),''')
+ return once(s,"      if(confirmed!=true||!mounted||!preview.mounted)return;\n      await NeonOriginalInspectionInsert.shareClientPdf(await AppDatabase.instance.database,reportCompanyId,widget.inspectionId,bytes);\n      if(preview.mounted)ScaffoldMessenger.of(preview).showSnackBar(const SnackBar(content:Text('PDF compartilhado no Painel do Cliente.')));",'''      if(confirmed!=true||!mounted||!preview.mounted||reportCompanyId!=company||widget.inspectionId!=record)return;
+      await NeonOriginalInspectionInsert.shareClientPdf(db,company,record,bytes,replacementReview:previous==null?null:review,replacementItem:previous);
+      if(preview.mounted)ScaffoldMessenger.of(preview).showSnackBar(SnackBar(content:Text(previous==null?'PDF compartilhado no Painel do Cliente.':'PDF substituído no Painel do Cliente.')));''')
+
+
 def main(root):
- for name,fn in zip(BASE,[manage_coordinator,manage_transport,manage_entry,manage_report]):
+ for name,fn,replace in zip(BASE,[manage_coordinator,manage_transport,manage_entry,manage_report],[replace_pdf_coordinator,replace_pdf_transport,replace_pdf_entry,replace_pdf_report]):
   p=root/name;raw=p.read_bytes()
   if hashlib.sha256(raw).hexdigest()!=BASE[name]:raise ValueError('Source checkpoint mismatch: '+name)
-  out=fn(raw.decode().replace('\r\n','\n'))
+  out=replace(fn(raw.decode().replace('\r\n','\n')))
   if b'\r\n' in raw:out=out.replace('\n','\r\n')
   p.write_bytes(out.encode())
  print('WEB_PUBLICATION_MANAGEMENT_CHECKPOINT_OK')

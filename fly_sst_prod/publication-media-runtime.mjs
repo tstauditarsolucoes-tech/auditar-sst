@@ -28,15 +28,15 @@ export function createPublicationMediaStage({verify,transaction,media,syncEpoch}
    body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,count)));
   }catch{return fail(400,'invalid_request');}finally{reader.releaseLock();}
   if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.recordId!=='string'||!rec.test(body.recordId))return fail(400,'invalid_request');
-  const listing=body.action==='list';
+  const listing=body.action==='list', replacing=body.action==='replace';
   if(listing?Object.keys(body).length!==2:
-     Object.keys(body).length!==5||!['action','inspectionId','recordId','kind','assetId'].every(k=>typeof body[k]==='string')||
-     !['share','unshare'].includes(body.action)||!uuid.test(body.inspectionId)||!uuid.test(body.assetId)||!Object.hasOwn(mimes,body.kind))return fail(400,'invalid_request');
+     Object.keys(body).length!==(replacing?6:5)||!['action','inspectionId','recordId','kind','assetId'].every(k=>typeof body[k]==='string')||
+     !['share','unshare','replace'].includes(body.action)||!uuid.test(body.inspectionId)||!uuid.test(body.assetId)||!Object.hasOwn(mimes,body.kind)||(replacing&&(body.kind!=='pdf'||typeof body.previousAssetId!=='string'||!uuid.test(body.previousAssetId)||body.previousAssetId===body.assetId)))return fail(400,'invalid_request');
   const company=match[1];let hash=null;
   try{
    // Reuse the private media route: actual bytes, JWT/epoch and current scope
    // must be valid before creating any client-visible link. No read for revoke.
-   if(body.action==='share'){
+   if(body.action==='share'||replacing){
     const p='/api/v1/companies/'+company+'/media/'+body.kind+'/'+body.recordId+'/'+body.assetId;
     const target=new URL(p,u.origin);target.searchParams.set('epoch',syncEpoch);
     const result=await media(new Request(target,{headers:{authorization:'Bearer '+token}}));
@@ -51,7 +51,7 @@ export function createPublicationMediaStage({verify,transaction,media,syncEpoch}
    }
    // A single transaction rechecks staff authorization, exact published
    // inspection source, proof of replication and sharing permissions.
-   const args=[company,listing?null:body.inspectionId,body.recordId,listing?null:body.kind,listing?null:body.assetId,body.action,hash];
+   const args=[company,listing?null:body.inspectionId,body.recordId,listing?null:body.kind,listing?null:body.assetId,replacing?'replace_pdf:'+body.previousAssetId:body.action,hash];
    const r=await transaction(subject,async q=>(await q('SELECT auditar_sst.original_publication_media_v1($1::uuid,$2::uuid,$3,$4,$5::uuid,$6,$7) AS result',args)).rows[0]?.result);
    if(listing){
     if(r?.ok!==true||r.companyId!==company||r.recordId!==body.recordId||(r.inspectionId!==null&&(typeof r.inspectionId!=='string'||!uuid.test(r.inspectionId)))||
@@ -64,8 +64,8 @@ export function createPublicationMediaStage({verify,transaction,media,syncEpoch}
     }
     return Response.json({ok:true,companyId:company,recordId:body.recordId,inspectionId:r.inspectionId,items},{headers});
    }
-   if(r?.ok!==true||r.shared!==(body.action==='share')||typeof r.changed!=='boolean')return fail(503,'media_unavailable');
+   if(r?.ok!==true||r.shared!==(body.action!=='unshare')||typeof r.changed!=='boolean')return fail(503,'media_unavailable');
    return Response.json({ok:true,shared:r.shared,changed:r.changed},{headers});
-  }catch(e){return fail(e?.code==='42501'?403:e?.code==='P0002'?404:e?.code==='22023'?400:e?.code==='23514'?409:503,e?.code==='42501'?'forbidden':e?.code==='P0002'?'not_found':e?.code==='22023'?'invalid_request':e?.code==='23514'?'media_not_ready':'media_unavailable');}
+  }catch(e){if(e?.code==='23514'&&e?.message==='limit exceeded')return fail(409,'media_share_limit');return fail(e?.code==='42501'?403:e?.code==='P0002'?404:e?.code==='22023'?400:e?.code==='23514'?409:503,e?.code==='42501'?'forbidden':e?.code==='P0002'?'not_found':e?.code==='22023'?'invalid_request':e?.code==='23514'?'media_not_ready':'media_unavailable');}
  };
 }
