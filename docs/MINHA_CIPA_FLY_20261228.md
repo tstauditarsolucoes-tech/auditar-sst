@@ -1,0 +1,120 @@
+# Minha CIPA no Fly — convite, primeiro acesso e área do integrante (homologação, 28/12/2026)
+
+## O que muda
+
+- **Integrante:** usa a Minha CIPA em `https://auditar-sst-qa.fly.dev/minha-cipa`. É
+  o mesmo aplicativo Web original, que abre direto na tela do integrante. Ele
+  vê e faz só o que é dele na CIPA da empresa (reuniões que valida, atas,
+  vistorias e ações atribuídas, orientações, foto de perfil).
+- **Técnico (ou ADM):** na CIPA da empresa → *Consultar Minha CIPA*:
+  - **Novo mandato**: título, início, fim e se está em vigor;
+  - **Convidar integrante**: trabalhador cadastrado na empresa, e-mail pessoal, função,
+    representação e cargo;
+  - **Lista de convites** (pendente, vencido, acesso criado) com **cancelamento**.
+- **Primeiro acesso:** o integrante abre `/minha-cipa/primeiro-acesso` (ou o botão
+  *Primeiro acesso: criar minha senha* na tela da Minha CIPA), recebe o código no e-mail,
+  confirma e cria a senha. Ao salvar a senha, o acesso é liberado na hora.
+- O convite vale 14 dias e dá acesso **somente** à Minha CIPA daquela empresa e daquele
+  mandato. Ele não dá acesso ao Auditar SST, ao Painel do Cliente ou a outra empresa.
+
+## Central (Neon, ramo de homologação `br-snowy-lab-besdjf1f`)
+
+- Migração `central_neon/migrations/20261228-cipa-member-invite.sql`.
+  - Reversão: `...-rollback.sql`. Apaga só os convites; os integrantes já aceitos
+    continuam.
+- Tabela privada `cipa_member_invites_v1` e função `cipa_member_invite_v1(text,uuid,jsonb)`.
+  - A função é SECURITY DEFINER e só o papel da API a executa.
+- Modos da função:
+  - `save`, `list` e `cancel`: equipe da empresa (técnico ou ADM com acesso);
+  - `pending`: consulta do servidor no primeiro acesso, sem ator;
+  - `accept`: a própria conta do provedor.
+- Regras do convite:
+  - O mandato precisa estar ativo e em vigor hoje.
+  - O trabalhador precisa existir na Central (sincronizado pelo app).
+  - Cada e-mail e cada trabalhador só podem ter um convite pendente.
+  - Não convida e-mail que já tem conta no sistema nem e-mail com convite de cliente
+    pendente.
+- Aceite: exige e-mail verificado, senha criada, nenhuma sessão aberta antes da troca de
+  senha e o convite pendente e no prazo. O aceite cria:
+  - a identidade, com o nome do trabalhador (nunca o do e-mail);
+  - o vínculo do mandato e o perfil;
+  - um evento de auditoria.
+- Verificações locais (Postgres 16) em `tools/cipa_member_invite_v1/`:
+  - ciclo migrar → reverter → migrar → reaplicar;
+  - mutantes eliminados (sessão aberta, equipe, nome, convite de cliente, prazo, e-mail
+    verificado).
+- md5 da função testada localmente: `2431089be05ea6cad23be3a8644b5e01`.
+
+## Servidor do Fly (`auditar-sst-qa`)
+
+Interruptores de homologação: `SST_CIPA_MEMBER_QA`, `SST_CIPA_MEMBER_WRITE_QA` e
+`SST_CIPA_MEMBER_INVITE_QA`. Valem só no app QA.
+
+- **Primeiro acesso** (`first-access-runtime.mjs`):
+  - O convite de cliente vem primeiro; o da CIPA só com o interruptor ligado.
+  - O tipo decide a função de aceite.
+  - Se o tipo muda depois de criar a conta no provedor, a operação falha fechada.
+  - A página da CIPA fica em `/minha-cipa/primeiro-acesso`.
+- **Técnico** (`cipa-staff-runtime.mjs`):
+  - Rotas novas:
+    - `mandates/:m` (PUT);
+    - `mandates/:m/member-invites` (GET e POST);
+    - `member-invites/:id/cancel` (POST).
+  - Cada chamada repete a checagem de equipe na mesma transação.
+- **Integrante** (`cipa-member-runtime.mjs`): painel `/api/v1/cipa/member/dashboard` e as
+  rotas do integrante.
+  - Em cada pedido, o escopo do próprio integrante é relido na mesma transação. Só
+    passam:
+    - a empresa, o mandato e o perfil dele;
+    - os itens atribuídos a ele.
+  - O roteador e o SQL originais conferem o resto.
+- **Estágio HTTP:**
+  - aceita escritas JSON do integrante;
+  - deixa sair o PDF da ata e as fotos de correção só depois de conferir o tipo, o
+    tamanho e o hash.
+- **Sonda de prontidão:** aceita a tabela e a função do convite ausentes, ou presentes
+  com permissões privadas.
+- Testes do servidor: 231/231 (lista do Dockerfile).
+  - O trecho novo da sonda foi executado em Postgres real: ausente → `t`, privado → `t`,
+    concessão vazada → `f`, execução pública → `f`.
+
+## App (cadeia Web)
+
+- Patch `tools/patch_original_minha_cipa_fly_v1.py`. Cada âncora deve casar uma vez, e as
+  quebras de linha originais são mantidas.
+  - `NeonDeviceAuth`: `cipaCreateMandate`, `cipaMemberInvites`, `cipaInviteMember`,
+    `cipaCancelMemberInvite`.
+  - Tela do técnico: Novo mandato, Convidar integrante e lista de convites com
+    cancelamento.
+  - `main.dart`: em `/minha-cipa`, a Web abre a entrada do integrante (título
+    *Minha CIPA • Auditar*).
+  - Entrada do integrante: botão de primeiro acesso.
+- Compilação com `SST_CIPA_MEMBER_ORIGINAL_QA=true` e `SST_CIPA_MEMBER_INVITE_QA=true`.
+- Checagem rápida (`check-minha-cipa-fly.yml`), execução 52374396249: análise sem erros
+  e 12 testes aprovados (3 novos e 9 da sincronização).
+
+## Roteiro de teste (homologação)
+
+1. Entrar no Auditar SST Web com o técnico, na empresa **QA FICTÍCIA A**:
+   - cadastrar um trabalhador de teste;
+   - sincronizar.
+2. CIPA da empresa → **Consultar Minha CIPA** → Consultar mandatos:
+   - usar o mandato de teste ou criar um em **Novo mandato**;
+   - selecionar o mandato.
+3. Em **Integrantes** → **Convidar integrante**:
+   - escolher o trabalhador;
+   - informar um e-mail seu que não tenha conta no sistema;
+   - escolher a função;
+   - marcar a conferência e registrar.
+4. Abrir `https://auditar-sst-qa.fly.dev/minha-cipa/primeiro-acesso` com esse e-mail:
+   - enviar o código;
+   - confirmar;
+   - pedir o código da senha;
+   - criar a senha.
+5. Abrir `https://auditar-sst-qa.fly.dev/minha-cipa` e entrar com o e-mail e a senha.
+
+## Pendências
+
+- Android e Windows da Minha CIPA (aplicativo próprio do integrante): depois da Web.
+- Se um e-mail recebe convite de cliente depois do convite da CIPA, o primeiro acesso usa
+  o de cliente. O convite da CIPA fica pendente até vencer ou ser cancelado.
