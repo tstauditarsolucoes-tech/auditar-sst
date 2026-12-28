@@ -3,7 +3,7 @@ name: SST - prepare original candidate for Fly homologation
 # PR #115 original Web candidate for the pinned homologation target
 # (auditar-sst-qa, its own epoch), then stages a fast-forward-only release
 # branch for the QA app. No deployment, secret, database or production change.
-# 24/12: retest the already-green report centre with local licensed fonts.
+# 28/12: build QA-only atomic PDF replacement after local regression and SQL rollback proof.
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
@@ -104,7 +104,7 @@ jobs:
           python3 tools/package_original_fly_web_v1.py --self-test
           python3 tools/package_original_fly_web_v1.py --target homologacao --source original-app/build/web --destination approved-static --commit "$SOURCE_SHA" > web-package-manifest.json
           python3 tools/package_original_fly_web_v1.py --target homologacao --verify approved-static --manifest web-package-manifest.json --commit "$SOURCE_SHA"
-      - name: Verify sharing and withdrawal in the exact homologation Web using synthetic local central
+      - name: Verify sharing, replacement and withdrawal in the exact homologation Web using synthetic local central
         env:
           FLY_APP_NAME: auditar-sst-qa
           QA_TARGET: homologacao
@@ -153,7 +153,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/deps" && cp central_neon/package.json "$RUNNER_TEMP/deps/"
           npm install --prefix "$RUNNER_TEMP/deps" --no-package-lock --ignore-scripts --no-audit --no-fund
           ln -s "$RUNNER_TEMP/deps/node_modules" node_modules
-          node --test central_neon/native-router.test.mjs central_neon/portal-media-router.test.mjs fly_sst_prod/publication-media-runtime.test.mjs
+          node --test central_neon/native-router.test.mjs central_neon/portal-media-router.test.mjs fly_sst_prod/publication-media-runtime.test.mjs fly_sst_prod/publication-pdf-replacement.test.mjs
           rm node_modules
           test -z "$(git status --porcelain -- . ':(exclude)candidate')"
       - name: PostgreSQL disposable management migration and rollback test
