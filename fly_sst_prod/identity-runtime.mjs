@@ -109,7 +109,8 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
   const firstAccessConfig=firstAccessConfiguration(env,APP);
   const firstAccess=firstAccessConfig?createFirstAccessStage({baseUrl:AUTH_BASE,origin:ORIGIN,...firstAccessConfig,transaction,limitLogin,fetcher}):null;
   // QA only: the complete original panel uses the same pool, Neon Auth adapter and login limiter.
-  const fullPanelApi=fullPanelEnabled(env,APP)?createFullPanelApi({origin:ORIGIN,transaction,auth,jose,limitLogin}):null;
+  const fullPanelApi=fullPanelEnabled(env,APP)?createFullPanelApi({origin:ORIGIN,transaction,auth,jose,limitLogin,
+   createMedia:allowClientMedia?options=>createClientPanelStage({...options,mediaOptions:{env,binding:mediaBinding}}):null}):null;
   return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia}),close:()=>pool.end(),fullPanelApi};
  }catch(e){void pool.end();throw e;}
 }

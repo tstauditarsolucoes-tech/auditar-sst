@@ -1,7 +1,7 @@
 // QA: write and file actions of the original client panel that deployment 52 did
 // not serve. Each action reuses the tested central routers or fixed SQL; the
 // database remains the authority for permissions.
-import {randomBytes,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {createTreatmentRouter} from '../central_neon/treatment-router.mjs';
 import {createCorrectionEvidenceRouter} from '../central_neon/correction-evidence-router.mjs';
 import {createNotificationsRouter} from '../central_neon/notifications-router.mjs';
@@ -10,7 +10,7 @@ import {createPortalMediaRouter} from '../central_neon/portal-media-router.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE='https://panel.internal';
 const MAX_PHOTO_INSPECTIONS=60,MAX_REVIEW_COMPANIES=200;
-export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig']);
+export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig']);
 export const isPanelAction=method=>panelActionMethods.includes(method);
 // Only the evidence upload carries a photo; every other action stays small.
 export const panelActionMaxBytes=method=>method==='clientPortalSubmitEvidence'?1000000:4096;
@@ -21,8 +21,8 @@ const routerMessages={forbidden:'Acesso não autorizado.',not_found:'Registro in
 const sqlFailure=e=>e instanceof PanelActionError?e:e?.code==='42501'?fail(403,'Acesso não autorizado.'):e?.code==='P0002'?fail(404,'Registro indisponível ou não publicado.'):['22023','22P02'].includes(e?.code)?fail(400,'Parâmetros inválidos.'):['54000','23514','23505'].includes(e?.code)?fail(409,'Limite atingido ou operação já registrada.'):fail(503,'Central indisponível.');
 const text=(v,max)=>typeof v==='string'&&v.length<=max?v:null;
 
-export function createPanelActions({transaction}){
- if(typeof transaction!=='function')throw TypeError('panel actions configuration required');
+export function createPanelActions({transaction,createMedia=null}){
+ if(typeof transaction!=='function'||(createMedia!==null&&typeof createMedia!=='function'))throw TypeError('panel actions configuration required');
  return async({method,args,subject})=>{
   if(!isPanelAction(method)||!Array.isArray(args)||typeof subject!=='string'||!subject)throw fail(400,'Solicitação inválida.');
   // The central routers accept only JWT-shaped bearers: use a one-use internal one.
@@ -38,7 +38,35 @@ export function createPanelActions({transaction}){
   };
   const sql=async(statement,params)=>{try{return await transaction(subject,async q=>(await q(statement,params)).rows[0]?.result);}catch(e){throw sqlFailure(e);}};
   const company=async c=>{const r=await sql('SELECT auditar_sst.original_visible_catalog_v1($1::uuid,true) AS result',[c]);if(r?.ok!==true||!r.company||typeof r.company!=='object')throw fail(503,'Central indisponível.');return r.company;};
-  const base64=async res=>Buffer.from(await res.arrayBuffer()).toString('base64');
+  // App PDFs and inspection photos have a verified R2 receipt. Never use
+  // the original bytea download as a fallback if the object or share is lost.
+  // The incoming opaque session has already been resolved by fullPanelApi.
+  const verifiedMedia=async (path,kind)=>{
+   if(!createMedia)throw fail(503,'Arquivo indisponível.');
+   const media=createMedia(options);
+   const request=new Request(BASE+path,{headers:{Authorization:'Bearer '+internal}});
+   const res=await media(request);
+   if(!res?.ok)throw fail(res?.status===403?403:res?.status===404?404:503,res?.status===403?'Acesso não autorizado.':'Arquivo indisponível.');
+   const mime=res.headers.get('content-type'),length=res.headers.get('content-length'),hash=res.headers.get('x-content-sha256');
+   const types=kind==='pdf'?['application/pdf']:['image/jpeg','image/png','image/webp'];
+   if(!types.includes(mime)||!/^\d+$/.test(length??'')||Number(length)<1||Number(length)>3145728||!/^[0-9a-f]{64}$/.test(hash??''))throw fail(503,'Arquivo indisponível.');
+   const bytes=Buffer.from(await res.arrayBuffer());
+   const magic=mime==='application/pdf'?bytes.subarray(0,5).toString()==='%PDF-':mime==='image/jpeg'?bytes.length>=4&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255:mime==='image/png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.length>=12&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+   if(!magic||bytes.length!==Number(length)||createHash('sha256').update(bytes).digest('hex')!==hash)throw fail(503,'Arquivo indisponível.');
+   return {mime,base64:bytes.toString('base64')};
+  };
+  const pdfFile=async (companyId,inspectionId,file)=>{
+   if(file.source==='app'){
+    const r=await verifiedMedia(`/api/v1/companies/${companyId}/published-inspections/${inspectionId}/media/pdf/${file.fileId}`,'pdf');
+    return {ok:true,inspectionId,fileId:file.fileId,filename:'relatorio-'+file.fileId+'.pdf',...r};
+   }
+   // Uploaded external reports predate the app R2 protocol. Preserve their
+   // existing, independently authorized SQL read until their own migration.
+   if(file.source!=='external')throw fail(503,'Arquivo indisponível.');
+   const r=await sql('SELECT auditar_sst.original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid) AS result',[companyId,inspectionId,file.fileId]);
+   if(r?.ok!==true||typeof r.base64!=='string'||!r.base64)throw fail(503,'Arquivo indisponível.');
+   return {ok:true,inspectionId,fileId:file.fileId,filename:typeof r.filename==='string'?r.filename:'Relatorio_Auditar.pdf',mime:'application/pdf',base64:r.base64};
+  };
   const need=(ok)=>{if(!ok)throw fail(400,'Solicitação inválida.');};
   const [a,b,c3,d]=args;
   switch(method){
@@ -77,15 +105,19 @@ export function createPanelActions({transaction}){
     const r=await (await send(createNotificationsRouter,`/api/v1/companies/${a}/notifications/preferences`,{verb:'POST',body:b})).json();
     return {...(r.data&&typeof r.data==='object'?r.data:{}),ok:true};
    }
-   case 'clientPortalReportPdf':{
-    need(args.length===2&&uuid.test(a??'')&&uuid.test(b??''));
+   case 'clientPortalReportPdf':
+   case 'clientPortalPublishedPdfFile':{
+    const explicit=method==='clientPortalPublishedPdfFile';
+    need(args.length===(explicit?3:2)&&uuid.test(a??'')&&uuid.test(b??'')&&(!explicit||uuid.test(c3??'')));
     const list=await sql('SELECT auditar_sst.original_client_pdfs_v1($1::uuid,NULL,NULL) AS result',[a]);
-    const files=Array.isArray(list?.items)?list.items.filter(x=>x?.inspectionId===b&&uuid.test(x.fileId??'')):[];
-    const file=files.find(x=>x.source==='app')??files[0];
+    if(list?.ok!==true||!Array.isArray(list.items))throw fail(503,'Central indisponível.');
+    const files=list.items.filter(x=>x?.inspectionId===b&&uuid.test(x.fileId??''));
+    const file=explicit?files.find(x=>x.fileId===c3):files.find(x=>x.source==='app')??files[0];
     if(!file)throw fail(404,'PDF ainda não publicado para este relatório.');
-    const r=await sql('SELECT auditar_sst.original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid) AS result',[a,b,file.fileId]);
-    if(r?.ok!==true||typeof r.base64!=='string'||!r.base64)throw fail(503,'Arquivo indisponível.');
-    return {ok:true,mimeType:'application/pdf',mime:'application/pdf',base64:r.base64,fileName:typeof r.filename==='string'?r.filename:'Relatorio_Auditar.pdf'};
+    if(files.filter(x=>x.fileId===file.fileId).length!==1)throw fail(503,'Arquivo indisponível.');
+    const r=await pdfFile(a,b,file);
+    if(explicit)return r;
+    return {ok:true,mimeType:'application/pdf',mime:'application/pdf',base64:r.base64,fileName:r.filename};
    }
    case 'clientPortalPhotoEvidenceList':{
     need(args.length===1&&uuid.test(a??''));
@@ -103,8 +135,8 @@ export function createPanelActions({transaction}){
     need(args.length===2&&uuid.test(a??'')&&typeof b==='string');
     const [inspection,asset,...rest]=b.split(':');
     need(!rest.length&&uuid.test(inspection??'')&&uuid.test(asset??''));
-    const res=await send(createPortalMediaRouter,`/api/v1/companies/${a}/published-inspections/${inspection}/media/photo/${asset}`);
-    return {ok:true,mimeType:res.headers.get('content-type')??'image/jpeg',base64:await base64(res)};
+    const r=await verifiedMedia(`/api/v1/companies/${a}/published-inspections/${inspection}/media/photo/${asset}`,'photo');
+    return {ok:true,mimeType:r.mime,base64:r.base64};
    }
    case 'clientPortalMyEvidence':{
     need(args.length===1&&uuid.test(a??''));

@@ -63,9 +63,9 @@ async function readPayload(request,maxBytes){
  }catch{return null;}finally{reader.releaseLock();}
 }
 
-export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin}){
+export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin,createMedia=null}){
  if(typeof transaction!=='function'||typeof auth?.login!=='function'||typeof auth?.verify!=='function'||typeof jose?.decodeJwt!=='function'||typeof limitLogin!=='function')throw TypeError('full panel configuration required');
- const actions=createPanelActions({transaction});
+ const actions=createPanelActions({transaction,createMedia});
  // Saved panel configuration (modules, Home, highlights, order) for companies the caller already sees.
  // Without the configuration migration the catalog is returned unchanged.
  const withPanelConfig=async(response,subject)=>{

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createPanelActions,isPanelAction,panelActionMaxBytes,patchEvidencePhotoUpload,PanelActionError} from './original-panel-actions.mjs';
+import {createClientPanelStage} from './client-panel-runtime.mjs';
+import {APP,ENVIRONMENT,BRANCH,EPOCH} from './config.mjs';
 
 const C='2da52ca8-53b8-4df2-8588-c3812aa12b05',F='11111111-1111-4111-8111-111111111111',I='22222222-2222-4222-8222-222222222222';
 const K='33333333-3333-4333-8333-333333333333',A='44444444-4444-4444-8444-444444444444',P='55555555-5555-4555-8555-555555555555';
@@ -9,12 +11,25 @@ const SUB='00d07c3a-13b2-4228-bbbe-c5dac34336f3';
 const jpeg=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.alloc(40,7),Buffer.from([255,217])]);
 const pdf=Buffer.from('%PDF-1.4 test file content');
 
-function db({role='cliente',globalAdmin=false,permissions={relatorios:true,naoConformidades:true,enviarEvidencia:true}}={}){
+function db({role='cliente',globalAdmin=false,permissions={relatorios:true,naoConformidades:true,enviarEvidencia:true},mediaError=null,corruptMedia=false,noMedia=false,archived=false}={}){
  const calls=[];
+ const mediaCalls=[];
+ const objectReads=[];
+ const keyFor=kind=>'companies/'+C+'/inspections/fixture-record/'+kind+'/'+A+'/'+createHash('sha256').update(kind==='pdf'?pdf:jpeg).digest('hex');
  const transaction=async(subject,cb)=>cb(async(sql,args=[])=>{
   calls.push({subject,sql,args});
   const r=v=>({rows:[{result:v}]});
   if(sql.includes('panel_session_v1()'))return r({ok:true,role,globalAdmin});
+  if(sql.includes('client_panel_visible_v1('))return r(args[0]===C&&!archived);
+  if(sql.includes('r2_shadow_receipt_v1(')){
+   const [company,family,inspection,asset,finding,kind,mode]=args;
+   mediaCalls.push({subject,company,inspectionId:inspection,kind,assetId:asset});
+   assert.equal(family,'portal');assert.equal(mode,'recover');assert.equal(finding,null);
+   if(mediaError)throw Object.assign(Error('media failure'),{code:mediaError});
+   if(subject!==SUB||company!==C||inspection!==I||asset!==A||role!=='cliente'||permissions.relatorios!==true)throw Object.assign(Error('forbidden'),{code:'42501'});
+   const bytes=kind==='pdf'?pdf:jpeg;
+   return r({ok:true,provider:'cloudflare-r2',reserved:true,verified:true,recordId:'fixture-record',objectKey:keyFor(kind),companyId:C,inspectionId:I,assetId:A,kind,mime:kind==='pdf'?'application/pdf':'image/jpeg',size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
+  }
   if(sql.includes('treatment_post('))return r({ok:true,duplicate:false,eventId:'e1'});
   if(sql.includes('treatment_email_preferences('))return r({ok:true,enabled:JSON.parse(args[1]).enabled});
   if(sql.includes('submit_correction('))return r({ok:true,correction_id:K});
@@ -44,7 +59,18 @@ function db({role='cliente',globalAdmin=false,permissions={relatorios:true,naoCo
   }
   throw Error('unexpected sql '+sql);
  });
- return {calls,run:createPanelActions({transaction})};
+ const binding={put:async()=>{throw Error('unexpected write');},get:async key=>{
+   objectReads.push(key);
+   const kind=['pdf','photo'].find(k=>key===keyFor(k));
+   if(!kind)return null;
+   const bytes=Buffer.from(kind==='pdf'?pdf:jpeg);
+   if(corruptMedia)bytes[bytes.length-1]^=1;
+   return {key,size:bytes.length,httpMetadata:{contentType:kind==='pdf'?'application/pdf':'image/jpeg'},arrayBuffer:async()=>Uint8Array.from(bytes).buffer};
+ }};
+ const createMedia=options=>createClientPanelStage({...options,mediaOptions:{env:{
+  FLY_APP_NAME:APP,SST_ENVIRONMENT:ENVIRONMENT,NEON_BRANCH_ID:BRANCH,SST_SYNC_EPOCH:EPOCH,SST_CLIENT_MEDIA_STAGE:'true'
+ },binding}});
+ return {calls,mediaCalls,objectReads,run:createPanelActions({transaction,createMedia:noMedia?null:createMedia})};
 }
 const run=(h,method,args)=>h.run({method,args,subject:SUB});
 const rejects=async(p,status,re)=>{await assert.rejects(p,e=>e instanceof PanelActionError&&e.status===status&&(!re||re.test(e.message)));};
@@ -73,9 +99,32 @@ test('report PDF prefers the app report of the inspection and returns base64',as
  const h=db();
  const r=await run(h,'clientPortalReportPdf',[C,I]);
  assert.equal(r.ok,true);assert.equal(Buffer.from(r.base64,'base64').toString(),pdf.toString());assert.equal(r.mimeType,'application/pdf');
- assert.deepEqual(h.calls.at(-1).args,[C,I,A]);
+ assert.deepEqual(h.mediaCalls,Array(2).fill({subject:SUB,company:C,inspectionId:I,kind:'pdf',assetId:A}));
+ assert.ok(!h.calls.some(x=>x.sql.includes('original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid)')));
  await rejects(run(h,'clientPortalReportPdf',[C,F]),404,/PDF/);
  await rejects(run(h,'clientPortalReportPdf',[C,'x']),400);
+});
+
+test('explicit published PDF uses the same R2 path, preserving the external PDF contract',async()=>{
+ const h=db();
+ const app=await run(h,'clientPortalPublishedPdfFile',[C,I,A]);
+ assert.deepEqual(app,{ok:true,inspectionId:I,fileId:A,filename:'relatorio-'+A+'.pdf',mime:'application/pdf',base64:pdf.toString('base64')});
+ const external=await run(h,'clientPortalPublishedPdfFile',[C,I,P]);
+ assert.equal(external.fileId,P);assert.equal(external.base64,pdf.toString('base64'));
+ assert.deepEqual(h.calls.at(-1).args,[C,I,P]);
+ assert.equal(h.mediaCalls.length,2);
+ await rejects(run(h,'clientPortalPublishedPdfFile',[C,I,F]),404);
+});
+
+test('app PDFs and photos fail closed after revocation, R2 failure or corruption, without raw SQL fallback',async()=>{
+ for(const [opts,status] of [[{mediaError:'42501'},403],[{mediaError:'P0002'},404],[{mediaError:'23514'},503],[{corruptMedia:true},503],[{noMedia:true},503],[{permissions:{relatorios:false}},403],[{archived:true},403],[{role:'admin'},403]]){
+  const h=db(opts);
+  for(const [method,args] of [['clientPortalReportPdf',[C,I]],['clientPortalPublishedPdfFile',[C,I,A]],['clientPortalPhotoEvidenceFile',[C,I+':'+A]]]){
+   await rejects(run(h,method,args),status);
+  }
+  assert.ok(!h.calls.some(x=>x.sql.includes('original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid)')||(x.sql.includes('portal_media_v1(')&&x.args[2]==='get')));
+  if(opts.archived||opts.role==='admin')assert.equal(h.objectReads.length,0);
+ }
 });
 
 test('published photos are listed per inspection and opened with integrity checks',async()=>{

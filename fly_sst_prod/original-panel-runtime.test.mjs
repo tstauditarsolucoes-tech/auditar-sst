@@ -58,7 +58,7 @@ test('page serves the verified original panel with theme, navigation fix and fir
 
 const jwtFor=exp=>'h.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.s';
 const jose={decodeJwt:t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url').toString())};
-function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false}={}){
+function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false,createMedia=null}={}){
  const log=[];const sessions=new Map();
  const transaction=async(sub,cb)=>cb(async(sql,args=[])=>{
   log.push({sub,sql,args});
@@ -74,6 +74,7 @@ function harness({clientProfile,device,limit=true,loginSubject=subject,configMis
   if(sql==='SET TRANSACTION READ ONLY')return {rows:[]};
   if(sql.includes('panel_session_v1()'))return {rows:[{result:{ok:true,role:sub===admin?'admin':'cliente',globalAdmin:sub===admin}}]};
   if(sql.includes('original_alert_center_v1'))return {rows:[{result:{ok:true,alerts:[],companyId:args[0]}}]};
+  if(sql.includes('original_client_pdfs_v1($1::uuid,NULL,NULL)'))return {rows:[{result:{ok:true,items:[{inspectionId:company,fileId:company,source:'app'}]}}]};
   if(sql.includes('original_global_agenda_v1'))return {rows:[{result:{ok:true,items:[]}}]};
   if(sql.includes('original_panel_archive_change_v1'))return {rows:[{result:{ok:true,archived:args[1],changed:true}}]};
   if(sql.includes('original_visible_catalog_v1(NULL,false)'))return {rows:[{result:{ok:true,companies:[{id:company,name:'B'},{id:'not-a-uuid'}]}}]};
@@ -82,10 +83,33 @@ function harness({clientProfile,device,limit=true,loginSubject=subject,configMis
  });
  const auth={login:async(email,password)=>password==='correct-password'?{subject:loginSubject,token:jwtFor(Math.floor(Date.now()/1000)+900)}:null,verify:async()=>loginSubject};
  const limits=[];
- const api=createFullPanelApi({origin,transaction,auth,jose,limitLogin:async({request,email})=>{limits.push(email);return limit;}});
+ const api=createFullPanelApi({origin,transaction,auth,jose,createMedia,limitLogin:async({request,email})=>{limits.push(email);return limit;}});
  return {api,log,limits,sessions};
 }
 const call=(api,body,{token,origin:o=origin,method='POST',path='/api/legacy'}={})=>api(new Request(origin+path,{method,headers:{'Content-Type':'application/json',...(o?{Origin:o}:{}),...(token?{Authorization:'Bearer '+token}:{})},...(method==='POST'?{body:JSON.stringify(body)}:{})}));
+
+test('original PDF download resolves the opaque client session before the R2 media stage',async()=>{
+ const received=[],bytes=Buffer.from('%PDF-1.4 synthetic test file');
+ const h=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'Fixture'},createMedia:options=>async req=>{
+  const token=req.headers.get('authorization').slice(7);
+  received.push({subject:await options.verify(token),path:new URL(req.url).pathname});
+  return new Response(bytes,{headers:{'content-type':'application/pdf','content-length':String(bytes.length),'x-content-sha256':createHash('sha256').update(bytes).digest('hex')}});
+ }});
+ const body={method:'clientPortalPublishedPdfFile',args:[company,company,company]};
+ assert.equal((await call(h.api,body)).status,401);
+ assert.equal(received.length,0);
+ const response=await call(h.api,{method:'agUnifiedLogin',args:['fixture@example.invalid','correct-password']});
+ const {token}=await response.json();
+ assert.match(token,/^[0-9a-f]{64}$/);
+ const download=await call(h.api,body,{token});
+ assert.equal(download.status,200);
+ assert.equal((await download.json()).base64,bytes.toString('base64'));
+ assert.deepEqual(received,[{subject,path:'/api/v1/companies/'+company+'/published-inspections/'+company+'/media/pdf/'+company}]);
+ assert.equal(h.log.some(x=>x.sql.includes('original_client_pdfs_v1($1::uuid,$2::uuid,$3::uuid)')),false);
+ await call(h.api,{method:'agLogout',args:[]},{token});
+ assert.equal((await call(h.api,body,{token})).status,401);
+ assert.equal(received.length,1);
+});
 
 test('client login issues an opaque session and reads only through the legacy read router',async()=>{
  const h=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'QA Cliente B'}});
