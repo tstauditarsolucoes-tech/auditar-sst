@@ -76,10 +76,17 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
   const list=Array.isArray(data?.companies)?data.companies:data?.company&&typeof data.company==='object'?[data.company]:[];
   const ids=[...new Set(list.map(c=>c?.id).filter(id=>typeof id==='string'&&uuidRe.test(id)))].slice(0,500);
   if(!ids.length)return response;
-  let configs;
-  try{configs=await transaction(subject,async q=>(await q('SELECT auditar_sst.original_panel_config_v1($1,NULL,$2::jsonb,NULL) AS result',['read_many',JSON.stringify(ids)])).rows[0]?.result?.configs);}catch{return response;}
-  if(!configs||typeof configs!=='object'||Array.isArray(configs))return response;
-  for(const c of list)if(c&&configs[c.id]&&typeof configs[c.id]==='object'&&!Array.isArray(configs[c.id]))c.panelConfig=configs[c.id];
+  // Each extra is optional: without its migration the catalog keeps the rest.
+  const extra=async(statement,args,key)=>{try{const r=await transaction(subject,async q=>(await q(statement,args)).rows[0]?.result?.[key]);return r&&typeof r==='object'&&!Array.isArray(r)?r:null;}catch{return null;}};
+  const configs=await extra('SELECT auditar_sst.original_panel_config_v1($1,NULL,$2::jsonb,NULL) AS result',['read_many',JSON.stringify(ids)],'configs');
+  // Agenda, documents, incidents and requests of the original modules.
+  const records=await extra('SELECT auditar_sst.original_management_record_v1($1,$2::uuid,$3::jsonb) AS result',['read_many',null,JSON.stringify(ids)],'records');
+  if(!configs&&!records)return response;
+  for(const c of list){
+   if(!c)continue;
+   if(configs&&configs[c.id]&&typeof configs[c.id]==='object'&&!Array.isArray(configs[c.id]))c.panelConfig=configs[c.id];
+   if(records&&records[c.id]&&typeof records[c.id]==='object'&&!Array.isArray(records[c.id]))c.managementRecords=records[c.id];
+  }
   return reply(200,data);
  };
  const session=(subject,mode,h,ttl=null)=>transaction(subject,async q=>(await q('SELECT auditar_sst.original_panel_session_v1($1,$2,$3::integer) AS result',[mode,h,ttl])).rows[0]?.result);

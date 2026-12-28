@@ -10,7 +10,8 @@ import {createPortalMediaRouter} from '../central_neon/portal-media-router.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE='https://panel.internal';
 const MAX_PHOTO_INSPECTIONS=60,MAX_REVIEW_COMPANIES=200;
-export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig','clientPortalAdminUsers','clientPortalAdminSaveClient']);
+export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig','clientPortalAdminUsers','clientPortalAdminSaveClient',
+ 'clientPortalAdminSaveManagementRecord','clientPortalSubmitRequest','clientPortalTreatmentInbox']);
 export const isPanelAction=method=>panelActionMethods.includes(method);
 // Only the evidence upload carries a photo; every other action stays small.
 export const panelActionMaxBytes=method=>method==='clientPortalSubmitEvidence'?1000000:4096;
@@ -81,6 +82,10 @@ export function createPanelActions({transaction,createMedia=null,firstAccessUrl=
    return {ok:true,inspectionId,fileId:file.fileId,filename:typeof r.filename==='string'?r.filename:'Relatorio_Auditar.pdf',mime:'application/pdf',base64:r.base64};
   };
   const need=(ok)=>{if(!ok)throw fail(400,'Solicitação inválida.');};
+  const mgmt=async(mode,companyId,payload)=>{
+   try{return await transaction(subject,async q=>(await q('SELECT auditar_sst.original_management_record_v1($1,$2::uuid,$3::jsonb) AS result',[mode,companyId,JSON.stringify(payload)])).rows[0]?.result);}
+   catch(e){if(e?.code==='22023')throw fail(400,'Confira os campos do registro.');if(e?.code==='23514')throw fail(429,'Limite diário de solicitações atingido.');throw sqlFailure(e);}
+  };
   const invite=async(mode,id,payload)=>{
    try{return await transaction(subject,async q=>(await q('SELECT auditar_sst.original_client_invite_v1($1,$2::uuid,$3::jsonb) AS result',[mode,id,payload===null?null:JSON.stringify(payload)])).rows[0]?.result);}
    catch(e){const m=['23505','22023','42501'].includes(e?.code)?inviteMessages[e?.message]:null;if(m)throw fail(m[0],m[1]);throw e?.code==='42883'?e:sqlFailure(e);}
@@ -116,6 +121,27 @@ export function createPanelActions({transaction,createMedia=null,firstAccessUrl=
     const r=await invite('edit_user',p.id,{name,companyId:p.companyId,active:p.active,permissions});
     if(r?.ok!==true)throw fail(503,'Central indisponível.');
     return {ok:true,id:p.id,message:'Acesso atualizado.'};
+   }
+   // Management records (agenda, documents, incidents, requests) and the treatment inbox (20261228).
+   case 'clientPortalAdminSaveManagementRecord':{
+    const p=a&&typeof a==='object'&&!Array.isArray(a)?a:{},keys=['companyId','description','dueDate','id','priority','status','title','type'];
+    need(args.length===1&&Object.keys(p).sort().join()===keys.join()&&keys.every(k=>typeof p[k]==='string')&&uuid.test(p.companyId)&&p.title.length<=200&&p.description.length<=4000&&p.status.length<=60);
+    const {companyId,...record}=p;
+    const r=await mgmt('save',companyId,record);
+    if(r?.ok!==true||!uuid.test(r.id??''))throw fail(503,'Central indisponível.');
+    return {ok:true,id:r.id,message:'Registro salvo.'};
+   }
+   case 'clientPortalSubmitRequest':{
+    need(args.length===4&&uuid.test(a??'')&&typeof b==='string'&&b.length<=200&&typeof c3==='string'&&c3.length<=4000&&['normal','alta'].includes(d));
+    const r=await mgmt('request',a,{title:b,description:c3,priority:d});
+    if(r?.ok!==true)throw fail(503,'Central indisponível.');
+    return {ok:true,message:'Solicitação enviada à Auditar.'};
+   }
+   case 'clientPortalTreatmentInbox':{
+    need(args.length===1&&uuid.test(a??''));
+    const r=await sql('SELECT auditar_sst.treatment_inbox_v1($1::uuid) AS result',[a]);
+    if(r?.ok!==true||!Array.isArray(r.threads))throw fail(503,'Central indisponível.');
+    return r;
    }
    case 'clientPortalCompanyLogo':
     need(args.length===1&&uuid.test(a??''));

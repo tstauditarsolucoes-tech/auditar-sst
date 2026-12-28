@@ -265,3 +265,39 @@ test('client access: invitation by e-mail, edit of an existing client and the li
 test('client form patch fails closed when the original panel changes',()=>{
  assert.throws(()=>patchClientAccessForm({html:'<html></html>',js:'x'}),/client_form_patch_failed/);
 });
+
+test('management records, client requests and the treatment inbox call fixed functions with validated arguments',async()=>{
+ const calls=[];let fault=null;
+ const transaction=async(subject,cb)=>cb(async(sql,args=[])=>{
+  calls.push({subject,sql,args});if(fault)throw fault;
+  if(sql.includes('original_management_record_v1($1,$2::uuid,$3::jsonb)'))return {rows:[{result:{ok:true,id:K}}]};
+  if(sql.includes('treatment_inbox_v1($1::uuid)'))return {rows:[{result:{ok:true,companyId:C,threads:[{topicId:'GERAL',title:'Comunicação geral',status:'Aguardando Auditar'}],summary:{awaitingAuditar:1,awaitingClient:0,overdue:0}}}]};
+  throw Error('unexpected statement');
+ });
+ const h={run:createPanelActions({transaction})};
+ for(const m of ['clientPortalAdminSaveManagementRecord','clientPortalSubmitRequest','clientPortalTreatmentInbox'])assert.equal(isPanelAction(m),true,m);
+ const record={id:'',companyId:C,type:'document',title:'PGR',description:'Programa de gerenciamento de riscos',status:'vigente',priority:'media',dueDate:'2027-03-01'};
+ const saved=await run(h,'clientPortalAdminSaveManagementRecord',[record]);
+ assert.deepEqual(saved,{ok:true,id:K,message:'Registro salvo.'});
+ let c=calls.at(-1);assert.equal(c.subject,SUB);assert.deepEqual(c.args.slice(0,2),['save',C]);
+ assert.deepEqual(JSON.parse(c.args[2]),{id:'',type:'document',title:'PGR',description:'Programa de gerenciamento de riscos',status:'vigente',priority:'media',dueDate:'2027-03-01'});
+ const sent=await run(h,'clientPortalSubmitRequest',[C,'Preciso de treinamento','NR-35','alta']);
+ assert.deepEqual(sent,{ok:true,message:'Solicitação enviada à Auditar.'});
+ c=calls.at(-1);assert.deepEqual(c.args.slice(0,2),['request',C]);assert.deepEqual(JSON.parse(c.args[2]),{title:'Preciso de treinamento',description:'NR-35',priority:'alta'});
+ const inbox=await run(h,'clientPortalTreatmentInbox',[C]);
+ assert.equal(inbox.ok,true);assert.equal(inbox.threads[0].topicId,'GERAL');assert.deepEqual(inbox.summary,{awaitingAuditar:1,awaitingClient:0,overdue:0});
+ assert.deepEqual(calls.at(-1).args,[C]);
+ const before=calls.length;
+ for(const bad of [{...record,companyId:'x'},{...record,extra:'1'},{...record,title:7},{...record,description:'d'.repeat(4001)}])
+  await rejects(run(h,'clientPortalAdminSaveManagementRecord',[bad]),400);
+ await rejects(run(h,'clientPortalSubmitRequest',[C,'Assunto','Texto']),400);
+ await rejects(run(h,'clientPortalSubmitRequest',['x','Assunto','Texto','normal']),400);
+ await rejects(run(h,'clientPortalTreatmentInbox',[C,'extra']),400);
+ assert.equal(calls.length,before);
+ fault=Object.assign(Error('request limit'),{code:'23514'});
+ await rejects(run(h,'clientPortalSubmitRequest',[C,'Assunto','Texto','normal']),429,/Limite diário/);
+ fault=Object.assign(Error('invalid record'),{code:'22023'});
+ await rejects(run(h,'clientPortalAdminSaveManagementRecord',[record]),400,/Confira os campos/);
+ fault=Object.assign(Error('forbidden'),{code:'42501'});
+ await rejects(run(h,'clientPortalTreatmentInbox',[C]),403);
+});

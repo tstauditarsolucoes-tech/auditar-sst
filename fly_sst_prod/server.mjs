@@ -27,13 +27,14 @@ export async function productionDatabaseState(env,Pool){
   const {transaction}=createSstDatabase(pool);
   const result=await transaction('',async q=>(await q(`
    SELECT current_database()='neondb' AS database_ok,
-    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1'))=91 AS tables_ok,
+    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1'))=91 AS tables_ok,
     ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
@@ -42,6 +43,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=150
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
@@ -51,6 +53,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
@@ -61,6 +64,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=152
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
@@ -84,9 +88,19 @@ export async function productionDatabaseState(env,Pool){
        FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')),false)
       AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_client_invites_v1'),'SELECT,INSERT,UPDATE,DELETE')
       AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_client_invites_v1'),'SELECT,INSERT,UPDATE,DELETE')
-     ELSE false END) AS client_invite_ok
+     ELSE false END) AS client_invite_ok,
+    -- Optional management records and treatment inbox (20261228): all absent, or all present and private.
+    (CASE WHEN to_regclass('auditar_sst.original_management_records_v1') IS NULL AND to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)') IS NULL
+       AND to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)') IS NULL THEN true
+     WHEN to_regclass('auditar_sst.original_management_records_v1') IS NOT NULL AND to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)') IS NOT NULL
+       AND to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)') IS NOT NULL THEN
+      coalesce((SELECT bool_and(prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE'))
+       FROM pg_proc WHERE oid IN (to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)'),to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)'))),false)
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_management_records_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_management_records_v1'),'SELECT,INSERT,UPDATE,DELETE')
+     ELSE false END) AS management_ok
   `)).rows[0]);
-  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok'].every(k=>result?.[k]===true))return 'blocked';
+  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok'].every(k=>result?.[k]===true))return 'blocked';
   if(env.SST_TECH_WEB_ENROLL_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`
     SELECT coalesce((SELECT prosecdef

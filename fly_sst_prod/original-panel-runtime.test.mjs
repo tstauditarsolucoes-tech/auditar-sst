@@ -88,6 +88,7 @@ function harness({clientProfile,device,limit=true,loginSubject=subject,configMis
   if(sql.includes('original_global_agenda_v1'))return {rows:[{result:{ok:true,items:[]}}]};
   if(sql.includes('original_panel_archive_change_v1'))return {rows:[{result:{ok:true,archived:args[1],changed:true}}]};
   if(sql.includes('original_visible_catalog_v1(NULL,false)'))return {rows:[{result:{ok:true,companies:[{id:company,name:'B'},{id:'not-a-uuid'}]}}]};
+  if(sql.includes('original_management_record_v1(')){if(configMissing)throw Object.assign(Error('missing'),{code:'42883'});return {rows:[{result:{ok:true,records:{[company]:{agenda:[{id:company,title:'Reunião CIPA'}],documents:[],incidents:[],requests:[]}}}}]};}
   if(sql.includes('original_panel_config_v1(')){if(configMissing)throw Object.assign(Error('missing'),{code:'42883'});return {rows:[{result:{ok:true,configs:{[company]:{audience:'diretoria',modules:{cipa:false},home:{},highlights:[],order:[]}}}}]};}
   throw Error('unexpected sql '+sql);
  });
@@ -136,7 +137,7 @@ test('client login issues an opaque session and reads only through the legacy re
  // A client cannot use an Auditar-admin read.
  assert.equal((await call(h.api,{method:'clientPortalGlobalAgenda',args:['2026-12-01','2026-12-31']},{token:d.token})).status,403);
  // Functions without a mapping stay closed.
- assert.equal((await call(h.api,{method:'clientPortalAdminSaveManagementRecord',args:[]},{token:d.token})).status,404);
+ assert.equal((await call(h.api,{method:'agGroupRollup',args:[]},{token:d.token})).status,404);
  assert.equal((await call(h.api,{method:'clientPortalAdminSaveClient',args:[]},{token:d.token})).status,400);
  const out=await call(h.api,{method:'clientPortalLogout',args:[]},{token:d.token});assert.equal(out.status,200);
  assert.equal(h.sessions.size,0);
@@ -216,7 +217,7 @@ test('write actions run with the session subject; only the evidence upload may b
  assert.equal(smallOnly.status,400);assert.equal((await smallOnly.json()).message,'Solicitação inválida.');
 });
 
-test('catalog reads carry the saved panel configuration when it exists',async()=>{
+test('catalog reads carry the saved panel configuration and management records when they exist',async()=>{
  for(const configMissing of [false,true]){
   const h=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'QA Cliente B'},configMissing});
   const {token}=await (await call(h.api,{method:'agUnifiedLogin',args:['cliente@example.com','correct-password']})).json();
@@ -226,6 +227,10 @@ test('catalog reads carry the saved panel configuration when it exists',async()=
   assert.equal(d.ok,true);assert.equal(d.companies.length,2);
   if(configMissing)assert.equal(d.companies[0].panelConfig,undefined);
   else assert.deepEqual(d.companies[0].panelConfig,{audience:'diretoria',modules:{cipa:false},home:{},highlights:[],order:[]});
+  if(configMissing)assert.equal(d.companies[0].managementRecords,undefined);
+  else assert.deepEqual(d.companies[0].managementRecords,{agenda:[{id:company,title:'Reunião CIPA'}],documents:[],incidents:[],requests:[]});
+  const records=h.log.find(x=>x.sql.includes('original_management_record_v1('));
+  assert.deepEqual(records.args,['read_many',null,JSON.stringify([company])]);assert.equal(records.sub,subject);
   const many=h.log.find(x=>x.sql.includes('original_panel_config_v1('));
   assert.deepEqual(many.args,['read_many',JSON.stringify([company])]);assert.equal(many.sub,subject);
  }
