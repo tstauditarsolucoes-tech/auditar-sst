@@ -8,6 +8,7 @@ name: SST - prepare original candidate for Fly homologation
 # signatures) follow the account between devices (SST_TECH_DOCUMENTS_SYNC).
 # 28/12: Minha CIPA — the technician creates mandates and invites members; the
 # same web app opens the member entry at /minha-cipa (SST_CIPA_MEMBER_*).
+# Build 28/12 (Minha CIPA): checked first by check-minha-cipa-fly.yml (run 52374396249).
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
