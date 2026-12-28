@@ -133,3 +133,22 @@ test('browser navigation accepts root, trailing slash and query only for enabled
  try{for(const path of ['/','/cliente/','/primeiro-acesso?from=app'])assert.equal((await fetch('http://127.0.0.1:'+disabled.address().port+path)).status,404);}
  finally{await new Promise(r=>disabled.close(r));}
 });
+
+test('every readiness probe statement has balanced parentheses',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const src=readFileSync(new URL('./server.mjs',import.meta.url),'utf8');
+ const body=src.slice(src.indexOf('export async function productionDatabaseState'),src.indexOf('export function makeProductionServer'));
+ const statements=[...body.matchAll(/await q\(`([\s\S]*?)`[,)]/g)].map(m=>m[1]);
+ assert.ok(statements.length>=8);
+ for(const app of ['true','false'])for(const s of statements){
+  const sql=s.replaceAll("${APP==='auditar-sst-qa'}",app);
+  assert.equal(sql.includes('${'),false,'unexpected interpolation');
+  let depth=0,quoted=false;
+  for(const ch of sql){
+   if(ch==="'")quoted=!quoted;
+   else if(!quoted&&ch==='(')depth++;
+   else if(!quoted&&ch===')'){depth--;assert.ok(depth>=0,'closing parenthesis without opening: '+sql.slice(0,80));}
+  }
+  assert.equal(quoted,false);assert.equal(depth,0,'unbalanced statement: '+sql.slice(0,80));
+ }
+});

@@ -34,14 +34,14 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
-       CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END)))=149
+       CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
-       CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END)))=150
+       CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=150
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
@@ -49,7 +49,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
-       CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END)))=151
+       CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
          AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
@@ -58,7 +58,7 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_publication_media_v1(uuid,uuid,text,text,uuid,text,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_panel_config_v1(text,uuid,jsonb,uuid)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.original_panel_config_valid_v1(jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
-       CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END)))=152
+       CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=152
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
          AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL
          AND to_regprocedure('auditar_sst.original_company_create_web_v1(text,text,text,text,text)') IS NOT NULL)) AS functions_ok,
