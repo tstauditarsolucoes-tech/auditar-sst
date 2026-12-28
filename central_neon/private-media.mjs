@@ -14,7 +14,7 @@ export const MAX_MEDIA_BYTES=3*1024*1024;
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const err=(status,code)=>({status,data:{ok:false,error:code},headers:{'Cache-Control':'no-store'}});
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
-function validScope(s){
+export function validScope(s){
  return s&&typeof s.companyId==='string'&&uuid.test(s.companyId)&&
   typeof s.recordId==='string'&&id.test(s.recordId)&&
   typeof s.assetId==='string'&&uuid.test(s.assetId)&&
@@ -27,7 +27,7 @@ function signature(bytes,mime){
  if(mime==='application/pdf')return bytes.length>=5&&bytes.toString('ascii',0,5)==='%PDF-';
  return false;
 }
-function validContent(kind,mime,bytes,expectedSha){
+export function validContent(kind,mime,bytes,expectedSha){
  return types[kind].includes(mime)&&Buffer.isBuffer(bytes)&&bytes.length>0&&
   bytes.length<=MAX_MEDIA_BYTES&&typeof expectedSha==='string'&&digest.test(expectedSha)&&
   signature(bytes,mime)&&timingSafeEqual(Buffer.from(sha(bytes),'hex'),Buffer.from(expectedSha,'hex'));

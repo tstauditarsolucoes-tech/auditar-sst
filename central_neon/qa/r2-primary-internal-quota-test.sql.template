@@ -1,0 +1,21 @@
+DO $suite$ DECLARE c uuid:='edc46cd9-3b25-4b80-9a01-21218d7def89'; r text:='qa-20261228-2f7e7695-9632-427a-afb8-0a4fe191af6c'; staff text; x jsonb; n_before bigint; passed boolean:=false;
+BEGIN
+ SELECT count(*) INTO n_before FROM auditar_sst.private_media_pilot_v1;
+ SELECT t.auth_subject INTO STRICT staff FROM auditar_sst.memberships m JOIN auditar_sst.identities t ON t.id=m.identity_id WHERE m.company_id=c AND m.role='auditar_admin' AND m.active AND t.active;
+ BEGIN
+ EXECUTE $migration$-- INSERT PRIMARY MIGRATION PREFIX HERE$migration$;
+ PERFORM set_config('auditar.subject',staff,true);
+ x:=auditar_sst.r2_primary_internal_v1(c,r,'photo','85000000-0000-4000-8000-000000001230','image/jpeg',repeat('a',64),4,'reserve');
+ IF x->>'verified' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'photo reservation'; END IF;
+ x:=auditar_sst.r2_primary_internal_v1(c,r,'signature','85000000-0000-4000-8000-000000001231','image/png',repeat('a',64),8,'reserve');
+ IF x->>'verified' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'signature reservation'; END IF;
+ BEGIN
+ FOR j IN 1..11 LOOP
+  PERFORM auditar_sst.r2_primary_internal_v1(c,r,'pdf',('85000000-0000-4000-8000-'||lpad((2000+j)::text,12,'0'))::uuid,'application/pdf',repeat('d',64),3145728,'reserve');
+ END LOOP;
+ RAISE EXCEPTION 'quota was not enforced';
+ EXCEPTION WHEN SQLSTATE '54000' THEN NULL; END;
+ passed:=true; RAISE EXCEPTION 'intentional QA rollback' USING ERRCODE='P7777';
+ EXCEPTION WHEN SQLSTATE 'P7777' THEN NULL; END;
+ IF NOT passed OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='auditar_sst' AND table_name='private_media_pilot_v1' AND column_name='r2_size_bytes') OR (SELECT count(*) FROM auditar_sst.private_media_pilot_v1)<>n_before THEN RAISE EXCEPTION 'rollback failed'; END IF;
+END $suite$

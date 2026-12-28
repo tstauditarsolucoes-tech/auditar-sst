@@ -1,0 +1,64 @@
+DO $suite$
+DECLARE c uuid:='edc46cd9-3b25-4b80-9a01-21218d7def89'; other uuid:='2da52ca8-53b8-4df2-8588-c3812aa12b05';
+ i uuid:='42593c17-f8a3-44b3-9b17-37b500f5509a'; r text:='qa-20261228-2f7e7695-9632-427a-afb8-0a4fe191af6c';
+ aid uuid:='85000000-0000-4000-8000-000000001228'; absent uuid:='85000000-0000-4000-8000-000000001229';
+ b bytea:=convert_to('%PDF-1.4 synthetic QA only','UTF8'); h text:=encode(sha256(b),'hex'); n int:=octet_length(b);
+ staff text; client text; x jsonb; rows_before bigint; receipts_before bigint; completed boolean:=false;
+BEGIN
+ SELECT count(*) INTO rows_before FROM auditar_sst.private_media_pilot_v1;
+ SELECT count(*) INTO receipts_before FROM auditar_sst.r2_shadow_receipts_v1;
+ SELECT t.auth_subject INTO STRICT staff FROM auditar_sst.memberships m JOIN auditar_sst.identities t ON t.id=m.identity_id WHERE m.company_id=c AND m.role='auditar_admin' AND m.active AND t.active;
+ SELECT t.auth_subject INTO STRICT client FROM auditar_sst.memberships m JOIN auditar_sst.identities t ON t.id=m.identity_id WHERE m.company_id=c AND m.role='client' AND m.active AND t.active;
+ BEGIN
+ EXECUTE $migration$
+-- INSERT MIGRATION BODY HERE IN TEST HARNESS
+$migration$;
+ IF has_function_privilege('public','auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)','EXECUTE') OR NOT has_function_privilege('auditar_sst_api','auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)','EXECUTE') THEN RAISE EXCEPTION 'grant check'; END IF;
+ PERFORM set_config('auditar.subject',staff,true);
+ BEGIN
+ PERFORM auditar_sst.r2_primary_internal_v1(other,r,'pdf',aid,'application/pdf',h,n,'reserve');
+ RAISE EXCEPTION 'cross-company allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+ PERFORM auditar_sst.r2_primary_internal_v1(c,r,'pdf',absent,'application/pdf',h,n,'record_verified');
+ RAISE EXCEPTION 'verification without reservation'; EXCEPTION WHEN check_violation THEN NULL; END;
+ x:=auditar_sst.r2_primary_internal_v1(c,r,'pdf',aid,'application/pdf',h,n,'reserve');
+ IF x->>'created' IS DISTINCT FROM 'true' OR x->>'verified' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'reservation invalid'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM auditar_sst.private_media_pilot_v1 WHERE company_id=c AND record_id=r AND kind='pdf' AND asset_id=aid AND data IS NULL AND r2_size_bytes=n) THEN RAISE EXCEPTION 'bytes not metadata-only'; END IF;
+ x:=auditar_sst.r2_primary_internal_v1(c,r,'pdf',aid,'application/pdf',h,n,'reserve');
+ IF x->>'created' IS DISTINCT FROM 'false' OR x->>'verified' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'reservation retry invalid'; END IF;
+ BEGIN
+ PERFORM auditar_sst.r2_primary_internal_v1(c,r,'pdf',aid,'application/pdf',repeat('b',64),n,'reserve');
+ RAISE EXCEPTION 'conflict accepted'; EXCEPTION WHEN unique_violation THEN NULL; END;
+ BEGIN
+ PERFORM auditar_sst.r2_shadow_receipt_v1(c,'internal',r,aid,NULL,'pdf','record_verified',h,n);
+ RAISE EXCEPTION 'legacy verification accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+ PERFORM auditar_sst.original_publication_media_v1(c,i,r,'pdf',aid,'share',h);
+ RAISE EXCEPTION 'pending publication accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ IF auditar_sst.private_media_get_v1(c,r,'pdf',aid) IS NOT NULL THEN RAISE EXCEPTION 'pending raw read'; END IF;
+ PERFORM set_config('auditar.subject',client,true);
+ BEGIN
+ PERFORM auditar_sst.r2_primary_internal_v1(c,r,'pdf',aid,'application/pdf',h,n,'record_verified');
+ RAISE EXCEPTION 'client verification accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('auditar.subject',staff,true);
+ -- Simulated R2 verification ONLY inside rolled-back SQL test.
+ x:=auditar_sst.r2_primary_internal_v1(c,r,'pdf',aid,'application/pdf',h,n,'record_verified');
+ IF x->>'verified' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'not verified'; END IF;
+ x:=auditar_sst.original_publication_media_v1(c,i,r,'pdf',aid,'share',h);
+ IF x->>'shared' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'share failed'; END IF;
+ PERFORM set_config('auditar.subject',client,true);
+ x:=auditar_sst.r2_shadow_receipt_v1(c,'portal',i::text,aid,NULL,'pdf','recover',NULL,NULL);
+ IF x->>'verified' IS DISTINCT FROM 'true' OR x->>'size' IS DISTINCT FROM n::text OR x->>'sha256' IS DISTINCT FROM h THEN RAISE EXCEPTION 'client recovery failed'; END IF;
+ PERFORM set_config('auditar.subject',staff,true);
+ x:=auditar_sst.original_publication_media_v1(c,i,r,'pdf',aid,'unshare',NULL);
+ IF x->>'shared' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'unshare failed'; END IF;
+ IF NOT auditar_sst.r2_primary_internal_restore_v1(c,r,'pdf',aid,b) THEN RAISE EXCEPTION 'restore failed'; END IF;
+ x:=auditar_sst.private_media_get_v1(c,r,'pdf',aid);
+ IF decode(x->>'base64','base64') IS DISTINCT FROM b THEN RAISE EXCEPTION 'raw restore failed'; END IF;
+
+ completed:=true;
+ RAISE EXCEPTION 'intentional QA rollback' USING ERRCODE='P7777';
+ EXCEPTION WHEN SQLSTATE 'P7777' THEN NULL;
+ END;
+ IF NOT completed OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='auditar_sst' AND table_name='private_media_pilot_v1' AND column_name='r2_size_bytes') OR (SELECT count(*) FROM auditar_sst.private_media_pilot_v1)<>rows_before OR (SELECT count(*) FROM auditar_sst.r2_shadow_receipts_v1)<>receipts_before THEN RAISE EXCEPTION 'rollback check failed'; END IF;
+END $suite$
