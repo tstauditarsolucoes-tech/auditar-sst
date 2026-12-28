@@ -3,6 +3,7 @@ name: SST - check technical documents sync (Web and native variants)
 # original source with the Web patch chain (and, separately, the native
 # variant), then analyzes the changed files and runs the sync tests.
 # No build, deployment, secret, database or release branch change.
+# Run 1 (28/12): first check of the technical documents patch.
 on:
   push:
     branches: ['qa/sst-tech-docs-check-20261228']
