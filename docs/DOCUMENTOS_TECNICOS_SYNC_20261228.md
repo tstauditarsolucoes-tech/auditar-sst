@@ -48,6 +48,9 @@ Regras de segurança dos dados:
 - Chave no R2: `companies/<empresa>/technical-documents/<técnico>/<sha256>.(png|jpg)`.
 - Prontidão: aceita os objetos ausentes, ou presentes com permissões privadas.
 - Publicado: deploy 2563804 (commit `72a80b1a`), saúde 200, banco e R2 `ready`.
+- Web com a sincronização: run 52367648528 (build `28272456`, 9 testes do
+  motor), release `8382d51e`, deploy 2563885. `main.dart.js` servido confere
+  com o manifesto e contém o cliente dos documentos técnicos.
 
 ## App original (patch `tools/patch_original_technical_documents_sync_v1.py`)
 
@@ -77,6 +80,7 @@ Regras de segurança dos dados:
 
 - Homologar pelo técnico: abrir uma APR no celular, continuar no PC, arquivar
   uma visita com foto e conferir no outro aparelho.
-- Android e Windows: o patch aplica e compila na variante nativa, mas as
-  versões instaladas só recebem a sincronização numa nova compilação nativa
-  de homologação.
+- Android e Windows: compilação nativa de homologação apontando para o Fly QA
+  (`.github/workflows/build-sst-native-fly-qa.yml`, ramo
+  `qa/sst-native-fly-20261228`, pacote `br.com.auditar.auditar_sst.flyqa`, ao
+  lado dos apps instalados). Run 52370019314 em andamento.
