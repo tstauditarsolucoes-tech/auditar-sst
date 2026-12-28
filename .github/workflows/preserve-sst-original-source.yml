@@ -1,0 +1,34 @@
+name: SST - preserve original app source checkpoint
+# The original app source used by every homologation build (artifact
+# 17621877070, SHA-256 below) expires on 2026-12-30. This job only copies that
+# exact file into a new artifact kept for 90 days. No build, deployment,
+# secret, database or production change. Runs once, on a push of this file to
+# the branch below.
+on:
+  push:
+    branches: ['qa/sst-preserve-original-source-20261228']
+    paths:
+      - '.github/workflows/preserve-sst-original-source.yml'
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Download and verify the exact checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api /repos/$GITHUB_REPOSITORY/actions/artifacts/17621877070/zip > outer.zip
+          echo "9896df9b62f98258a37cda9934faaa267b7b289b79c374fd1ae618280d19c29a  outer.zip" | sha256sum -c
+          mkdir keep && cp outer.zip keep/source-checkpoint-17621877070.zip
+          (cd keep && sha256sum source-checkpoint-17621877070.zip > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sst-original-source-checkpoint-17621877070-preserved
+          path: keep/
+          retention-days: 90
+          if-no-files-found: error
