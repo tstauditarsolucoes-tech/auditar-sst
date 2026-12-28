@@ -23,7 +23,7 @@ test('primary R2 readiness requires the exact QA app, both functions and private
      if(sql.includes('tables_ok')){
       assert.match(sql,/r2_primary_internal_v1/);assert.match(sql,/r2_primary_internal_restore_v1/);
       assert.ok(sql.includes(APP==='auditar-sst-qa'?'CASE WHEN true':'CASE WHEN false'));
-      return {rows:[{database_ok:true,tables_ok:true,functions_ok:functionsOk,panel_config_ok:true}]};
+      return {rows:[{database_ok:true,tables_ok:true,functions_ok:functionsOk,panel_config_ok:true,client_invite_ok:true}]};
      }
      if(sql.includes('receipt_private'))return {rows:[{receipt_private:true}]};
      if(sql.includes('primary_media_permissions')){probes++;assert.match(sql,/count\(\*\)=2/);assert.match(sql,/attname='r2_size_bytes'/);assert.match(sql,/NOT has_table_privilege\('public'/);return {rows:[{primary_media_permissions:permitted}]};}

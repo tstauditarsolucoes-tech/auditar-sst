@@ -54,8 +54,8 @@
   try{
    const r=await fetch('/api/v1/auth/first-access/'+operation,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({email:$('email').value,...data}),cache:'no-store',credentials:'omit',redirect:'error'});
    const d=await r.json();
-   if(r.ok&&d.ok){info(success);return true;}
-   const messages={first_access_unavailable:'Primeiro acesso não disponível para esta conta. Confirme o e-mail ou procure a Auditar.',too_many_attempts:'Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.',invalid_code:'Confira o código digitado.',invalid_password:'Use uma senha de 12 a 128 caracteres.',code_or_password_rejected:'Código inválido ou expirado, ou senha não aceita. Solicite um novo código.',provider_unavailable:'Não foi possível confirmar esta operação. Tente novamente em instantes.'};
+   if(r.ok&&d.ok){info(typeof success==='function'?success(d):success);return true;}
+   const messages={confirm_email_first:'Comece pela etapa 1: envie e confirme o código de confirmação do e-mail.',first_access_unavailable:'Primeiro acesso não disponível para esta conta. Confirme o e-mail ou procure a Auditar.',too_many_attempts:'Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.',invalid_code:'Confira o código digitado.',invalid_password:'Use uma senha de 12 a 128 caracteres.',code_or_password_rejected:'Código inválido ou expirado, ou senha não aceita. Solicite um novo código.',provider_unavailable:'Não foi possível confirmar esta operação. Tente novamente em instantes.'};
    info(messages[d.error]||'Não foi possível concluir. Confira os dados.',true);
   }catch{info('Não foi possível conectar ao servidor. Tente novamente.',true);}
   finally{busy=false;buttons.forEach(b=>b.disabled=false);}
@@ -66,7 +66,7 @@
  $('passwordCode').onclick=()=>run('password-code',{},'Solicitação aceita. Confira o novo código no e-mail.');
  $('passwordForm').onsubmit=async e=>{e.preventDefault();
   if($('newPassword').value!==$('confirmPassword').value){info('As senhas não são iguais.',true);return;}
-  if(await run('set-password',{otp:$('passwordOtp').value,password:$('newPassword').value},'Senha definida. Se o e-mail já estiver confirmado, avise a Auditar para concluir a ativação.')){
+  if(await run('set-password',{otp:$('passwordOtp').value,password:$('newPassword').value},d=>d.accepted===true?'Acesso liberado! Entre no Painel do Cliente com este e-mail e a nova senha.':d.accepted===false?'Senha definida, mas o acesso ainda não foi liberado. Confirme o e-mail na etapa 1 e repita a etapa 2, ou procure a Auditar.':'Senha definida. Se o e-mail já estiver confirmado, avise a Auditar para concluir a ativação.')){
    $('passwordOtp').value='';$('newPassword').value='';$('confirmPassword').value='';
   }
  };

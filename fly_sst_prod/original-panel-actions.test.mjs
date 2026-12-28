@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {createPanelActions,isPanelAction,panelActionMaxBytes,patchEvidencePhotoUpload,PanelActionError} from './original-panel-actions.mjs';
+import {createPanelActions,isPanelAction,panelActionMaxBytes,patchEvidencePhotoUpload,patchClientAccessForm,PanelActionError} from './original-panel-actions.mjs';
 import {createClientPanelStage} from './client-panel-runtime.mjs';
 import {APP,ENVIRONMENT,BRANCH,EPOCH} from './config.mjs';
 
@@ -199,4 +199,69 @@ test('panel configuration: read, save and copy per company; groups are not yet a
  assert.equal((await run(h,'clientPortalAdminCopyPanelConfig',[C,F])).ok,true);
  assert.deepEqual(h.calls.at(-1).args,['copy',C,F]);
  await rejects(run(h,'clientPortalAdminCopyPanelConfig',[C,C]),400);
+});
+
+test('client access: invitation by e-mail, edit of an existing client and the list with pending invitations',async()=>{
+ const U='66666666-6666-4666-8666-666666666666';
+ const perms={indicadores:true,naoConformidades:true,acoesCorretivas:true,relatorios:true,enviarEvidencia:false,tratativas:false};
+ const users=[{id:U,name:'Cliente B',email:'b@empresa.com',username:'b',active:true,role:'cliente',clientPermissions:perms,companyIds:[C]}];
+ const invites=[{id:K,name:'Novo Cliente',email:'novo@empresa.com',companyId:C,active:true,permissions:perms,expiresAt:'2027-01-11T12:00:00Z',expired:false}];
+ const calls=[];let fault=null,missing=false;
+ const transaction=async(subject,cb)=>cb(async(sql,args=[])=>{
+  calls.push({subject,sql,args});
+  if(sql.includes('legacy_client_users()'))return {rows:[{result:users}]};
+  if(sql.includes('original_client_invite_v1($1,$2::uuid,$3::jsonb)')){
+   if(missing)throw Object.assign(Error('function does not exist'),{code:'42883'});
+   if(fault)throw fault;
+   const [mode,id,payload]=args;
+   if(mode==='list')return {rows:[{result:{ok:true,invites}}]};
+   if(mode==='save')return {rows:[{result:{ok:true,id:id??K,status:'pending',email:JSON.parse(payload).email}}]};
+   if(mode==='edit_user')return {rows:[{result:{ok:true,id}}]};
+  }
+  throw Error('unexpected statement');
+ });
+ const h={run:createPanelActions({transaction})};
+ assert.equal(isPanelAction('clientPortalAdminUsers'),true);assert.equal(isPanelAction('clientPortalAdminSaveClient'),true);
+ const list=await run(h,'clientPortalAdminUsers',[]);
+ assert.deepEqual(list,{ok:true,users:[users[0],{id:'convite:'+K,name:'Novo Cliente',email:'novo@empresa.com',username:'novo@empresa.com',active:true,role:'cliente',clientPermissions:perms,companyIds:[C],pending:true,expired:false}]});
+ assert.ok(calls.every(c=>c.subject===SUB));
+ missing=true;
+ assert.deepEqual(await run(h,'clientPortalAdminUsers',[]),{ok:true,users});
+ missing=false;
+ // New invitation: e-mail normalised, no password, fixed SQL arguments.
+ const saved=await run(h,'clientPortalAdminSaveClient',[{id:'',name:' Novo Cliente ',email:' Novo@Empresa.com ',companyId:C,active:true,clientPermissions:perms}]);
+ assert.equal(saved.ok,true);assert.equal(saved.id,'convite:'+K);
+ assert.match(saved.message,/novo@empresa\.com/);assert.match(saved.message,/https:\/\/auditar-sst-qa\.fly\.dev\/primeiro-acesso/);
+ let c=calls.at(-1);assert.deepEqual(c.args.slice(0,2),['save',null]);
+ assert.deepEqual(JSON.parse(c.args[2]),{name:'Novo Cliente',email:'novo@empresa.com',companyId:C,active:true,permissions:perms});
+ // A pending invitation is edited by its own id.
+ await run(h,'clientPortalAdminSaveClient',[{id:'convite:'+K,name:'Novo Cliente',email:'novo@empresa.com',companyId:C,active:false,clientPermissions:perms}]);
+ c=calls.at(-1);assert.deepEqual(c.args.slice(0,2),['save',K]);assert.equal(JSON.parse(c.args[2]).active,false);
+ // An existing client keeps the e-mail; name, active and permissions change.
+ const edited=await run(h,'clientPortalAdminSaveClient',[{id:U,name:'Cliente B',email:'ignorado@empresa.com',companyId:C,active:false,clientPermissions:{...perms,tratativas:true}}]);
+ assert.equal(edited.message,'Acesso atualizado.');
+ c=calls.at(-1);assert.deepEqual(c.args.slice(0,2),['edit_user',U]);
+ assert.deepEqual(JSON.parse(c.args[2]),{name:'Cliente B',companyId:C,active:false,permissions:{...perms,tratativas:true}});
+ // Invalid requests never reach the database.
+ const before=calls.length;
+ for(const bad of [
+  {id:'',name:'Novo Cliente',email:'sem-arroba',companyId:C,active:true,clientPermissions:perms},
+  {id:'',name:'Novo Cliente',email:'a@b.com',companyId:C,active:true,clientPermissions:{indicadores:true}},
+  {id:'',name:'Novo Cliente',email:'a@b.com',companyId:C,active:true,clientPermissions:perms,password:'x'},
+  {id:'convite:nao-e-uuid',name:'Novo Cliente',email:'a@b.com',companyId:C,active:true,clientPermissions:perms},
+  {id:'',name:'No',email:'a@b.com',companyId:C,active:true,clientPermissions:perms},
+  {id:'',name:'Novo Cliente',email:'a@b.com',companyId:'x',active:'sim',clientPermissions:perms}
+ ])await rejects(run(h,'clientPortalAdminSaveClient',[bad]),400);
+ await rejects(run(h,'clientPortalAdminUsers',['extra']),400);
+ assert.equal(calls.length,before+0);
+ // Database refusals become clear messages.
+ const save=()=>run(h,'clientPortalAdminSaveClient',[{id:'',name:'Novo Cliente',email:'a@b.com',companyId:C,active:true,clientPermissions:perms}]);
+ fault=Object.assign(Error('registration unavailable'),{code:'23505'});await rejects(save(),409,/já tem acesso/);
+ fault=Object.assign(Error('company change unavailable'),{code:'22023'});await rejects(save(),400,/trocar a empresa/);
+ fault=Object.assign(Error('company scope unavailable'),{code:'42501'});await rejects(save(),403);
+ fault=Object.assign(Error('boom'),{code:'08006'});await rejects(save(),503);
+});
+
+test('client form patch fails closed when the original panel changes',()=>{
+ assert.throws(()=>patchClientAccessForm({html:'<html></html>',js:'x'}),/client_form_patch_failed/);
 });

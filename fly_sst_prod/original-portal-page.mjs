@@ -29,8 +29,19 @@ export const loadOriginalPortalPage=(admin=false,firstAccess=false,qaFirstAccess
  }
  return originalPortalPage(html);
 };
-export const loadFirstAccessPage=(qa=false)=>{
+const replaceEach=(html,pairs)=>pairs.reduce((out,[from,to])=>{if(out.split(from).length!==2)throw Error('first_access_page_changed');return out.replace(from,to);},html);
+export const loadFirstAccessPage=(qa=false,clientInvites=false)=>{
  let html=readFileSync(new URL('./first-access.html',import.meta.url),'utf8');
+ // QA client invitations: the client confirms the e-mail the Auditar registered.
+ if(clientInvites)return originalPortalPage(replaceEach(html,[
+  ['Prévia de integração • Central ADM','Prévia de integração • Painel do Cliente'],
+  ['Primeiro acesso administrativo','Primeiro acesso do cliente'],
+  ['Use somente a conta pré-cadastrada pela Auditar.','Use o e-mail que a Auditar cadastrou para você: você recebe um código e cria a sua senha.'],
+  ['E-mail administrativo','E-mail cadastrado pela Auditar'],
+  ['O código será enviado pelo provedor de autenticação.','O código chega por e-mail (remetente Neon Auth); confira também o spam.'],
+  ['Depois de concluir as duas etapas, avise a Auditar para liberar seu perfil administrativo. A liberação não é automática.','Ao salvar a senha, o acesso é liberado na hora. Depois, entre no Painel do Cliente com este e-mail e a nova senha.'],
+  ['<a href="/cliente">Voltar ao painel</a>','<a href="/cliente">Entrar no Painel do Cliente</a>']
+ ]));
  if(qa)html=html.replace('Prévia de integração • Central ADM','Prévia de integração • Homologação')
   .replace('Primeiro acesso administrativo','Primeiro acesso de homologação')
   .replace('Use somente a conta pré-cadastrada pela Auditar.','Use somente uma conta fictícia pré-cadastrada para homologação.')

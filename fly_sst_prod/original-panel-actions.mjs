@@ -10,7 +10,7 @@ import {createPortalMediaRouter} from '../central_neon/portal-media-router.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE='https://panel.internal';
 const MAX_PHOTO_INSPECTIONS=60,MAX_REVIEW_COMPANIES=200;
-export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig']);
+export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig','clientPortalAdminUsers','clientPortalAdminSaveClient']);
 export const isPanelAction=method=>panelActionMethods.includes(method);
 // Only the evidence upload carries a photo; every other action stays small.
 export const panelActionMaxBytes=method=>method==='clientPortalSubmitEvidence'?1000000:4096;
@@ -20,8 +20,21 @@ const fail=(status,message)=>new PanelActionError(status,message);
 const routerMessages={forbidden:'Acesso não autorizado.',not_found:'Registro indisponível ou não publicado.',invalid_event:'Mensagem inválida.',invalid_request:'Solicitação inválida.',invalid_scope:'Solicitação inválida.',invalid_preferences:'Preferências inválidas.',invalid_role_preferences:'Esta opção não está disponível para o seu perfil.',verified_email_required:'Cadastre e confirme seu e-mail para receber avisos.',invalid_evidence:'Envio inválido. Confira a descrição e a fotografia.',invalid_description:'Descreva a correção realizada.',evidence_conflict_or_limit:'Este envio já foi registrado ou atingiu o limite.',operation_conflict:'Esta operação já foi registrada.',invalid_review:'Validação inválida.',share_limit:'Limite de arquivos atingido.'};
 const sqlFailure=e=>e instanceof PanelActionError?e:e?.code==='42501'?fail(403,'Acesso não autorizado.'):e?.code==='P0002'?fail(404,'Registro indisponível ou não publicado.'):['22023','22P02'].includes(e?.code)?fail(400,'Parâmetros inválidos.'):['54000','23514','23505'].includes(e?.code)?fail(409,'Limite atingido ou operação já registrada.'):fail(503,'Central indisponível.');
 const text=(v,max)=>typeof v==='string'&&v.length<=max?v:null;
+// Client access by e-mail invitation (20261228). The panel never sets a password:
+// the client confirms the e-mail and creates it in Primeiro acesso.
+const CLIENT_PERMISSION_KEYS=['indicadores','naoConformidades','acoesCorretivas','relatorios','enviarEvidencia','tratativas'];
+const CLIENT_FORM_KEYS='active,clientPermissions,companyId,email,id,name';
+const emailRe=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const inviteMessages={
+ 'registration unavailable':[409,'Este e-mail já tem acesso cadastrado.'],
+ 'invitation unavailable':[409,'Este convite não está mais disponível. Atualize a lista.'],
+ 'company change unavailable':[400,'Para trocar a empresa, crie um novo acesso com outro e-mail.'],
+ 'company unavailable':[403,'Empresa indisponível para novos acessos.'],
+ 'company scope unavailable':[403,'Empresa fora do seu acesso administrativo.'],
+ 'client access unavailable':[403,'Este acesso não pode ser editado aqui.']
+};
 
-export function createPanelActions({transaction,createMedia=null}){
+export function createPanelActions({transaction,createMedia=null,firstAccessUrl='https://auditar-sst-qa.fly.dev/primeiro-acesso'}){
  if(typeof transaction!=='function'||(createMedia!==null&&typeof createMedia!=='function'))throw TypeError('panel actions configuration required');
  return async({method,args,subject})=>{
   if(!isPanelAction(method)||!Array.isArray(args)||typeof subject!=='string'||!subject)throw fail(400,'Solicitação inválida.');
@@ -68,8 +81,42 @@ export function createPanelActions({transaction,createMedia=null}){
    return {ok:true,inspectionId,fileId:file.fileId,filename:typeof r.filename==='string'?r.filename:'Relatorio_Auditar.pdf',mime:'application/pdf',base64:r.base64};
   };
   const need=(ok)=>{if(!ok)throw fail(400,'Solicitação inválida.');};
+  const invite=async(mode,id,payload)=>{
+   try{return await transaction(subject,async q=>(await q('SELECT auditar_sst.original_client_invite_v1($1,$2::uuid,$3::jsonb) AS result',[mode,id,payload===null?null:JSON.stringify(payload)])).rows[0]?.result);}
+   catch(e){const m=['23505','22023','42501'].includes(e?.code)?inviteMessages[e?.message]:null;if(m)throw fail(m[0],m[1]);throw e?.code==='42883'?e:sqlFailure(e);}
+  };
   const [a,b,c3,d]=args;
   switch(method){
+   case 'clientPortalAdminUsers':{
+    need(args.length===0);
+    const users=await sql('SELECT auditar_sst.legacy_client_users() AS result',[]);
+    if(!Array.isArray(users))throw fail(503,'Central indisponível.');
+    let pending=[];
+    // Without the invitation migration the list shows only existing accesses.
+    try{const r=await invite('list',null,null);if(r?.ok!==true||!Array.isArray(r.invites))throw fail(503,'Central indisponível.');pending=r.invites;}
+    catch(e){if(e?.code!=='42883')throw e instanceof PanelActionError?e:sqlFailure(e);}
+    return {ok:true,users:[...users,...pending.map(x=>({id:'convite:'+x.id,name:x.name,email:x.email,username:x.email,active:x.active,role:'cliente',
+     clientPermissions:x.permissions,companyIds:[x.companyId],pending:true,expired:x.expired===true}))]};
+   }
+   case 'clientPortalAdminSaveClient':{
+    const p=a&&typeof a==='object'&&!Array.isArray(a)?a:{},cp=p.clientPermissions;
+    need(args.length===1&&Object.keys(p).sort().join()===CLIENT_FORM_KEYS&&typeof p.id==='string'&&typeof p.name==='string'&&typeof p.email==='string'
+     &&typeof p.active==='boolean'&&uuid.test(p.companyId??'')&&cp&&typeof cp==='object'&&!Array.isArray(cp)
+     &&Object.keys(cp).length===CLIENT_PERMISSION_KEYS.length&&CLIENT_PERMISSION_KEYS.every(k=>typeof cp[k]==='boolean'));
+    const name=p.name.trim(),email=p.email.trim().toLowerCase(),permissions=Object.fromEntries(CLIENT_PERMISSION_KEYS.map(k=>[k,cp[k]]));
+    need(name.length>=3&&name.length<=200&&!/[\x00-\x1f\x7f]/.test(name));
+    if(p.id===''||p.id.startsWith('convite:')){
+     const id=p.id===''?null:p.id.slice(8);
+     need((id===null||uuid.test(id))&&email.length<=254&&emailRe.test(email));
+     const r=await invite('save',id,{name,email,companyId:p.companyId,active:p.active,permissions});
+     if(r?.ok!==true||!uuid.test(r.id??''))throw fail(503,'Central indisponível.');
+     return {ok:true,id:'convite:'+r.id,message:'Convite salvo para '+r.email+'. Peça ao cliente para abrir '+firstAccessUrl+' com este e-mail: ele recebe um código e cria a própria senha.'};
+    }
+    need(uuid.test(p.id));
+    const r=await invite('edit_user',p.id,{name,companyId:p.companyId,active:p.active,permissions});
+    if(r?.ok!==true)throw fail(503,'Central indisponível.');
+    return {ok:true,id:p.id,message:'Acesso atualizado.'};
+   }
    case 'clientPortalCompanyLogo':
     need(args.length===1&&uuid.test(a??''));
     // No logo storage yet: the page keeps the company initials.
@@ -203,3 +250,31 @@ export function patchEvidencePhotoUpload(source){
  if(parts.length!==2)throw Error('evidence_upload_patch_failed');
  return parts.join(SEND_JPEG)+JPEG_HELPER;
 }
+
+// Client form of the Central ADM: the login is the client's e-mail and the
+// password is created by the client in Primeiro acesso. Every target must
+// match exactly once in the hash-verified original assets.
+const CLIENT_FORM_JS=[
+ ["if(!id&&password.length<8){adminNotice('Defina uma senha de pelo menos 8 caracteres.',true);return;}",''],
+ ["if(!/^[a-z0-9][a-z0-9._-]{2,59}$/.test(username)){adminNotice('Use um usuário de 3 a 60 caracteres com letras, números, ponto, traço ou sublinhado.',true);return;}",
+  "if(username.length>254||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(username)){adminNotice('Informe um e-mail válido para o acesso do cliente.',true);return;}"],
+ ['username:username,contactEmail:contactEmail,','email:username,'],
+ ['password:password,companyId:companyId,','companyId:companyId,'],
+ ["$('clientEmail').value=user?(user.username||String(user.email||'').split('@')[0]):'';","$('clientEmail').value=user?String(user.email||''):'';$('clientEmail').readOnly=!!user&&!user.pending;"],
+ ["adminNotice(user?'Editando acesso existente.':'Defina uma senha inicial para o novo cliente.');",
+  "adminNotice(user?(user.pending?'Editando convite pendente.':'Editando acesso existente. O e-mail de acesso não muda.'):'Informe o e-mail do cliente. Ele recebe um código e cria a própria senha no Primeiro acesso.');"],
+ ["text('div','Usuário: '+(user.username||String(user.email||'').split('@')[0]||'—'),'muted'),","text('div','E-mail: '+(user.email||'—'),'muted'),"],
+ ["text('div',(user.active?'Ativo':'Inativo')+' • Empresa vinculada: '+",
+  "text('div',(user.pending?(user.expired?'Convite vencido: salve de novo para renovar':'Convite pendente: aguardando o primeiro acesso'):user.active?'Ativo':'Inativo')+' • Empresa vinculada: '+"]
+];
+const CLIENT_FORM_HTML=[
+ ['<label for="clientEmail">Usuário de acesso</label><input id="clientEmail" type="text" required minlength="3" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ex.: grupoideal">',
+  '<label for="clientEmail">E-mail de acesso do cliente</label><input id="clientEmail" type="email" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ex.: gestor@empresa.com.br">'],
+ ['<div><label for="clientContactEmail">','<div class="hidden"><label for="clientContactEmail">'],
+ ['<div><label for="clientPassword">Senha inicial (mínimo 8 caracteres; deixe vazia ao editar)</label><input id="clientPassword" type="password" minlength="8" autocomplete="new-password"></div>',
+  '<div><small class="muted">Sem senha aqui: o cliente cria a própria senha no Primeiro acesso, com um código enviado a este e-mail.</small><input id="clientPassword" type="hidden"></div>']
+];
+const replaceOnce=(source,pairs)=>pairs.reduce((out,[from,to])=>{const parts=out.split(from);if(parts.length!==2)throw Error('client_form_patch_failed');return parts.join(to);},source);
+export const patchClientAccessHtml=html=>replaceOnce(html,CLIENT_FORM_HTML);
+export const patchClientAccessJs=js=>replaceOnce(js,CLIENT_FORM_JS);
+export function patchClientAccessForm({html,js}){return {html:patchClientAccessHtml(html),js:patchClientAccessJs(js)};}

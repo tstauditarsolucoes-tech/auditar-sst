@@ -6,7 +6,7 @@ import {isIP} from 'node:net';
 import {loadEmbeddedOriginalUi} from '../central_neon/original-ui-candidate-v1.mjs';
 import {createLegacyReadRouter} from '../central_neon/legacy-read-router-v1.mjs';
 import {isReportExtension,runReportExtension} from '../central_neon/original-report-extension-v1.mjs';
-import {isPanelAction,panelActionMaxBytes,createPanelActions,PanelActionError,patchEvidencePhotoUpload} from './original-panel-actions.mjs';
+import {isPanelAction,panelActionMaxBytes,createPanelActions,PanelActionError,patchEvidencePhotoUpload,patchClientAccessHtml,patchClientAccessJs} from './original-panel-actions.mjs';
 
 const QA_APP='auditar-sst-qa';
 const QA_ORIGIN='https://auditar-sst-qa.fly.dev';
@@ -25,7 +25,7 @@ export function fullPanelEnabled(env,app){
 
 // Paths the original index.html loads. The panel page itself lives at /cliente.
 const assetPaths=new Map([['/cliente','/'],['/cliente/','/'],['/cliente-original.js','/cliente-original.js'],['/auditar-transport.js','/auditar-transport.js'],['/panel-professional-v15.css','/panel-professional-v15.css']]);
-export async function createFullPanelPage({source,firstAccess=false}){
+export async function createFullPanelPage({source,firstAccess=false,firstAccessLabel='Primeiro acesso de homologação'}){
  const serve=loadEmbeddedOriginalUi({source,compatibilityReady:true,environment:'homologacao',navigationFix:true,priorityCenter:true,professional:true});
  const files=new Map();
  for(const path of new Set(assetPaths.values())){
@@ -35,10 +35,13 @@ export async function createFullPanelPage({source,firstAccess=false}){
   if(path==='/'&&firstAccess){
    const html=data.toString('utf8'),re=/(<form id="loginForm">[\s\S]*?<\/form>)/;
    if(html.split(re).length!==3)throw Error('login_form_missing');
-   data=Buffer.from(html.replace(re,'$1<p class="muted"><a href="/primeiro-acesso">Primeiro acesso de homologação</a></p>'));
+   if(!['Primeiro acesso de homologação','Primeiro acesso do cliente'].includes(firstAccessLabel))throw Error('first_access_label');
+   data=Buffer.from(html.replace(re,'$1<p class="muted"><a href="/primeiro-acesso">'+firstAccessLabel+'</a></p>'));
   }
+  // Client form: e-mail login, the client creates the password in Primeiro acesso.
+  if(path==='/')data=Buffer.from(patchClientAccessHtml(data.toString('utf8')));
   // Evidence photos: JPEG conversion and privacy review before upload.
-  if(path==='/cliente-original.js')data=Buffer.from(patchEvidencePhotoUpload(data.toString('utf8')));
+  if(path==='/cliente-original.js')data=Buffer.from(patchClientAccessJs(patchEvidencePhotoUpload(data.toString('utf8'))));
   const headers=[...r.headers].filter(([k])=>k!=='content-length');
   files.set(path,{headers,data});
  }

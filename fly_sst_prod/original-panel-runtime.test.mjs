@@ -37,17 +37,27 @@ test('page serves the verified original panel with theme, navigation fix and fir
    const html=await r.text();
    assert.ok(html.includes('<link rel="stylesheet" href="/panel-professional-v15.css">'));
    assert.ok(html.includes('<a href="/primeiro-acesso">Primeiro acesso de homologação</a>'));
+   assert.ok(html.includes('<label for="clientEmail">E-mail de acesso do cliente</label><input id="clientEmail" type="email"'));
+   assert.ok(html.includes('<input id="clientPassword" type="hidden">')&&!html.includes('Senha inicial (mínimo 8 caracteres')&&html.includes('<div class="hidden"><label for="clientContactEmail">'));
    assert.ok(html.includes('<script src="/auditar-transport.js"></script>'));
    assert.match(r.headers.get('content-security-policy'),/script-src 'self'/);
   }
   const js=await (await fetch(b+'/cliente-original.js')).text();
   assert.ok(js.includes('Selecione uma empresa para consultar este módulo.'));
   assert.ok(js.includes('function auditarFlyJpeg(')&&js.includes('reviewedForPrivacy:true'));
+  // Client access by e-mail: no password field, invitation states in the list.
+  assert.ok(js.includes("username:username")===false&&js.includes("value.trim(),email:username,")&&js.includes("companyId:companyId,active:$('clientActive').checked")&&!js.includes('password:password')&&!js.includes('Defina uma senha de pelo menos 8'));
+  assert.ok(js.includes("Informe um e-mail válido para o acesso do cliente.")&&js.includes('Convite pendente: aguardando o primeiro acesso')&&js.includes("text('div','E-mail: '+(user.email||'—'),'muted'),"));
+  assert.ok(js.includes("$('clientEmail').readOnly=!!user&&!user.pending;"));
   const transport=Buffer.from(await (await fetch(b+'/auditar-transport.js')).arrayBuffer());
   assert.equal(createHash('sha1').update(transport).digest('hex'),'fc3d1ada58669e570a930956246eb38b5071d9e9');
   const css=await (await fetch(b+'/panel-professional-v15.css')).text();assert.ok(css.includes('--sst-navy'));
   assert.equal((await fetch(b+'/cliente',{method:'HEAD'})).status,200);
   for(const path of ['/index.html','/cliente/extra','/manifest.json'])assert.equal((await fetch(b+path)).status,404);
+ });
+ const invitePage=await createFullPanelPage({source,firstAccess:true,firstAccessLabel:'Primeiro acesso do cliente'});
+ await serve(async(req,res)=>{if(!await invitePage(req,res,req.url.split('?')[0])){res.statusCode=404;res.end();}},async b=>{
+  assert.ok((await (await fetch(b+'/cliente')).text()).includes('<a href="/primeiro-acesso">Primeiro acesso do cliente</a>'));
  });
  const noLink=await createFullPanelPage({source,firstAccess:false});
  await serve(async(req,res)=>{if(!await noLink(req,res,req.url.split('?')[0])){res.statusCode=404;res.end();}},async b=>{
@@ -126,7 +136,8 @@ test('client login issues an opaque session and reads only through the legacy re
  // A client cannot use an Auditar-admin read.
  assert.equal((await call(h.api,{method:'clientPortalGlobalAgenda',args:['2026-12-01','2026-12-31']},{token:d.token})).status,403);
  // Functions without a mapping stay closed.
- assert.equal((await call(h.api,{method:'clientPortalAdminSaveClient',args:[]},{token:d.token})).status,404);
+ assert.equal((await call(h.api,{method:'clientPortalAdminSaveManagementRecord',args:[]},{token:d.token})).status,404);
+ assert.equal((await call(h.api,{method:'clientPortalAdminSaveClient',args:[]},{token:d.token})).status,400);
  const out=await call(h.api,{method:'clientPortalLogout',args:[]},{token:d.token});assert.equal(out.status,200);
  assert.equal(h.sessions.size,0);
  assert.equal((await call(h.api,{method:'clientPortalCompanyAlerts',args:[company]},{token:d.token})).status,401);
