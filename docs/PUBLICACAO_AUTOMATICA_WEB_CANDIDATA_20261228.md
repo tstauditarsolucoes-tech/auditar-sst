@@ -22,3 +22,7 @@ O código fica fechado por padrão. A flag compilada `SST_NEON_ORIGINAL_WEB_AUTO
 ## Pendências após a candidata
 
 Atualização controlada/republicação de vistoria existente (preservar ações concluídas, eventos e vínculos), sincronização das demais famílias de documentos, autenticação real em navegador, Android/Windows/Minha CIPA. Esta etapa trata primeira publicação de nova vistoria e não altera o status de ações já publicadas. Produção não tocada.
+
+### Integração com o trabalho paralelo
+
+A branch QA recebeu simultaneamente o commit `48b00bccd2e3ac9499223e43eb2d04b16123beb2` (registros de gestão, solicitações e tratativas), também já presente na release QA. Os conjuntos de arquivos eram distintos. A candidata foi integrada sem sobrescrever aquele commit (merge `2fcb9c762a47a98245af707406eb717fe675d4a8`). Regressão Node com os nove arquivos de backend e configuração exatos do commit mais recente: **182/182 aprovados**. A única compilação subsequente usará esse ancestral comum e o workflow exclusivamente de homologação; nenhuma alteração de branch de produção.
