@@ -112,3 +112,17 @@ test('new priority center integrates with navigation patch and leaves original b
  assert.ok(!old.includes('function renderNcCenter'));
  assert.equal(await upgraded(new Request(origin+'/')).text(),await base(new Request(origin+'/')).text());
 });
+
+// Read the actual patched browser code, not a duplicate implementation.
+test('recovered ADM CNPJ/CPF label formatter does not break company cards',async()=>{
+ const raw=await readFile(resolve(directory,'src/public/cliente-original.js'),'utf8');
+ const code=patchOriginalNavigation(raw).replace(/\r\n/g,'\n');
+ const start=code.indexOf('function formatCpfCnpj(value){');
+ const end=code.indexOf('function formatPortalDate(value){',start);
+ assert.ok(start>=0&&end>start);
+ const sandbox={};new Script(code.slice(start,end)).runInNewContext(sandbox);
+ for(const [input,expected] of [[null,''],['',''],['00000000000','000.000.000-00'],['00000000000100','00.000.000/0001-00'],['00.000.000/0001-00','00.000.000/0001-00'],['AB123456789012','AB123456789012'],['unknown','unknown']]){
+  assert.equal(sandbox.formatCpfCnpj(input),expected);
+ }
+ assert.ok(!raw.includes('function formatCpfCnpj('),'original reference unmodified');
+});

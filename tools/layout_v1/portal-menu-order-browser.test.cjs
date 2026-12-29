@@ -90,9 +90,7 @@ test('offline portal: reading order at 390, 768 and 900 px and actual 390px scre
     await page.locator(roleReady[role]).waitFor({state:'visible',timeout:12000});
     await page.locator('#portalNav nav').waitFor({state:'visible'});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    // The offline preview does not load the server patches, so two old errors of its own fixtures
-    // (equal before and after the menu CSS) are ignored. Any other error still fails.
-    assert.deepEqual(errors.filter(e=>!/formatCpfCnpj is not defined|reading 'trainingExpired'/.test(e)),[],role+' '+width+' runtime errors');
+    assert.deepEqual(errors,[],role+' '+width+' runtime errors');
     const snapshot=await measure(page);
     const rows=assertOrder(snapshot,role,role+' '+width);
     const keys=snapshot.items.map(i=>i.key);
@@ -104,9 +102,28 @@ test('offline portal: reading order at 390, 768 and 900 px and actual 390px scre
     }else if(role==='admin'){
      assert.deepEqual(keys,['overview','companies','validations','agenda','groups','access','archived']);
      assert.deepEqual(rows.map(r=>r.length),[3,3,1]);
+     // Company cards must finish rendering; no masked formatter error.
+     await page.locator('.v53-company .meta').filter({hasText:'00.000.000/0001-00'}).first().waitFor({state:'visible'});
     }else{
      assert.ok(keys.includes('units')&&keys.includes('overview'), 'group navigation fixture');
      assert.ok(!keys.includes('groups')&&!keys.includes('cipa')&&!keys.includes('documents'),'group hidden modules');
+     // The group rollup must complete and render its comparison (not silently
+     // stop at trainingExpired). Verify the actual painted word rectangles.
+     await page.locator('#v51GroupCompare').waitFor({state:'visible'});
+     const label=await page.locator('#portalNav nav button[data-portal-nav="training"] span').evaluate(span=>{
+      const walker=document.createTreeWalker(span,NodeFilter.SHOW_TEXT);
+      const button=span.closest('button').getBoundingClientRect(),words=[];
+      for(let node=walker.nextNode();node;node=walker.nextNode()){
+       for(const match of node.textContent.matchAll(/\S+/g)){
+        const range=document.createRange();range.setStart(node,match.index);range.setEnd(node,match.index+match[0].length);
+        const rects=[...range.getClientRects()];
+        words.push({word:match[0],pieces:rects.length,inside:rects.every(r=>r.left>=button.left-1&&r.right<=button.right+1)});
+       }
+      }
+      return words;
+     });
+     assert.ok(label.some(w=>w.word==='Treinamentos'),'original group label present');
+     assert.ok(label.every(w=>w.pieces===1&&w.inside),'each group training label word fits intact');
     }
     if(width===390){
      // Capture before any simulated changes. Only verified role views are kept.
@@ -131,6 +148,7 @@ test('offline portal: reading order at 390, 768 and 900 px and actual 390px scre
       assertOrder(changed,'grupo','group with '+n+' enabled destinations');
      }
     }
+    assert.deepEqual(errors,[],role+' '+width+' runtime errors after checks');
     await page.close();
    }
   }
