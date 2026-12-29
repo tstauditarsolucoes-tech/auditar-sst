@@ -26,17 +26,46 @@ test('refinement is scoped to screen navigation, not module visibility or role l
  assert.match(patch,/@media screen\{/);
  assert.match(patch,/@media\(min-width:901px\)/);
  assert.match(patch,/@media\(max-width:900px\)/);
- assert.match(patch,/grid-auto-flow:column/);
- assert.match(patch,/grid-template-rows:repeat\(2,minmax\(44px,auto\)\)/);
+ assert.match(patch,/grid-auto-flow:row/);
+ assert.doesNotMatch(patch,/grid-auto-flow:column|grid-auto-flow:.*dense|\border\s*:|row-reverse|column-reverse/);
+ assert.match(patch,/grid-auto-rows:minmax\(44px,auto\)/);
  assert.match(patch,/overflow-x:auto/);
  assert.match(patch,/:focus-visible\{outline:2px/);
  assert.match(patch,/min-height:44px/);
  assert.match(patch,/\.nav-active,\.v57-active/);
- assert.doesNotMatch(patch,/\.module-off|\bvisibility\s*:|\bdisplay\s*:\s*(?:none|flex|block)|\bpointer-events\s*:|\bcontent\s*:|\bposition\s*:/);
+ assert.doesNotMatch(patch,/\bvisibility\s*:|\bdisplay\s*:\s*(?:none|block)|\bpointer-events\s*:|\bcontent\s*:|\bposition\s*:/);
  assert.equal((patch.match(/display:grid/g)||[]).length,1);
- // Only the navigation container has its display property changed; button
- // display, hidden state and per-profile controls remain as in the original.
+ assert.equal((patch.match(/display:flex/g)||[]).length,1);
+ // Only the navigation container gets a display change. Hidden button
+ // classes appear in the count selectors, not in any new visibility rule.
  assert.match(patch,/\.portal-nav nav\s*\{\s*display:grid/);
+ assert.match(patch,/body\.nc32-client-mode:has\(#dashboard:not\(\.hidden\)\) \.portal-nav nav\{display:flex;flex-wrap:nowrap\}/);
+ assert.match(patch,/body\.nc32-client-mode \.portal-nav nav button\{flex:0 0 auto;width:max-content;min-width:110px;max-width:190px\}/);
+ const desktop=patch.slice(0,patch.indexOf(' @media(max-width:900px){'));
+ assert.equal(createHash('sha256').update(desktop).digest('hex'),'e3662656f5992884d41f9a66d3796f3e7f2079c58847e88f8e5d9af27c468a0b');
+});
+
+test('mobile ADM has three columns; group uses one or two rows in DOM order for every enabled count',()=>{
+ assert.match(patch,/body\.v57-admin-central \.portal-nav nav\{--sst-nav-cols:3\}/);
+ assert.match(patch,/grid-template-columns:repeat\(var\(--sst-nav-cols,1\),minmax\(116px,1fr\)\)/);
+ const rules=[...patch.matchAll(/body:not\(\.v57-admin-central,\.nc32-client-mode\) \.portal-nav nav:has\(> :nth-child\((\d+) of button\[data-portal-nav\]:not\(\.hidden,\.module-off,\.v54-module-off,\.nc32-unavailable\)\)\)\{--sst-nav-cols:(\d+)\}/g)].map(m=>m.slice(1).map(Number));
+ assert.deepEqual(rules,[[3,2],[5,3],[7,4],[9,5],[11,6],[13,7],[15,8]]);
+ const html=Buffer.from(source['src/public/index.html'],'base64').toString('utf8');
+ const nav=html.split('<aside class="portal-nav" id="portalNav"')[1].split('</nav>')[0];
+ const keys=[...nav.matchAll(/<button[^>]*data-portal-nav="([^"]+)"/g)].map(m=>m[1]);
+ assert.equal(keys.length,16,'all original menu destinations covered');
+ // The grid is row-major, without dense placement or CSS order. Verify the
+ // column count and resulting logical reading order for every enabled count.
+ // Geometry of the real rendered menu is checked separately in the browser test.
+ for(let n=1;n<=keys.length;n++){
+  const columns=rules.filter(([minimum])=>n>=minimum).at(-1)?.[1]??1;
+  assert.equal(columns,Math.ceil(n/2));
+  const visible=keys.slice(0,n);
+  const rows=[];
+  for(let i=0;i<visible.length;i+=columns)rows.push(visible.slice(i,i+columns));
+  assert.ok(rows.length<=2);
+  assert.deepEqual(rows.flat(),visible);
+ }
 });
 
 async function collect(theme){
