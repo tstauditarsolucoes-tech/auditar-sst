@@ -89,3 +89,18 @@ Ligar cada função na Central nova, em ordem de uso, sem remover nenhuma. Para 
 - Ficou como está: "Atos e condições inseguras" (tem relatórios) e a Rotina SST, que é a área de layout do ChatGPT.
 - A pergunta sobre o que fazer com o botão não foi respondida; adotei o cartão recolhido, que mantém tudo disponível.
 - A verificação no navegador da compilação (`tools/test_fly_original_publication_media_v1.mjs`) passou a abrir o cartão para iniciar a vistoria; a primeira tentativa (52593777433) parou porque esperava o botão no menu lateral. Compilação 52594848557 aprovada, com o fluxo completo de vistoria, fotos, assinatura e relatório; release `0fa33ce6`; implantação 2571216. Prontidão `ready`; `main.dart.js` servido igual ao da release (`3aa7c86b…`).
+
+## Ronda Expressa na Central nova (29/12, 9ª compilação)
+
+- `tools/patch_ronda_central_sync_v1.py` (Web, Android e Windows), chave `SST_NEON_ORIGINAL_RONDA_SYNC_QA` (só homologação). Liga às telas originais a costura que já existia (`saveNewRonda`, `rondaAssetAccepted`) e o espaço privado de fotos `ronda-<id>` do servidor:
+  - item novo vai para a Central com o manifesto das fotos; as fotos ficam numa fila privada do aparelho (`neon_original_ronda_photo_stage_v1`) e só sobem depois que a Central confirma o item, até 6 por rodada de sincronização;
+  - edição de item já enviado (inclusive a revisão da IA) atualiza o texto e mantém o manifesto; trocar a foto de item já enviado é recusado com mensagem;
+  - item anterior à sincronização continua só no aparelho, como antes;
+  - o setor é cadastro só do aparelho e não vai para a Central (o nome do setor já vai no item); sem isso, a Web pararia de receber ao ver um setor que não tem;
+  - foto que não for JPEG ou PNG de até 3 MB vai reduzida em JPEG; a foto do aparelho não muda;
+  - PDF Padrão Auditar 3: foto do aparelho primeiro; a da Central só para item feito em outro aparelho (antes, na Web, esse modelo recusava as fotos guardadas no navegador).
+- Servidor: nada novo; as migrações 064 e 065 e a cópia no R2 com recibo já estavam na homologação. Conferido no Neon de homologação com bloco desfeito: técnico da empresa A envia o item (aceito), grava a foto (`created`), lê de volta e o recibo do R2 da família `ronda` responde `ok`; também pela plataforma Web (porta da empresa A ligada).
+- Teste Flutter `sst_ronda_central_sync_v1_test.dart` (9 testes): identificador da foto no formato da Ronda e estável; item novo com manifesto, sem caminho e sem setor do aparelho; só texto; foto ausente; item antigo; recusa sem sobra na fila; edição mantém o manifesto e recusa troca de foto; foto só depois da confirmação; 413, 403, 503, 401 e recibo errado mantêm a foto; item apagado limpa a fila.
+- Compilação Web 52604148415 (todos os testes, verificação no navegador e pacote com a fila da Ronda), release `4730f1f4`. Implantação 2571552 no `auditar-sst-qa`: prontidão `ready`, pacote `ffbf7f7e…` igual ao da release; rota de fotos da Ronda recusa época errada (409) e sessão inválida (401).
+- Android e Windows: o mesmo patch entra no workflow nativo (depois das ações antigas do técnico); compilação nativa a seguir.
+- Pendências: apagar item da Ronda continua só no aparelho; na Web, os outros modelos de PDF (fora o Padrão 3) não mostram as fotos de item feito em outro aparelho; a cota de fotos da homologação é de 30 MB por empresa no Neon; na produção a Ronda ainda precisa do caminho de fotos por empresa no R2 (hoje só as fotos internas usam).
