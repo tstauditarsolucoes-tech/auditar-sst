@@ -87,7 +87,7 @@ DO $$BEGIN
  PERFORM set_config('auditar.subject','',true);
  IF auditar_sst.original_director_v1('resolve',jsonb_build_object('hash',repeat('3',64)))->>'ok'<>'false' THEN RAISE EXCEPTION 'director with membership resolved'; END IF;
  PERFORM set_config('auditar.subject','77777777-7777-4777-8777-777777777777',true);
- BEGIN PERFORM auditar_sst.original_director_v1('catalog','{}');RAISE EXCEPTION 'director with membership read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM auditar_sst.original_director_v1('catalog',jsonb_build_object('sessionHash',repeat('4',64)));RAISE EXCEPTION 'director with membership read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
 END$$;
 RESET ROLE;
 DELETE FROM auditar_sst.memberships WHERE identity_id=(SELECT id FROM auditar_sst.identities WHERE auth_subject='77777777-7777-4777-8777-777777777777');
@@ -102,16 +102,16 @@ UPDATE neon_auth."user" SET banned=false WHERE id='77777777-7777-4777-8777-77777
 -- 9. The grant is pinned: a CNPJ change removes the unit; other groups and unlinked units stay closed.
 UPDATE auditar_sst.business_units SET cnpj='99999999999999' WHERE id='aaaaaaaa-0000-4000-8000-000000000001';
 SET ROLE auditar_sst_api;
-DO $$DECLARE r jsonb; BEGIN
+DO $$DECLARE r jsonb; s jsonb:=jsonb_build_object('sessionHash',repeat('4',64)); BEGIN
  PERFORM set_config('auditar.subject','77777777-7777-4777-8777-777777777777',true);
- r:=auditar_sst.original_director_v1('catalog','{}');
+ r:=auditar_sst.original_director_v1('catalog',s);
  IF r->'units' @> '[{"id":"aaaaaaaa-0000-4000-8000-000000000001"}]' THEN RAISE EXCEPTION 'unit with new CNPJ still granted'; END IF;
  IF NOT r->'units' @> '[{"id":"bbbbbbbb-0000-4000-8000-000000000003"}]' THEN RAISE EXCEPTION 'unlinked unit missing'; END IF;
- BEGIN PERFORM auditar_sst.original_director_v1('unit','{"id":"aaaaaaaa-0000-4000-8000-000000000001"}');RAISE EXCEPTION 'unit read after CNPJ change';EXCEPTION WHEN no_data_found THEN NULL;END;
- IF auditar_sst.original_director_v1('unit','{"id":"bbbbbbbb-0000-4000-8000-000000000003"}')->>'linked'<>'false' THEN RAISE EXCEPTION 'unlinked unit returned data'; END IF;
- BEGIN PERFORM auditar_sst.original_director_v1('media_list','{"id":"bbbbbbbb-0000-4000-8000-000000000003","kind":"pdf"}');RAISE EXCEPTION 'media of unlinked unit';EXCEPTION WHEN no_data_found THEN NULL;END;
- BEGIN PERFORM auditar_sst.original_director_v1('media_list','{"id":"bbbbbbbb-0000-4000-8000-000000000002","kind":"pdf"}');RAISE EXCEPTION 'media of ungranted unit';EXCEPTION WHEN no_data_found THEN NULL;END;
- r:=auditar_sst.original_director_v1('rollup','{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}');
+ BEGIN PERFORM auditar_sst.original_director_v1('unit','{"id":"aaaaaaaa-0000-4000-8000-000000000001"}'::jsonb||s);RAISE EXCEPTION 'unit read after CNPJ change';EXCEPTION WHEN no_data_found THEN NULL;END;
+ IF auditar_sst.original_director_v1('unit','{"id":"bbbbbbbb-0000-4000-8000-000000000003"}'::jsonb||s)->>'linked'<>'false' THEN RAISE EXCEPTION 'unlinked unit returned data'; END IF;
+ BEGIN PERFORM auditar_sst.original_director_v1('media_list','{"id":"bbbbbbbb-0000-4000-8000-000000000003","kind":"pdf"}'::jsonb||s);RAISE EXCEPTION 'media of unlinked unit';EXCEPTION WHEN no_data_found THEN NULL;END;
+ BEGIN PERFORM auditar_sst.original_director_v1('media_list','{"id":"bbbbbbbb-0000-4000-8000-000000000002","kind":"pdf"}'::jsonb||s);RAISE EXCEPTION 'media of ungranted unit';EXCEPTION WHEN no_data_found THEN NULL;END;
+ r:=auditar_sst.original_director_v1('rollup','{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}'::jsonb||s);
  IF jsonb_array_length(r->'units')<>1 OR r->'units'->0->>'unitId'<>'bbbbbbbb-0000-4000-8000-000000000003' THEN RAISE EXCEPTION 'rollup widened'; END IF;
 END$$;
 RESET ROLE;
@@ -120,10 +120,40 @@ UPDATE auditar_sst.business_groups SET active=false WHERE id='aaaaaaaa-aaaa-4aaa
 SET ROLE auditar_sst_api;
 DO $$BEGIN
  PERFORM set_config('auditar.subject','77777777-7777-4777-8777-777777777777',true);
- IF auditar_sst.original_director_v1('catalog','{}')->'units' @> '[{"id":"aaaaaaaa-0000-4000-8000-000000000001"}]' THEN RAISE EXCEPTION 'unit of inactive group granted'; END IF;
+ IF auditar_sst.original_director_v1('catalog',jsonb_build_object('sessionHash',repeat('4',64)))->'units' @> '[{"id":"aaaaaaaa-0000-4000-8000-000000000001"}]' THEN RAISE EXCEPTION 'unit of inactive group granted'; END IF;
 END$$;
 RESET ROLE;
 UPDATE auditar_sst.business_groups SET active=true WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+-- 11. Every read needs the caller's own live session: one older than 12 h,
+-- an expired one, or another director's session is refused.
+SET ROLE auditar_sst_api;
+DO $$BEGIN
+ PERFORM set_config('auditar.subject','aaaaaaaa-0000-4000-8000-000000000001',true);
+ PERFORM auditar_sst.original_director_v1('save','{"email":"diretor@example.invalid","name":"Diretor Dois","unitIds":["aaaaaaaa-0000-4000-8000-000000000001"]}');
+ PERFORM set_config('auditar.subject','99999999-9999-4999-8999-999999999999',true);
+ PERFORM auditar_sst.original_director_v1('accept','{}');
+ PERFORM auditar_sst.original_director_v1('issue',jsonb_build_object('hash',repeat('c',64)));
+ PERFORM set_config('auditar.subject','77777777-7777-4777-8777-777777777777',true);
+ BEGIN PERFORM auditar_sst.original_director_v1('catalog',jsonb_build_object('sessionHash',repeat('c',64)));RAISE EXCEPTION 'another director session accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM auditar_sst.original_director_v1('catalog',jsonb_build_object('sessionHash',repeat('1',64)));RAISE EXCEPTION 'session older than 12 h read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM auditar_sst.original_director_v1('catalog',jsonb_build_object('sessionHash',repeat('2',64)));RAISE EXCEPTION 'expired session read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ IF jsonb_typeof(auditar_sst.original_director_v1('catalog',jsonb_build_object('sessionHash',repeat('4',64)))->'units')<>'array' THEN RAISE EXCEPTION 'own live session refused'; END IF;
+END$$;
+RESET ROLE;
+-- 12. A draft visit that already has a verified PDF (uploaded, not yet
+-- published) is neither listed nor readable; the published one still is.
+INSERT INTO auditar_sst.original_group_manual_media_v1(id,record_id,group_id,unit_id,kind,filename,mime,size_bytes,sha256,object_key,reserved_by,verified_at)
+VALUES('05000000-0000-4000-8000-000000000002','04000000-0000-4000-8000-000000000002','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','aaaaaaaa-0000-4000-8000-000000000001','report','rascunho.pdf','application/pdf',32,repeat('9',64),
+ 'groups/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/units/aaaaaaaa-0000-4000-8000-000000000001/manual/04000000-0000-4000-8000-000000000002/report/'||repeat('9',64)||'.pdf','00000000-0000-4000-8000-0000000000aa',now());
+UPDATE auditar_sst.original_group_manual_records_v1 SET current_media_id='05000000-0000-4000-8000-000000000002' WHERE id='04000000-0000-4000-8000-000000000002';
+SET ROLE auditar_sst_api;
+DO $$DECLARE s jsonb:=jsonb_build_object('sessionHash',repeat('4',64)); BEGIN
+ PERFORM set_config('auditar.subject','77777777-7777-4777-8777-777777777777',true);
+ BEGIN PERFORM auditar_sst.original_director_v1('manual_file',s||'{"kind":"report","id":"aaaaaaaa-0000-4000-8000-000000000001","recordId":"04000000-0000-4000-8000-000000000002"}');RAISE EXCEPTION 'draft report with verified file readable';EXCEPTION WHEN no_data_found THEN NULL;END;
+ IF auditar_sst.original_director_v1('manual_file',s||'{"kind":"report","id":"aaaaaaaa-0000-4000-8000-000000000001","recordId":"04000000-0000-4000-8000-000000000001"}')->>'mediaId'<>'05000000-0000-4000-8000-000000000001' THEN RAISE EXCEPTION 'published report refused'; END IF;
+ IF auditar_sst.original_director_v1('catalog',s)->'visits' @> '[{"id":"04000000-0000-4000-8000-000000000002"}]' THEN RAISE EXCEPTION 'draft visit listed'; END IF;
+END$$;
+RESET ROLE;
 -- 10. Grants: only the API executes the function; nobody reads the tables directly.
 DO $$BEGIN
  IF has_function_privilege('public','auditar_sst.original_director_v1(text,jsonb)','EXECUTE') OR NOT has_function_privilege('auditar_sst_api','auditar_sst.original_director_v1(text,jsonb)','EXECUTE')
