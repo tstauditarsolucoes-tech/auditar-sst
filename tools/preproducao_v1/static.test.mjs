@@ -9,7 +9,7 @@ const review=readFileSync(new URL('../../docs/REVISAO_CHATGPT_CICLO_CIPA_2026122
 const ordered=[
  '20261223-publication-finalized-guard','20261223-publication-source-projection','20261223-publication-media-share',
  '20261223-publication-media-management','20261225-original-panel-config','20261228-original-client-invite',
- '20261228-original-panel-session-sliding','20261228-r2-published-report-backfill','20261228-r2-primary-internal',
+ '20261228-original-panel-session-sliding','20261228-r2-published-report-backfill','20261229-r2-primary-companies',
  '20261228-publication-pdf-replacement','20261228-original-panel-management','20261228-technical-documents',
  '20261228-cipa-member-invite','20261228-original-panel-management-archive','20261228-original-group-manual',
  '20261228-original-admin-published-media','20261229-original-director-access','20261229-cipa-member-access-lifecycle',
@@ -39,15 +39,15 @@ test('only read-only transaction and one catalog SELECT; no mutation or app invo
  for(const name of relations)assert.ok(allowed.has(name),name);
 });
 test('fixed manifest, full coverage and no duplicate object identities',()=>{
- assert.equal(funcs.length,27); assert.equal(new Set(funcs.map(f=>f.name+'('+f.args+')')).size,27);
- assert.equal(tables.length,14); assert.equal(new Set(tables).size,14);
+ assert.equal(funcs.length,28); assert.equal(new Set(funcs.map(f=>f.name+'('+f.args+')')).size,28);
+ assert.equal(tables.length,16); assert.equal(new Set(tables).size,16);
  for(const name of ['original_director_access_v1','original_director_sessions_v1','cipa_member_invites_v1','original_client_invites_v1','technical_documents_v1','technical_document_media_v1','original_panel_config_v1','original_management_records_v1','original_group_manual_records_v1','original_group_manual_media_v1','private_media_pilot_v1','cipa_mandates_v1','cipa_member_links','cipa_member_profiles_v1'])assert.ok(tables.includes(name),name);
  assert.match(sql,/'archived_at', 'timestamp with time zone', false/);
  assert.match(sql,/'archived_by', 'uuid', false/);
  assert.match(sql,/'r2_size_bytes', 'integer', false/);
  assert.match(sql,/'data', 'bytea', false/);
  assert.match(sql,/private_media_storage_v1/);
- assert.match(plan,/47 linhas esperadas/);
+ assert.match(plan,/50 linhas esperadas/);
 });
 test('all 20 migrations represented and every body fingerprint matches source, including intermediate versions',()=>{
  const final=new Map();
@@ -61,7 +61,7 @@ test('all 20 migrations represented and every body fingerprint matches source, i
    final.set(name,{hash,source:file+'.sql',definer:/SECURITY DEFINER/i.test(definition)});
   }
  }
- assert.equal(final.size,25);
+ assert.equal(final.size,26);
  for(const [name,expected] of final){
   const f=funcs.find(x=>x.name===name);
   assert.ok(f,name);

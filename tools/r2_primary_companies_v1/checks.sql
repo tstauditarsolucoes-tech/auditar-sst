@@ -43,6 +43,7 @@ SELECT t.ok('both tables closed to API and public', NOT has_table_privilege('aud
  AND NOT has_table_privilege('public','auditar_sst.r2_primary_companies_v1','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  AND NOT has_table_privilege('auditar_sst_api','auditar_sst.r2_primary_settings_v1','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  AND NOT has_table_privilege('public','auditar_sst.r2_primary_settings_v1','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'));
+SELECT t.ok('row security on both tables', (SELECT bool_and(relrowsecurity) FROM pg_class WHERE oid IN ('auditar_sst.r2_primary_companies_v1'::regclass,'auditar_sst.r2_primary_settings_v1'::regclass)));
 SELECT t.ok('total quota starts at 512 MiB', (SELECT total_quota_bytes FROM auditar_sst.r2_primary_settings_v1)=536870912);
 SELECT t.ok('list starts with the QA fixture only on homologation', CASE WHEN :'state'='s1'
  THEN (SELECT array_agg(company_id::text||':'||quota_bytes) FROM auditar_sst.r2_primary_companies_v1)=ARRAY[:Q||':31457280']

@@ -379,6 +379,9 @@ CREATE TABLE IF NOT EXISTS auditar_sst.r2_primary_settings_v1(
  total_quota_bytes bigint NOT NULL CHECK(total_quota_bytes BETWEEN 1048576 AND 9663676416)
 );
 REVOKE ALL ON TABLE auditar_sst.r2_primary_companies_v1, auditar_sst.r2_primary_settings_v1 FROM PUBLIC, auditar_sst_api;
+-- Only the owner's functions read them; row security blocks any grant made by mistake.
+ALTER TABLE auditar_sst.r2_primary_companies_v1 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auditar_sst.r2_primary_settings_v1 ENABLE ROW LEVEL SECURITY;
 INSERT INTO auditar_sst.r2_primary_settings_v1(singleton,total_quota_bytes) VALUES(true,536870912)
  ON CONFLICT (singleton) DO NOTHING;
 INSERT INTO auditar_sst.r2_primary_companies_v1(company_id,quota_bytes,note)
