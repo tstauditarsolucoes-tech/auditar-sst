@@ -69,3 +69,15 @@ Ligar cada função na Central nova, em ordem de uso, sem remover nenhuma. Para 
 ### Próximos
 - **Ronda Expressa na Web**: a tela fica em branco porque o rascunho usa arquivo (`path_provider`) e as fotos usam `dart:io`. Plano: rascunho no banco local do navegador, fotos no armazenamento local da Web (`SstFieldWebMedia`, tipo `ronda`), PDF lendo as fotos de lá. A sincronização da Ronda com a Central nova ainda não está ligada em nenhuma plataforma (`allowRonda` desligado); fica como etapa seguinte.
 - **IA no app**: a Central do Fly ainda não tem a rota `/api/v1/companies/<id>/ai/assistant` ligada, e o app de homologação não tem a chave `GEMINI_API_KEY`. O código do serviço existe em `central_neon/original-ai-host-v2.mjs`.
+
+## Ronda Expressa na Web (29/12, 7ª compilação)
+
+- `tools/patch_express_round_web_v1.py`, só na cadeia Web: o rascunho da Ronda fica no banco local do navegador (mesmo documento e mesmas conferências de empresa e ronda) e as fotos no armazenamento local da Web desta conta e empresa (`SstFieldWebMedia`, tipo `ronda`, fotos reduzidas a até 512 KiB, limite de 30 MiB por empresa somando os relatórios de campo). O PDF (modelos comum e Padrão Auditar 3) lê as fotos de lá. Na Web não há cópia do rascunho na nuvem nem a fila antiga de mídia. O assistente offline usa os modelos embutidos, em memória.
+- No Android e no Windows os auxiliares mantêm as chamadas de arquivo originais (o patch não entra na compilação nativa).
+- Compilação 52576753298 (teste Flutter `sst_express_round_web_v1_test.dart` incluído), release `5b2b88dc`, junção `28cfeeef`.
+- Pendente: a Ronda ainda não sobe para a Central nova em nenhuma plataforma (`allowRonda` desligado no app; as migrações 064 e 065 de fotos da Ronda existem). Sem isso, a Ronda feita no navegador fica só naquele navegador.
+
+## IA no app (rota pronta, desligada)
+
+- `fly_sst_prod/original-ai-runtime.mjs` liga a rota que o app já chama (`/api/v1/companies/<id>/ai/assistant`) ao serviço Gemini original, com orçamento diário no banco (`original_ai_reserve_v1`, já no QA) e só para as análises da lista `SST_AI_MODES_QA` (fotos e textos do app). Importações de PDF e PGR ficam fora.
+- Falta: autorização do responsável para enviar fotos e textos ao Gemini do Google, o segredo `GEMINI_API_KEY` no app de homologação e o interruptor `SST_ORIGINAL_AI_QA = "true"`.
