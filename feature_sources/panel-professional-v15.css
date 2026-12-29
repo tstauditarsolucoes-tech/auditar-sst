@@ -701,8 +701,8 @@
    box-sizing:border-box;width:100%;min-width:0;min-height:44px;
    max-width:none;padding:8px 10px;gap:8px;font-size:12px;white-space:normal
   }
-  /* Central ADM always has six buttons. Group/management counts only
-     enabled destinations, filling each row left to right in DOM order. */
+  /* Central ADM has seven buttons: three per row, all visible without scrolling.
+     Group/management counts only enabled destinations, filling each row left to right in DOM order. */
   body.v57-admin-central .portal-nav nav{--sst-nav-cols:3}
   body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(3 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:2}
   body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(5 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:3}

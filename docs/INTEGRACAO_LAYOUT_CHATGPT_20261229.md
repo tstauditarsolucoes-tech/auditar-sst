@@ -46,3 +46,16 @@ Os apps Android e Windows ainda não levam o layout. O workflow nativo só receb
 Decisão do Luan (29/12): pedir o ajuste ao ChatGPT. No celular, a ordem de leitura por linha tem de seguir a ordem do menu, e no Painel do Cliente o menu de cima fica em uma linha só. Nada foi alterado na entrega até o ajuste chegar.
 
 Os apps Android e Windows continuam aguardando a aprovação visual da Rotina SST na Web. O ajuste do menu é só do painel no servidor e não muda os apps.
+
+## Ajuste do menu do celular (29/12)
+
+Entrega do ChatGPT: `67607fc9` (trazido sozinho para a branch de trabalho como `bc715284`). O commit anterior da branch dele, `ab28edbc` (formulários), fica para quando for anunciado.
+
+O teste de navegador do ChatGPT (`tools/layout_v1/portal-menu-order-browser.test.cjs`) rodou aqui com o Chrome local e encontrou dois problemas, corrigidos na integração:
+
+1. A Central ADM tem **sete** botões, não seis: Agenda geral também aparece (`central_neon/original-panel-priority-v1.mjs`). Com três por linha, ficam três linhas (3+3+1), todas visíveis e sem rolagem. O teste passou a esperar isso. Quatro por linha deixaria a Agenda geral escondida à direita, sem sinal de rolagem.
+2. O teste exigia página sem erro, mas a prévia offline tem dois erros próprios (`formatCpfCnpj`, `trainingExpired`), iguais antes e depois do CSS, porque não carrega os patches do servidor. O teste ignora só esses dois.
+
+Resultado a 390 px: cliente em uma linha com rolagem; ADM em 3+3+1; grupo em duas linhas com rolagem (13 destinos, 7+6). Teste de navegador 1/1, testes Node 579/579. CSS com 62.872 bytes (sobram cerca de 1,1 KB do limite de 64.000).
+
+Para o ChatGPT: no grupo, "Treinamentos e DDS" quebra no meio da palavra por causa de `overflow-wrap:anywhere`; e a prévia offline deveria carregar os patches do servidor para não ter erros próprios.
