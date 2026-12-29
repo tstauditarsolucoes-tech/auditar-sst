@@ -1430,10 +1430,12 @@ jobs:
           python3 tools/audit_original_save_calls_v1.py "$APP_DIR"
           python3 tools/patch_neon_original_entry_qa_v1.py "$APP_DIR"
           python3 tools/patch_original_technical_documents_sync_v1.py "$APP_DIR"
+          python3 tools/patch_original_minha_cipa_fly_v1.py "$APP_DIR" --staff-only
           cd "$APP_DIR"
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test test/neon_original_qa_db_test.dart
           flutter test test/sst_document_sync_v1_test.dart
+          flutter test test/sst_minha_cipa_fly_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
 
       - name: Isolar identidade Android Fly QA da produção e da homologação anterior
@@ -1457,7 +1459,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         run: |
           set -euo pipefail
-          flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
+          flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
           APK=build/app/outputs/flutter-apk/app-debug.apk
           test -s "$APK"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
@@ -1539,7 +1541,7 @@ jobs:
           cd "$APP_DIR"
           flutter config --jdk-dir="$JAVA_HOME"
           (cd android && ./gradlew --stop)
-          flutter build apk --release --no-pub --build-name=3.29.203 --build-number="$((100000 + GITHUB_RUN_NUMBER))" --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
+          flutter build apk --release --no-pub --build-name=3.29.203 --build-number="$((100000 + GITHUB_RUN_NUMBER))" --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
           APK=build/app/outputs/flutter-apk/app-release.apk
           test -s "$APK"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
@@ -3376,6 +3378,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Integracao original recusada' }
           python tools/patch_original_technical_documents_sync_v1.py "$env:APP_DIR"
           if ($LASTEXITCODE -ne 0) { throw 'Sincronizacao dos documentos recusada' }
+          python tools/patch_original_minha_cipa_fly_v1.py "$env:APP_DIR" --staff-only
+          if ($LASTEXITCODE -ne 0) { throw 'Gestao da Minha CIPA recusada' }
           Push-Location "$env:APP_DIR"
           flutter analyze --no-fatal-infos --no-fatal-warnings
           if ($LASTEXITCODE -ne 0) { throw 'Analise da integracao original falhou' }
@@ -3383,6 +3387,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Isolamento do banco QA falhou' }
           flutter test test/sst_document_sync_v1_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Sincronizacao dos documentos falhou' }
+          flutter test test/sst_minha_cipa_fly_v1_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Gestao da Minha CIPA falhou' }
           flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Esquema original QA falhou' }
           Pop-Location
@@ -3391,7 +3397,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         shell: pwsh
         run: |
-          flutter build windows --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
+          flutter build windows --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
           if ($LASTEXITCODE -ne 0) { throw 'Compilacao Neon Windows falhou' }
           if (-not (Get-ChildItem build/windows -Filter auditar_sst.exe -Recurse -File | Select-Object -First 1)) { throw 'Executavel Windows ausente' }
           $bundle = 'build/windows/x64/runner/Debug'
@@ -3418,7 +3424,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         shell: pwsh
         run: |
-          flutter build windows --release --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
+          flutter build windows --release --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
           if ($LASTEXITCODE -ne 0) { throw 'Compilacao Release Windows falhou' }
           $bundle = 'build/windows/x64/runner/Release'
           foreach ($file in @('auditar_sst.exe','flutter_windows.dll','data/icudtl.dat','data/app.so')) {

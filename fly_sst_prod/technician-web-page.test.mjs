@@ -93,3 +93,24 @@ test('exact local PDF modules are served with JavaScript MIME without admitting 
   assert.throws(()=>originalTechnicianWeb(root,manifest,commit),/manifest_invalid/);
  }finally{await new Promise(r=>server.close(r));rmSync(root,{force:true,recursive:true});}
 });
+
+test('Minha CIPA opens the same verified web app at its own address, with its own first access',async()=>{
+ const {root,manifest}=fixture();
+ const page=label=>(req,res)=>res.end(label);
+ const make=enabled=>makeProductionServer({probe:async()=> 'ready',technicianWeb:originalTechnicianWeb(root,manifest,commit),firstAccessPage:page('first access remains'),
+  ...(enabled?{cipaMemberWeb:true,cipaFirstAccessPage:page('member first access')}:{})});
+ const server=make(true),closed=make(false);
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));await new Promise(r=>closed.listen(0,'127.0.0.1',r));
+ try{
+  const base='http://127.0.0.1:'+server.address().port,off='http://127.0.0.1:'+closed.address().port;
+  for(const path of ['/minha-cipa','/minha-cipa/','/minha-cipa?from=convite']){
+   const r=await fetch(base+path);assert.equal(r.status,200,path);assert.match(await r.text(),/Auditar SST TEST/);
+   assert.equal(r.headers.get('content-type'),'text/html; charset=utf-8');
+  }
+  for(const path of ['/minha-cipa/primeiro-acesso','/minha-cipa/primeiro-acesso/'])assert.equal(await (await fetch(base+path)).text(),'member first access',path);
+  assert.equal(await (await fetch(base+'/primeiro-acesso')).text(),'first access remains');
+  for(const path of ['/minha-cipa/outra','/minha-cipa/main.dart.js','/minha-cipax'])assert.equal((await fetch(base+path)).status,404,path);
+  assert.equal((await fetch(base+'/minha-cipa',{method:'POST'})).status,405);
+  for(const path of ['/minha-cipa','/minha-cipa/primeiro-acesso'])assert.equal((await fetch(off+path)).status,404,path);
+ }finally{await new Promise(r=>server.close(r));await new Promise(r=>closed.close(r));rmSync(root,{force:true,recursive:true});}
+});

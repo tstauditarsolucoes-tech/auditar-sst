@@ -95,3 +95,20 @@ test('technical document paths stay closed by default and reach their stage only
  assert.equal((await handle(new Request('https://other.example'+tail))).status,400);
  assert.equal(seen.length,1);
 });
+
+test('Minha CIPA member paths stay closed by default and reach their stage only when configured',async()=>{
+ const dash='/api/v1/cipa/member/dashboard';
+ const tail='/api/v1/companies/'+company+'/cipa/observations/'+company+'/recommendation';
+ const closed=make();
+ assert.equal((await closed.get(dash,'member-fixture')).status,503);
+ assert.equal((await closed.get(tail,'member-fixture')).status,503);
+ const seen=[];
+ const handle=createIdentityRoutes({auth:{login:async()=>null,verify:async()=>'member-fixture'},transaction:async()=>{throw Error('no db');},limitLogin:async()=>true,
+  syncEpoch:EPOCH,origin:ORIGIN,cipaMember:async request=>{seen.push(new URL(request.url).pathname);return Response.json({ok:true});}});
+ for(const path of [dash,tail])assert.equal((await handle(new Request(ORIGIN+path,{headers:{authorization:'Bearer '+token}}))).status,200);
+ assert.deepEqual(seen,[dash,tail]);
+ // The member login keeps its own route; other closed routes are unaffected; cross-origin is refused first.
+ assert.equal((await handle(new Request(ORIGIN+'/api/v1/companies/'+company+'/cipa/overview',{headers:{authorization:'Bearer '+token}}))).status,503);
+ assert.equal((await handle(new Request('https://other.example'+dash))).status,400);
+ assert.equal(seen.length,2);
+});

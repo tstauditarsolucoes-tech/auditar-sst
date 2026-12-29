@@ -1,0 +1,141 @@
+name: Minha CIPA - Android do integrante (Fly QA)
+# Builds the member's own Android app for the Fly homologation: the original
+# Minha CIPA module from the pinned source (after the Web patch chain and the
+# Minha CIPA patch), on a clean Flutter project, signed with the QA key.
+# Runs only on an explicit push to the branch below. No deployment, database,
+# release branch or production change; the APK is a lab artifact.
+on:
+  push:
+    branches: ['qa/minha-cipa-android-fly-20261228']
+    paths:
+      - '.github/workflows/build-minha-cipa-android-fly-qa.yml'
+concurrency:
+  group: minha-cipa-android-fly-qa
+  cancel-in-progress: true
+env:
+  TOOLS_SHA: '52fd883e5ab21b735f41b7f41e8210c4dd0fc685'
+  QA_ORIGIN: 'https://auditar-sst-qa.fly.dev'
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TOOLS_SHA }}
+          path: source-tools
+          persist-credentials: false
+      - name: Montar a fonte original com a cadeia Web e a Minha CIPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api /repos/$GITHUB_REPOSITORY/actions/artifacts/17621877070/zip > source-checkpoint.zip
+          echo "9896df9b62f98258a37cda9934faaa267b7b289b79c374fd1ae618280d19c29a  source-checkpoint.zip" | sha256sum -c
+          unzip -q source-checkpoint.zip -d original-app
+          python3 source-tools/tools/patch_original_web_signature_v1.py original-app
+          python3 source-tools/tools/patch_original_web_photo_v1.py original-app
+          python3 source-tools/tools/patch_neon_original_web_connections_v1.py original-app
+          python3 tools/patch_original_web_publication_v1.py original-app
+          python3 tools/patch_original_web_publication_media_v1.py original-app
+          python3 tools/patch_original_web_target_v1.py original-app
+          python3 tools/patch_original_web_publication_media_management_v1.py original-app
+          python3 tools/patch_original_web_field_reports_v1.py original-app
+          python3 tools/patch_original_web_fonts_v1.py original-app
+          python3 tools/patch_original_web_auto_publication_v1.py original-app
+          python3 tools/patch_original_technical_documents_sync_v1.py original-app
+          python3 tools/patch_original_minha_cipa_fly_v1.py original-app
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Criar o app separado do integrante e testar
+        run: |
+          set -euo pipefail
+          flutter create --no-pub --platforms=android --org br.com.auditar --project-name minha_cipa minha-cipa-app
+          python3 tools/stage_minha_cipa_android_fly_v1.py original-app minha-cipa-app
+          cd minha-cipa-app
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test
+      - name: Compilar o APK assinado (certificado de homologação)
+        env:
+          AUDITAR_ANDROID_KEYSTORE_B64: ${{ secrets.AUDITAR_ANDROID_KEYSTORE_B64 }}
+          AUDITAR_ANDROID_STORE_PASSWORD: ${{ secrets.AUDITAR_ANDROID_STORE_PASSWORD }}
+          AUDITAR_ANDROID_KEY_ALIAS: ${{ secrets.AUDITAR_ANDROID_KEY_ALIAS }}
+          AUDITAR_ANDROID_KEY_PASSWORD: ${{ secrets.AUDITAR_ANDROID_KEY_PASSWORD }}
+          AUDITAR_ANDROID_SIGNER_SHA256: ${{ secrets.AUDITAR_ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          for key in AUDITAR_ANDROID_KEYSTORE_B64 AUDITAR_ANDROID_STORE_PASSWORD AUDITAR_ANDROID_KEY_ALIAS AUDITAR_ANDROID_KEY_PASSWORD AUDITAR_ANDROID_SIGNER_SHA256; do
+            if [[ -z "${!key}" ]]; then echo "::error::Assinatura indisponivel: $key"; exit 1; fi
+          done
+          SIGNER_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SIGNER_DIR"' EXIT
+          export AUDITAR_ANDROID_KEYSTORE_PATH="$SIGNER_DIR/qa.jks"
+          printf '%s' "$AUDITAR_ANDROID_KEYSTORE_B64" | base64 --decode > "$AUDITAR_ANDROID_KEYSTORE_PATH"
+          unset AUDITAR_ANDROID_KEYSTORE_B64
+          python3 - minha-cipa-app <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])/'android/app/build.gradle.kts'
+          s=p.read_text(encoding='utf-8')
+          anchors={
+            '    buildTypes {': '''    signingConfigs {
+                create("auditarQaRelease") {
+                    storeFile = file(System.getenv("AUDITAR_ANDROID_KEYSTORE_PATH") ?: error("QA keystore required"))
+                    storePassword = System.getenv("AUDITAR_ANDROID_STORE_PASSWORD") ?: error("QA store password required")
+                    keyAlias = System.getenv("AUDITAR_ANDROID_KEY_ALIAS") ?: error("QA alias required")
+                    keyPassword = System.getenv("AUDITAR_ANDROID_KEY_PASSWORD") ?: error("QA key password required")
+                }
+            }
+            buildTypes {''',
+            'signingConfig = signingConfigs.getByName("debug")': 'signingConfig = signingConfigs.getByName("auditarQaRelease")',
+          }
+          for old,new in anchors.items():
+              assert s.count(old)==1, 'Unexpected Gradle signing anchor'
+              s=s.replace(old,new,1)
+          assert 'signingConfig = signingConfigs.getByName("debug")' not in s
+          assert 'applicationId = "br.com.auditar.minhacipa.flyqa"' in s
+          p.write_text(s,encoding='utf-8')
+          PY
+          cd minha-cipa-app
+          flutter config --jdk-dir="$JAVA_HOME"
+          flutter build apk --release --no-pub --build-name=1.0.0 --build-number="$((100000 + GITHUB_RUN_NUMBER))" --dart-define=SST_NEON_ORIGIN=$QA_ORIGIN --dart-define=SST_CIPA_MEMBER_INVITE_QA=true
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$APK"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          APKSIGNER="$(dirname "$AAPT")/apksigner"
+          test -x "$AAPT" && test -x "$APKSIGNER"
+          mkdir -p dist
+          "$AAPT" dump badging "$APK" > dist/badging.txt
+          grep -Fq "package: name='br.com.auditar.minhacipa.flyqa'" dist/badging.txt
+          grep -Fq "application-label:'Minha CIPA'" dist/badging.txt
+          grep -q '^launchable-activity:' dist/badging.txt
+          if grep -q '^application-debuggable' dist/badging.txt; then exit 1; fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > dist/signature.txt
+          python3 ../tools/verify_android_apk_certificate_v329123.py dist/signature.txt
+          unzip -p "$APK" 'lib/arm64-v8a/libapp.so' > "$RUNNER_TEMP/libapp.so"
+          strings "$RUNNER_TEMP/libapp.so" > "$RUNNER_TEMP/libapp.txt"
+          grep -c "minha-cipa/primeiro-acesso" "$RUNNER_TEMP/libapp.txt"
+          grep -cF "$QA_ORIGIN" "$RUNNER_TEMP/libapp.txt"
+          cp "$APK" dist/Minha-CIPA-Fly-QA.apk
+          (cd dist && sha256sum Minha-CIPA-Fly-QA.apk > SHA256SUMS.txt)
+          printf '%s\n' "$GITHUB_SHA" > dist/COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-minha-cipa-flyqa-assinado
+          path: minha-cipa-app/dist/
+          if-no-files-found: error
+          retention-days: 14

@@ -9,6 +9,7 @@ import {isOriginalMediaPath} from './production-media-runtime.mjs';
 import {stageRouteMethod,stageBodyLimit} from './identity-runtime.mjs';
 import {CIPA_STAFF_PREFIX,CIPA_STAFF_MAX_BODY,cipaStaffRouteMethod} from './cipa-staff-runtime.mjs';
 import {TECHNICAL_DOCUMENTS_PREFIX,technicalDocumentsRouteMethod,technicalDocumentsBodyLimit} from './technical-documents-runtime.mjs';
+import {cipaMemberPath,cipaMemberRouteMethod,cipaMemberBodyLimit,cipaMemberBinary} from './cipa-member-runtime.mjs';
 const allowedHeaders=new Set(['accept','authorization','content-type','content-length','content-encoding','origin','host','fly-client-ip','x-content-sha256']);
 const maxPath=4096;
 const host=new URL(ORIGIN).host;
@@ -28,7 +29,7 @@ function headers(req){
  }
  return result;
 }
-export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowFirstAccess=false,allowPublication=false,allowPublicationMedia=false,allowCipaStaff=false,allowTechnicalDocuments=false}={}){
+export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowFirstAccess=false,allowPublication=false,allowPublicationMedia=false,allowCipaStaff=false,allowTechnicalDocuments=false,allowCipaMember=false}={}){
  if(typeof handle!=='function'||typeof clientIps?.set!=='function')throw TypeError('invalid_stage');
  let active=0;
  return async(req,res)=>{
@@ -42,7 +43,9 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
   const cipaPath=allowCipaStaff===true&&u.pathname.startsWith(CIPA_STAFF_PREFIX);
   // QA only: the technician's own documents between devices, JSON only.
   const documentsPath=allowTechnicalDocuments===true&&u.pathname.startsWith(TECHNICAL_DOCUMENTS_PREFIX);
-  const method=documentsPath?technicalDocumentsRouteMethod(u.pathname,req.method):cipaPath?cipaStaffRouteMethod(u.pathname,req.method):stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true,allowClientMedia===true,allowAdmin===true,allowFirstAccess===true,allowPublication===true,allowPublicationMedia===true&&allowMedia===true&&allowClientMedia===true&&allowClientPanel===true);
+  // QA only: the Minha CIPA member's own area (dashboard and member routes).
+  const memberPath=allowCipaMember===true&&cipaMemberPath(u.pathname);
+  const method=memberPath?cipaMemberRouteMethod(u.pathname,req.method):documentsPath?technicalDocumentsRouteMethod(u.pathname,req.method):cipaPath?cipaStaffRouteMethod(u.pathname,req.method):stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true,allowClientMedia===true,allowAdmin===true,allowFirstAccess===true,allowPublication===true,allowPublicationMedia===true&&allowMedia===true&&allowClientMedia===true&&allowClientPanel===true);
   if(!method)return fail(503,'operational_api_disabled');
   if(req.method!==method)return fail(405,'method_not_allowed');
   let source;try{source=headers(req);}catch{return fail(400,'invalid_headers');}
@@ -52,10 +55,10 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
   // malformed values and never use user-controlled X-Forwarded-For.
   const ip=source.get('fly-client-ip');if(!ip||!isIP(ip))return fail(403,'forbidden');
   const encoding=source.get('content-encoding');if(encoding&&encoding!=='identity')return fail(415,'encoding_unsupported');
-  const limit=documentsPath?technicalDocumentsBodyLimit(u.pathname):cipaPath?CIPA_STAFF_MAX_BODY:stageBodyLimit(u.pathname),length=source.get('content-length');
+  const limit=memberPath?cipaMemberBodyLimit(u.pathname):documentsPath?technicalDocumentsBodyLimit(u.pathname):cipaPath?CIPA_STAFF_MAX_BODY:stageBodyLimit(u.pathname),length=source.get('content-length');
   if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>limit))return fail(413,'payload_too_large');
   if(method==='GET'&&(req.headers['transfer-encoding']!==undefined||length!==undefined&&Number(length)!==0))return fail(400,'invalid_request');
-  const jsonPut=method==='PUT'&&(cipaPath||allowAdmin&&adminJsonPut(u.pathname));
+  const jsonPut=method==='PUT'&&(cipaPath||memberPath||allowAdmin&&adminJsonPut(u.pathname));
   if(method==='PUT'&&!jsonPut&&(!/^[0-9a-f]{64}$/.test(source.get('x-content-sha256')??'')||!['application/pdf','image/jpeg','image/png','image/webp'].includes(source.get('content-type'))))return fail(400,'invalid_media');
   if((method==='POST'||jsonPut)&&source.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'invalid_content_type');
   active++;
@@ -89,6 +92,15 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
     if(!['application/octet-stream','image/jpeg','image/png','image/webp','application/pdf'].includes(type)||!/[a-f0-9]{64}/.test(digest??'')||createHash('sha256').update(bytes).digest('hex')!==digest||size!==String(bytes.length)||bytes.length<1||bytes.length>3145728||!/^attachment; filename="(?:auditar-evidencia\.(jpg|png|webp|pdf)|evidencia-adequacao\.jpg|evidencia-relatorio\.jpg)"$/.test(disposition??''))return fail(503,'media_unavailable');
     res.setHeader('Content-Type',type);res.setHeader('Content-Length',size);
     res.setHeader('X-Content-SHA256',digest);res.setHeader('Content-Disposition',disposition);
+   }else if(memberPath&&cipaMemberBinary(u.pathname)&&method==='GET'&&result.status===200){
+    // The minutes PDF or one correction photo, checked before it leaves the stage.
+    const photo=!u.pathname.endsWith('/pdf'),digest=result.headers.get('x-content-sha256'),size=result.headers.get('content-length'),disposition=result.headers.get('content-disposition');
+    if(size!==String(bytes.length)||bytes.length<1||bytes.length>8388608)return fail(503,'central_unavailable');
+    if(photo?!['image/jpeg','image/png'].includes(type)||!/^[a-f0-9]{64}$/.test(digest??'')||createHash('sha256').update(bytes).digest('hex')!==digest||bytes.length>1048576:
+     type!=='application/pdf'||!/^attachment; filename="ata-cipa-[a-f0-9-]{36}\.pdf"$/.test(disposition??''))return fail(503,'central_unavailable');
+    res.setHeader('Content-Type',type);res.setHeader('Content-Length',size);
+    if(photo){res.setHeader('X-Content-SHA256',digest);res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");}
+    else res.setHeader('Content-Disposition',disposition);
    }else{
     if(!type?.startsWith('application/json'))return fail(503,'central_unavailable');
     res.setHeader('Content-Type','application/json; charset=utf-8');
