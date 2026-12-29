@@ -257,6 +257,7 @@ test('client access: invitation by e-mail, edit of an existing client and the li
  // Database refusals become clear messages.
  const save=()=>run(h,'clientPortalAdminSaveClient',[{id:'',name:'Novo Cliente',email:'a@b.com',companyId:C,active:true,clientPermissions:perms}]);
  fault=Object.assign(Error('registration unavailable'),{code:'23505'});await rejects(save(),409,/já tem acesso/);
+ fault=Object.assign(Error('invitation conflict'),{code:'23505'});await rejects(save(),409,/convite pendente da Minha CIPA ou da diretoria/);
  fault=Object.assign(Error('company change unavailable'),{code:'22023'});await rejects(save(),400,/trocar a empresa/);
  fault=Object.assign(Error('company scope unavailable'),{code:'42501'});await rejects(save(),403);
  fault=Object.assign(Error('boom'),{code:'08006'});await rejects(save(),503);

@@ -120,16 +120,14 @@ export function createFlyCipaStaff({verify,transaction,origin,allowWrite=false,a
     if(!reviewBody||typeof reviewBody!=='object'||Array.isArray(reviewBody))return fail(400,'invalid_review');
     if(reviewBody.status==='Validado')return fail(400,'photo_validation_required');
    }
-   // 20261229: the member links follow a saved mandate in the same transaction
-   // (shorter period, ended mandate, extension in force). A central without the
-   // sync mode (before its migration) keeps saving mandates as before.
-   const scoped=r.local==='mandate'&&allowInvites===true?(s,fn)=>staffScoped(s,async q=>{
+   // 20261229: the member links and pending invitations follow a saved mandate
+   // in the same transaction (shorter period, ended mandate, extension, title),
+   // whatever the invitation switch. If the sync fails or answers anything but
+   // this mandate, nothing is saved (review CICLO-04: no fallback).
+   const scoped=r.local==='mandate'?(s,fn)=>staffScoped(s,async q=>{
     const out=await fn(q);
-    await q('SAVEPOINT cipa_member_link_sync');
-    try{
-     await q('SELECT auditar_sst.cipa_member_invite_v1($2,$1::uuid,$3::jsonb) AS result',[r.company,'sync',JSON.stringify({mandateId:r.mandate})]);
-     await q('RELEASE SAVEPOINT cipa_member_link_sync');
-    }catch(e){if(e?.code!=='22023')throw e;await q('ROLLBACK TO SAVEPOINT cipa_member_link_sync');}
+    const synced=(await q('SELECT auditar_sst.cipa_member_invite_v1($2,$1::uuid,$3::jsonb) AS result',[r.company,'sync',JSON.stringify({mandateId:r.mandate})])).rows[0]?.result;
+    if(synced?.ok!==true||synced.mandateId!==r.mandate)throw Error('cipa_member_sync_failed');
     return out;
    }):staffScoped;
    const translated=new URL(u);translated.pathname='/api/v1/companies/'+r.company+'/cipa/'+r.tail;

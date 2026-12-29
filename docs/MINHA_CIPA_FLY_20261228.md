@@ -182,5 +182,8 @@ Interruptores de homologação: `SST_CIPA_MEMBER_QA`, `SST_CIPA_MEMBER_WRITE_QA`
 ## Pendências
 
 - Instalar o app Android da Minha CIPA num celular e repetir o passo 5 do roteiro nele.
-- Se um e-mail recebe convite de cliente depois do convite da CIPA, o primeiro acesso usa
-  o de cliente. O convite da CIPA fica pendente até vencer ou ser cancelado.
+- Atualizado em 29/12 (`MINHA_CIPA_CICLO_ACESSO_20261229.md`): encerrar acesso, encerrar
+  mandato, recondução e convite vencido estão feitos.
+- O lado do cliente da regra entre tipos de convite foi feito pelo ChatGPT e publicado na
+  homologação em 29/12 (`INTEGRACAO_CHATGPT_CONVITE_CLIENTE_20261229.md`). O convite de
+  cliente agora recusa e-mail com convite pendente da CIPA ou da diretoria.

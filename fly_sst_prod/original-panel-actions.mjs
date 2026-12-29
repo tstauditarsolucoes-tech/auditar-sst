@@ -32,6 +32,7 @@ const CLIENT_FORM_KEYS='active,clientPermissions,companyId,email,id,name';
 const emailRe=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const inviteMessages={
  'registration unavailable':[409,'Este e-mail já tem acesso cadastrado.'],
+ 'invitation conflict':[409,'Este e-mail já tem um convite pendente da Minha CIPA ou da diretoria. Cancele o outro convite ou use outro e-mail.'],
  'invitation unavailable':[409,'Este convite não está mais disponível. Atualize a lista.'],
  'company change unavailable':[400,'Para trocar a empresa, crie um novo acesso com outro e-mail.'],
  'company unavailable':[403,'Empresa indisponível para novos acessos.'],
