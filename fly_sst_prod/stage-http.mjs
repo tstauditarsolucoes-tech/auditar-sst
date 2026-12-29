@@ -10,6 +10,7 @@ import {stageRouteMethod,stageBodyLimit} from './identity-runtime.mjs';
 import {CIPA_STAFF_PREFIX,CIPA_STAFF_MAX_BODY,cipaStaffRouteMethod} from './cipa-staff-runtime.mjs';
 import {TECHNICAL_DOCUMENTS_PREFIX,technicalDocumentsRouteMethod,technicalDocumentsBodyLimit} from './technical-documents-runtime.mjs';
 import {TECHNICIAN_LEGACY_PREFIX,technicianLegacyRouteMethod,technicianLegacyBodyLimit} from './technician-legacy-runtime.mjs';
+import {originalAiPath,ORIGINAL_AI_MAX_BODY} from './original-ai-runtime.mjs';
 import {cipaMemberPath,cipaMemberRouteMethod,cipaMemberBodyLimit,cipaMemberBinary} from './cipa-member-runtime.mjs';
 const allowedHeaders=new Set(['accept','authorization','content-type','content-length','content-encoding','origin','host','fly-client-ip','x-content-sha256']);
 const maxPath=4096;
@@ -30,7 +31,7 @@ function headers(req){
  }
  return result;
 }
-export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowFirstAccess=false,allowPublication=false,allowPublicationMedia=false,allowCipaStaff=false,allowTechnicalDocuments=false,allowCipaMember=false,allowTechnicianLegacy=false}={}){
+export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowClientPanel=false,allowClientMedia=false,allowAdmin=false,allowFirstAccess=false,allowPublication=false,allowPublicationMedia=false,allowCipaStaff=false,allowTechnicalDocuments=false,allowCipaMember=false,allowTechnicianLegacy=false,allowOriginalAi=false}={}){
  if(typeof handle!=='function'||typeof clientIps?.set!=='function')throw TypeError('invalid_stage');
  let active=0;
  return async(req,res)=>{
@@ -48,7 +49,9 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
   const memberPath=allowCipaMember===true&&cipaMemberPath(u.pathname);
   // QA only: the technician app's old actions, POST JSON per allowed action.
   const legacyPath=allowTechnicianLegacy===true&&u.pathname.startsWith(TECHNICIAN_LEGACY_PREFIX);
-  const method=legacyPath?technicianLegacyRouteMethod(u.pathname,req.method):memberPath?cipaMemberRouteMethod(u.pathname,req.method):documentsPath?technicalDocumentsRouteMethod(u.pathname,req.method):cipaPath?cipaStaffRouteMethod(u.pathname,req.method):stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true,allowClientMedia===true,allowAdmin===true,allowFirstAccess===true,allowPublication===true,allowPublicationMedia===true&&allowMedia===true&&allowClientMedia===true&&allowClientPanel===true);
+  // QA only: the app's AI analyses, POST JSON (photos inside) up to the router's limit.
+  const aiPath=allowOriginalAi===true&&originalAiPath(u.pathname);
+  const method=aiPath?'POST':legacyPath?technicianLegacyRouteMethod(u.pathname,req.method):memberPath?cipaMemberRouteMethod(u.pathname,req.method):documentsPath?technicalDocumentsRouteMethod(u.pathname,req.method):cipaPath?cipaStaffRouteMethod(u.pathname,req.method):stageRouteMethod(u.pathname,true,allowMedia===true,req.method,allowClientPanel===true,allowClientMedia===true,allowAdmin===true,allowFirstAccess===true,allowPublication===true,allowPublicationMedia===true&&allowMedia===true&&allowClientMedia===true&&allowClientPanel===true);
   if(!method)return fail(503,'operational_api_disabled');
   if(req.method!==method)return fail(405,'method_not_allowed');
   let source;try{source=headers(req);}catch{return fail(400,'invalid_headers');}
@@ -58,7 +61,7 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
   // malformed values and never use user-controlled X-Forwarded-For.
   const ip=source.get('fly-client-ip');if(!ip||!isIP(ip))return fail(403,'forbidden');
   const encoding=source.get('content-encoding');if(encoding&&encoding!=='identity')return fail(415,'encoding_unsupported');
-  const limit=legacyPath?technicianLegacyBodyLimit(u.pathname):memberPath?cipaMemberBodyLimit(u.pathname):documentsPath?technicalDocumentsBodyLimit(u.pathname):cipaPath?CIPA_STAFF_MAX_BODY:stageBodyLimit(u.pathname),length=source.get('content-length');
+  const limit=aiPath?ORIGINAL_AI_MAX_BODY:legacyPath?technicianLegacyBodyLimit(u.pathname):memberPath?cipaMemberBodyLimit(u.pathname):documentsPath?technicalDocumentsBodyLimit(u.pathname):cipaPath?CIPA_STAFF_MAX_BODY:stageBodyLimit(u.pathname),length=source.get('content-length');
   if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>limit))return fail(413,'payload_too_large');
   if(method==='GET'&&(req.headers['transfer-encoding']!==undefined||length!==undefined&&Number(length)!==0))return fail(400,'invalid_request');
   const jsonPut=method==='PUT'&&(cipaPath||memberPath||allowAdmin&&adminJsonPut(u.pathname));

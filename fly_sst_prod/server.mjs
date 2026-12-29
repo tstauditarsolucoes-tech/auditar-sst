@@ -416,6 +416,9 @@ async function main(){
  // QA only: the technician app's old actions (agenda first), one closed SQL function each.
  const allowTechnicianLegacy=env.SST_TECH_LEGACY_QA==='true';
  if(allowTechnicianLegacy&&(APP!=='auditar-sst-qa'||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('technician_legacy_not_configured');
+ // QA only: the app's AI analyses (the identity candidate validates the whole configuration).
+ const allowOriginalAi=env.SST_ORIGINAL_AI_QA==='true';
+ if(allowOriginalAi&&(APP!=='auditar-sst-qa'||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('original_ai_not_configured');
  if(allowWebCompanyEnrollment&&(!allowTechnicianWeb||!allowAdmin||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('web_enrollment_stage_not_ready');
  if(allowPublicationMedia&&(!allowPublication||!allowClientMedia||!allowMedia))throw Error('publication_media_stage_not_ready');
  if(allowPublication&&(env.SST_IDENTITY_SYNC_STAGE!=='true'||!allowClientPanel))throw Error('publication_stage_not_ready');
@@ -447,7 +450,7 @@ async function main(){
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
   // QA only: CIPA management by the technician (configuration validated by the identity candidate).
   const allowCipaStaff=env.SST_CIPA_STAFF_QA==='true';
-  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff,allowTechnicalDocuments,allowCipaMember,allowTechnicianLegacy});
+  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff,allowTechnicalDocuments,allowCipaMember,allowTechnicianLegacy,allowOriginalAi});
  }
  let originalPanel=null;
  if(allowFullPanel){

@@ -17,6 +17,7 @@ import {CIPA_STAFF_PREFIX,cipaStaffConfiguration,createFlyCipaStaff} from './cip
 import {TECHNICAL_DOCUMENTS_PREFIX,technicalDocumentsConfiguration,createFlyTechnicalDocuments} from './technical-documents-runtime.mjs';
 import {cipaMemberPath,cipaMemberConfiguration,createFlyCipaMember} from './cipa-member-runtime.mjs';
 import {TECHNICIAN_LEGACY_PREFIX,technicianLegacyConfiguration,createFlyTechnicianLegacy} from './technician-legacy-runtime.mjs';
+import {originalAiPath,originalAiConfiguration,createFlyOriginalAi} from './original-ai-runtime.mjs';
 const authOrigin=new URL(AUTH_BASE).origin;
 const methods=new Map([
  ['/api/v1/auth/device-login','POST'],
@@ -48,7 +49,7 @@ function validQuery(url,sync){
 }
 // Reuse original routers and enforce a closed path+method policy *before*
 // passing requests to them. Same existing protocol and payloads for every app.
-export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null,allowClientMedia=false,adminPanel=null,firstAccess=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,cipaStaff=null,technicalDocuments=null,cipaMember=null,technicianLegacy=null}){
+export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,origin,allowSync=false,media=null,clientPanel=null,allowClientMedia=false,adminPanel=null,firstAccess=null,allowPublication=false,allowWebCompanyEnrollment=false,allowPublicationMedia=false,cipaStaff=null,technicalDocuments=null,cipaMember=null,technicianLegacy=null,originalAi=null}){
  if(allowPublicationMedia&&(!allowSync||!allowPublication||!allowClientMedia||typeof media!=='function'||typeof clientPanel!=='function'))throw Error('publication_media_stage_not_ready');
  const publicationMedia=allowPublicationMedia?createPublicationMediaStage({verify:auth.verify,transaction,media,syncEpoch}):null;
  const input={...auth,transaction,limitLogin};
@@ -65,6 +66,8 @@ export function createIdentityRoutes({auth,transaction,limitLogin,syncEpoch,orig
   if(typeof technicalDocuments==='function'&&u.pathname.startsWith(TECHNICAL_DOCUMENTS_PREFIX))return technicalDocuments(request);
   // QA only: the technician app's old actions, one closed SQL function each.
   if(typeof technicianLegacy==='function'&&u.pathname.startsWith(TECHNICIAN_LEGACY_PREFIX))return technicianLegacy(request);
+  // QA only: the app's AI analyses authorized by the owner, with a daily budget.
+  if(typeof originalAi==='function'&&originalAiPath(u.pathname))return originalAi(request);
   // QA only: the Minha CIPA member's own area, scoped to the member in each transaction.
   if(typeof cipaMember==='function'&&cipaMemberPath(u.pathname))return cipaMember(request);
   const setupPath=typeof firstAccess==='function'&&firstAccessPath(u.pathname);
@@ -133,7 +136,9 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
   if(cipaMemberConfig&&!cipaStaffConfig)throw Error('cipa_member_not_configured');
   const cipaMember=cipaMemberConfig?createFlyCipaMember({verify:auth.verify,transaction,origin:ORIGIN,...cipaMemberConfig}):null;
   const technicianLegacy=technicianLegacyConfiguration(env,APP)?createFlyTechnicianLegacy({verify:auth.verify,transaction,origin:ORIGIN}):null;
-  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,cipaStaff,technicalDocuments,cipaMember,technicianLegacy}),close:()=>pool.end(),fullPanelApi};
+  const originalAiConfig=originalAiConfiguration(env,APP);
+  const originalAi=originalAiConfig?createFlyOriginalAi({config:originalAiConfig,verify:auth.verify,transaction,origin:ORIGIN}):null;
+  return {handle:createIdentityRoutes({auth,transaction,limitLogin,syncEpoch:EPOCH,origin:ORIGIN,allowSync,media,clientPanel,allowClientMedia,adminPanel,firstAccess,allowPublication,allowWebCompanyEnrollment,allowPublicationMedia,cipaStaff,technicalDocuments,cipaMember,technicianLegacy,originalAi}),close:()=>pool.end(),fullPanelApi};
  }catch(e){void pool.end();throw e;}
 }
 

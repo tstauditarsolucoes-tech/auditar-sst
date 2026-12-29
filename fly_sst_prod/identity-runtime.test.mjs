@@ -111,6 +111,19 @@ test('technician legacy actions stay closed by default and reach their stage onl
  assert.equal(seen.length,1);
 });
 
+test('the app AI route stays closed by default and reaches its stage only when configured',async()=>{
+ const tail='/api/v1/companies/'+company+'/ai/assistant';
+ const closed=make();
+ make.subject='staff-fixture';
+ const post=h=>h(new Request(ORIGIN+tail,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:'{"mode":"report_conclusion"}'}));
+ assert.equal((await post(closed.handle)).status,503);
+ const seen=[];
+ const handle=createIdentityRoutes({auth:{login:async()=>null,verify:async()=>'staff-fixture'},transaction:async()=>{throw Error('no db');},limitLogin:async()=>true,
+  syncEpoch:EPOCH,origin:ORIGIN,originalAi:async request=>{seen.push(request.method+' '+new URL(request.url).pathname);return Response.json({ok:true});}});
+ assert.equal((await post(handle)).status,200);
+ assert.deepEqual(seen,['POST '+tail]);
+});
+
 test('Minha CIPA member paths stay closed by default and reach their stage only when configured',async()=>{
  const dash='/api/v1/cipa/member/dashboard';
  const tail='/api/v1/companies/'+company+'/cipa/observations/'+company+'/recommendation';

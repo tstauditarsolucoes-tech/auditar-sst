@@ -88,6 +88,10 @@ test('Fly homologation config matches the pinned QA target and nothing from prod
  // QA panel and invitation settings survive Web re-packaging; account bindings
  // remain secrets. Web enrollment and the generated build commit remain absent.
  for(const key of ['SST_FIRST_ACCESS_QA_BINDINGS','SST_FIRST_ACCESS_EMAIL_SHA256','SST_FIRST_ACCESS_SUBJECT','SST_TECH_WEB_ENROLL_STAGE','SST_TECH_WEB_PREVIEW','SST_WEB_CANDIDATE_COMMIT'])assert.equal(env[key],undefined,key);
+ // The app AI stays off until the owner authorizes it; its key is a secret, never in the file.
+ assert.equal(env.SST_ORIGINAL_AI_QA,undefined);
+ assert.equal(env.GEMINI_API_KEY,undefined);
+ assert.equal(env.SST_AI_MODES_QA.split(',').includes('medical_pdf_import'),false);
  for(const pin of ['auditar-sst-prod','ep-shy-haze-bemmfxt1','br-solitary-poetry-be269aeb','sst-producao-limpa-20261222','producao'])
   assert.equal(text.includes(pin),false,pin);
 });
