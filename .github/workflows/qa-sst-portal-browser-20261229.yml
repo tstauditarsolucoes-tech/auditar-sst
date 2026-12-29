@@ -1,0 +1,42 @@
+name: Auditar SST - QA isolado do menu dos paineis
+# Somente teste do candidato nesta branch. Nao acessa Fly, Neon, R2, e-mail,
+# chaves de assinatura nem apps dos clientes. Nenhum deploy ou release.
+on:
+  push:
+    branches: ['qa/chatgpt-refino-menu-offline-20261229']
+    paths: ['.github/workflows/qa-sst-portal-browser-20261229.yml']
+permissions:
+  contents: read
+concurrency:
+  group: qa-sst-portal-browser-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  offline-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: CSS e contrato da previa
+        run: node --test central_neon/original-ui-candidate-v1.test.mjs fly_sst_prod/original-panel-runtime.test.mjs fly_sst_prod/original-panel-actions.test.mjs tools/layout_v1/portal-navigation.test.mjs
+      - name: Teste em Chrome real, com dados ficticios e sem acesso externo
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$chrome"
+          "$chrome" --version
+          npm install --prefix "$RUNNER_TEMP/sst-browser-test" --ignore-scripts --no-audit --no-fund --save-exact playwright@1.62.1
+          NODE_PATH="$RUNNER_TEMP/sst-browser-test/node_modules" CHROMIUM_PATH="$chrome" node tools/layout_v1/portal-menu-order-browser.test.cjs "$RUNNER_TEMP/sst-browser-evidence"
+      - name: Guardar capturas e ordem validada
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sst-menu-qa-browser
+          path: ${{ runner.temp }}/sst-browser-evidence/
+          if-no-files-found: error
+          retention-days: 3

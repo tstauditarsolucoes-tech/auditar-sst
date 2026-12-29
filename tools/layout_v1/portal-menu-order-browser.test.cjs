@@ -39,7 +39,7 @@ function assertOrder(snapshot,role,description){
  assert.equal(new Set(items.map(x=>x.key)).size,items.length,description+' unique keys');
  assert.ok(items.every(i=>i.key&&i.height>=43.9&&i.width>=44),description+' touch targets');
  assert.ok(snapshot.left>=-1&&snapshot.right<=snapshot.viewport+1,description+' contained nav');
- assert.equal(snapshot.overflow,'auto',description+' internal horizontal scroll');
+ if(snapshot.viewport<=900)assert.equal(snapshot.overflow,'auto',description+' internal horizontal scroll');
  // Cluster by real row coordinates. The original History button has a 3px
  // top margin, so allow 6px in one visual row (rows are >=44px high).
  const rows=[];
@@ -49,6 +49,11 @@ function assertOrder(snapshot,role,description){
  }
  const visual=rows.flatMap(r=>r.items.sort((a,b)=>a.left-b.left).map(i=>i.key));
  assert.deepEqual(visual,items.map(i=>i.key),description+' visual reading order must equal DOM order');
+ if(snapshot.viewport>900){
+  // Desktop keeps the pre-existing V48 layout; preserve visible destinations,
+  // touch targets, containment and logical reading order without forcing a mobile grid.
+  return rows.map(r=>r.items.map(i=>i.key));
+ }
  if(role==='cliente'){
   assert.equal(snapshot.display,'flex',description+' customer single-line flex');
   assert.equal(snapshot.wrap,'nowrap');
@@ -67,7 +72,7 @@ function assertOrder(snapshot,role,description){
  return rows.map(r=>r.items.map(i=>i.key));
 }
 
-test('offline portal: reading order at 390, 768 and 900 px and actual 390px screenshots',async()=>{
+test('offline portal: responsive navigation and screenshots at 390, 768, 900 and 1366 px',async()=>{
  const {chromium}=require('playwright');
  const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'sst-menu-preview-'));
  let browser;
@@ -80,7 +85,7 @@ test('offline portal: reading order at 390, 768 and 900 px and actual 390px scre
   fs.mkdirSync(out,{recursive:true});
   const evidence={};
   for(const role of Object.keys(roleReady)){
-   for(const width of [390,768,900]){
+   for(const width of [390,768,900,1366]){
     const page=await browser.newPage({viewport:{width,height:844},deviceScaleFactor:1,locale:'pt-BR'});
     const errors=[];
     page.on('pageerror',e=>errors.push(String(e)));
@@ -90,9 +95,7 @@ test('offline portal: reading order at 390, 768 and 900 px and actual 390px scre
     await page.locator(roleReady[role]).waitFor({state:'visible',timeout:12000});
     await page.locator('#portalNav nav').waitFor({state:'visible'});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    // The offline preview does not load the server patches, so two old errors of its own fixtures
-    // (equal before and after the menu CSS) are ignored. Any other error still fails.
-    assert.deepEqual(errors.filter(e=>!/formatCpfCnpj is not defined|reading 'trainingExpired'/.test(e)),[],role+' '+width+' runtime errors');
+    assert.deepEqual(errors,[],role+' '+width+' runtime errors');
     const snapshot=await measure(page);
     const rows=assertOrder(snapshot,role,role+' '+width);
     const keys=snapshot.items.map(i=>i.key);
@@ -103,16 +106,33 @@ test('offline portal: reading order at 390, 768 and 900 px and actual 390px scre
      if(width===390)assert.deepEqual([...bottom].sort(),[...keys].sort(),'same enabled destinations in bottom nav');
     }else if(role==='admin'){
      assert.deepEqual(keys,['overview','companies','validations','agenda','groups','access','archived']);
-     assert.deepEqual(rows.map(r=>r.length),[3,3,1]);
+     if(width<=900)assert.deepEqual(rows.map(r=>r.length),[3,3,1]);
+     // Company cards must finish rendering; no masked formatter error.
+     await page.locator('.v53-company .meta').filter({hasText:'00.000.000/0001-00'}).first().waitFor({state:'visible'});
     }else{
      assert.ok(keys.includes('units')&&keys.includes('overview'), 'group navigation fixture');
      assert.ok(!keys.includes('groups')&&!keys.includes('cipa')&&!keys.includes('documents'),'group hidden modules');
+     // The group rollup must complete and render its comparison (not silently
+     // stop at trainingExpired). Verify the actual painted word rectangles.
+     await page.locator('#v51GroupCompare').waitFor({state:'visible'});
+     const label=await page.locator('#portalNav nav button[data-portal-nav="training"] span').evaluate(span=>{
+      const walker=document.createTreeWalker(span,NodeFilter.SHOW_TEXT);
+      const button=span.closest('button').getBoundingClientRect(),words=[];
+      for(let node=walker.nextNode();node;node=walker.nextNode()){
+       for(const match of node.textContent.matchAll(/\S+/g)){
+        const range=document.createRange();range.setStart(node,match.index);range.setEnd(node,match.index+match[0].length);
+        const rects=[...range.getClientRects()];
+        words.push({word:match[0],pieces:rects.length,inside:rects.every(r=>r.left>=button.left-1&&r.right<=button.right+1)});
+       }
+      }
+      return words;
+     });
+     assert.ok(label.some(w=>w.word==='Treinamentos'),'original group label present');
+     if(width<=900)assert.ok(label.every(w=>w.pieces===1&&w.inside),'each group training label word fits intact');
     }
-    if(width===390){
-     // Capture before any simulated changes. Only verified role views are kept.
-     await page.screenshot({path:path.join(out,role+'-390.png'),animations:'disabled'});
-     evidence[role]={viewport:390,height:844,rows,domOrder:keys,visibleButtons:keys.length};
-    }
+    // Capture before any simulated changes (12 PNGs on complete success).
+    await page.screenshot({path:path.join(out,role+'-'+width+'.png'),animations:'disabled'});
+    (evidence[role]??={})[width]={viewport:width,height:844,rows,domOrder:keys,visibleButtons:keys.length};
     // Exercise changing permissions/menu count in local DOM only. Retain the
     // real DOM order and class hiding rules; do not call any backend.
     if(role==='grupo'&&width===390){
@@ -131,6 +151,14 @@ test('offline portal: reading order at 390, 768 and 900 px and actual 390px scre
       assertOrder(changed,'grupo','group with '+n+' enabled destinations');
      }
     }
+    // Exercise one real navigation per role without any external requests.
+    if(width===390||width===1366){
+     const selector=role==='admin'?'[data-v57-admin-side="companies"]':role==='grupo'?'[data-portal-nav="units"]':'[data-portal-nav="actions"]';
+     await page.locator('#portalNav nav '+selector).click();
+     await page.locator('#portalNav nav '+selector+(role==='admin'?'.v57-active':'.nav-active')).waitFor({state:'visible'});
+     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    }
+    assert.deepEqual(errors,[],role+' '+width+' runtime errors after checks');
     await page.close();
    }
   }

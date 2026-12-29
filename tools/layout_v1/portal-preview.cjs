@@ -12,6 +12,9 @@ for(const name of ['src/public/index.html','src/public/cliente-original.js','src
 const company={id:'00000000-0000-4000-8000-000000000101',name:'Empresa fictícia A',cnpj:'00000000000100',city:'Teresina',updatedAt:'2026-12-29T11:00:00Z',permissions:{naoConformidades:true,treinamentos:true,relatorios:true},nonConformities:[],inspections:[],trainings:[],actions:[],reports:[],managementRecords:{agenda:[],documents:[],incidents:[],requests:[]},evidenceSummary:{pending:0},panelConfig:{modules:{documents:false,cipa:false},order:[]}};
 const group={id:'00000000-0000-4000-8000-000000000102',name:'Grupo fictício',showCipa:false,panelConfig:{modules:{documents:false,cipa:false}}};
 const unit={id:'00000000-0000-4000-8000-000000000103',groupId:group.id,name:'Unidade fictícia A',cnpj:'00000000000100',city:'Teresina',companyId:company.id};
+// Same response shape as the authorised agGroupRollup read in the server.
+// Unknown indicators stay null, not invented zeros.
+const rollup={ok:true,partial:true,counts:{workers:null,opportunities:null,trainingExpired:null,pendingValidations:0,photoEvidence:0,incidentsOpen:0,requestsOpen:0,unsafeActs:null,unsafeConditions:null,withPublication:1},units:[{unitId:unit.id,name:unit.name,cnpj:unit.cnpj,linked:true,workers:null,opportunities:null,trainingExpired:null,pendingValidations:0,photoEvidence:0,incidentsOpen:0,requestsOpen:0,openNcs:0,publishedInspections:0,unsafeActs:null,unsafeConditions:null,activities:[],improvements:[]}],recentActivities:[],coverage:{linked:1,total:1,recentLimitPerUnit:12}};
 const roles={cliente:{name:'Cliente de teste',role:'cliente'},admin:{name:'ADM de teste',role:'admin'},grupo:{name:'Diretoria de teste',role:'grupo'}};
 async function go(){
  const {createFullPanelPage}=await import(pathToFileURL(path.join(root,'fly_sst_prod/original-panel-runtime.mjs')));
@@ -20,12 +23,12 @@ async function go(){
  const [html,js,css]=await Promise.all(['/cliente','/cliente-original.js','/panel-professional-v15.css'].map(asset));
  fs.mkdirSync(out,{recursive:true});
  for(const [role,user] of Object.entries(roles)){
-  const mock=`(()=>{const user=${JSON.stringify(user)},company=${JSON.stringify(company)},group=${JSON.stringify(group)},unit=${JSON.stringify(unit)},role=${JSON.stringify(role)};let calls=[];
+  const mock=`(()=>{const user=${JSON.stringify(user)},company=${JSON.stringify(company)},group=${JSON.stringify(group)},unit=${JSON.stringify(unit)},role=${JSON.stringify(role)},rollup=${JSON.stringify(rollup)};let calls=[];
   window.AuditarTransport=Object.freeze({call(method,args,success,fail){calls.push(method);let r={ok:true,items:[],users:[],companies:[company],topics:[],threads:[],alerts:[],records:[],available:false};
   if(method==='agUnifiedLogin')r={ok:true,token:'fixture-preview-'+role,portalMode:role==='grupo'?'group':'individual',user};
   if(['clientPortalStartData','clientPortalData','clientPortalCompanyData'].includes(method))r={ok:true,user,companies:[company],company};
   if(method==='agBootstrap')r={ok:true,user,groups:[group],units:[unit],visits:[],actions:[],cipa:[],directorReadOnly:role==='grupo',directorAvailable:role==='admin',manualAvailable:false,serverDate:'2026-12-29'};
-  if(method==='agGroupRollup')r={ok:true,companies:[],items:[],units:[]};
+  if(method==='agGroupRollup')r=rollup;
   if(method==='agUnitPortalData')r={ok:true,linked:true,user,companies:[{...company,agUnitId:unit.id}]};
   queueMicrotask(()=>success?.(r));}});
   // Prevent real requests: screenshot preview must be completely offline.

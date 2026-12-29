@@ -1,6 +1,18 @@
 // Targeted navigation fix for recovered original panel. No database or API changes.
 // Only apply after verifying original asset hash; fail closed if anchors differ.
 const changes = [
+  // The recovered script calls this display helper in ADM/company lists,
+  // but omits its definition. Do not change document identifiers or validation.
+  [
+    "function formatPortalDate(value){",
+    String.raw`function formatCpfCnpj(value){
+ const raw=String(value??'').trim();
+ if(/^\d{11}$/.test(raw))return raw.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');
+ if(/^\d{14}$/.test(raw))return raw.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
+ return raw;
+}
+function formatPortalDate(value){`
+  ],
   [
     " v53AdminView=view||'overview';portalMode='individual';sessionStorage.setItem('auditar_portal_mode','individual');",
     " v53AdminView=view||'overview';portalMode='individual';sessionStorage.setItem('auditar_portal_mode','individual');\n activePortalView='overview';sessionStorage.setItem('auditar_portal_view','overview');"

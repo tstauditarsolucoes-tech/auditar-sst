@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {Script} from 'node:vm';
 import {createFullPanelPage} from '../../fly_sst_prod/original-panel-runtime.mjs';
 
 const bytes=readFileSync(new URL('../../feature_sources/panel-professional-v15.css',import.meta.url));
@@ -46,8 +51,9 @@ test('refinement is scoped to screen navigation, not module visibility or role l
 });
 
 test('mobile ADM has three columns; group uses one or two rows in DOM order for every enabled count',()=>{
- assert.match(patch,/body\.v57-admin-central \.portal-nav nav\{--sst-nav-cols:3\}/);
- assert.match(patch,/grid-template-columns:repeat\(var\(--sst-nav-cols,1\),minmax\(116px,1fr\)\)/);
+ assert.match(patch,/body\.v57-admin-central \.portal-nav nav\{--sst-nav-cols:3;--sst-nav-min:116px\}/);
+ assert.match(patch,/grid-template-columns:repeat\(var\(--sst-nav-cols,1\),minmax\(var\(--sst-nav-min,160px\),1fr\)\)/);
+ assert.match(patch,/body:not\(\.v57-admin-central,\.nc32-client-mode\) \.portal-nav nav button span\{overflow-wrap:normal;word-break:normal;min-width:min-content\}/);
  const rules=[...patch.matchAll(/body:not\(\.v57-admin-central,\.nc32-client-mode\) \.portal-nav nav:has\(> :nth-child\((\d+) of button\[data-portal-nav\]:not\(\.hidden,\.module-off,\.v54-module-off,\.nc32-unavailable\)\)\)\{--sst-nav-cols:(\d+)\}/g)].map(m=>m.slice(1).map(Number));
  assert.deepEqual(rules,[[3,2],[5,3],[7,4],[9,5],[11,6],[13,7],[15,8]]);
  const html=Buffer.from(source['src/public/index.html'],'base64').toString('utf8');
@@ -85,4 +91,38 @@ test('only CSS response changes: real HTML, scripts, permissions and feature wir
  for(const route of ['/cliente','/cliente-original.js','/auditar-transport.js'])assert.deepEqual(after[route],before[route],route);
  assert.deepEqual(after['/panel-professional-v15.css'],bytes);
  assert.deepEqual(before['/panel-professional-v15.css'],original);
+});
+
+// Run the actual generated offline page's transport in isolation (no browser/network).
+// Assert it includes the exact runtime-patched client script, including the missing
+// formatting helper, and returns the same roll-up shape as the real API.
+test('offline preview uses the served client script and complete fictitious group indicators',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'sst-preview-fixture-'));
+ try{
+  const generator=fileURLToPath(new URL('./portal-preview.cjs',import.meta.url));
+  const theme=fileURLToPath(new URL('../../feature_sources/panel-professional-v15.css',import.meta.url));
+  execFileSync(process.execPath,[generator,theme,dir]);
+  const assets=await collect(bytes);
+  const served=assets['/cliente-original.js'].toString('utf8').replaceAll('</script','<\\/script');
+  for(const role of ['cliente','admin','grupo']){
+   const html=readFileSync(join(dir,role+'.html'),'utf8');
+   assert.ok(html.includes('<script>'+served+'</script>'),role+' uses real server patches');
+   assert.ok(html.includes("connect-src 'none'"));
+   const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
+   assert.equal(scripts.length,2);
+   assert.doesNotThrow(()=>new Script(scripts[1]));
+   const context={window:{},queueMicrotask:fn=>fn(),addEventListener(){}};
+   new Script(scripts[0]).runInNewContext(context);
+   const call=method=>new Promise(resolve=>context.window.AuditarTransport.call(method,[],resolve));
+   const r=await call('agGroupRollup');
+   assert.equal(r.ok,true);
+   assert.equal(r.partial,true);
+   assert.equal(r.counts.trainingExpired,null);
+   assert.equal(r.counts.withPublication,r.units.length);
+   assert.equal(r.units[0].trainingExpired,null);
+   assert.equal(r.units[0].unitId,'00000000-0000-4000-8000-000000000103');
+   assert.equal(r.recentActivities.length,0);
+   await assert.rejects(context.window.fetch(),/offline screenshot fixture/);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });
