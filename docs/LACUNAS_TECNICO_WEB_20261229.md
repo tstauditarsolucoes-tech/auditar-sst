@@ -56,3 +56,16 @@ Ligar cada função na Central nova, em ordem de uso, sem remover nenhuma. Para 
 - A agenda geral da Central (`original_management_records_v1`, tipo `agenda`) é por empresa, sem técnico nem estados. É outro conceito; a agenda do técnico precisa de tabela própria.
 - O app chama a Central nova pela classe de sessão do dispositivo: `_request(method, path, token, body, external:true)`, `_profile` (papel, empresas com `id`, `legacyId` e `role`) e `_generation`. É o mesmo caminho que a Minha CIPA injeta em `tools/minha_cipa_fly_v1/device_auth_methods.dart.txt`.
 - Lição da prontidão: tabela ou função nova no esquema precisa entrar na lista de opcionais da contagem fixa do `fly_sst_prod/server.mjs`, e no verificador e no plano de produção.
+
+## Situação em 29/12, tarde: agenda e tratativas publicadas na homologação
+
+- Rota única `/api/v1/technician/legacy/<ação>` (chave `SST_TECH_LEGACY_QA`, só na homologação). O app, no modo da Central nova, manda para lá apenas as ações com rota; o resto continua recusado como antes.
+- **Agenda** (`agenda_tecnicos_v1`): migração `20261229-technician-agenda.sql` aplicada no ramo QA. Testes locais em `tools/technician_agenda_v1` (21 mutantes mortos, volta testada).
+- **Tratativas** (`client_treatment_v2`): migração `20261229-technician-treatment.sql` aplicada no ramo QA. Usa as mesmas conversas do Painel do Cliente (`treatment_events`, `treatment_list`, `treatment_post`). Testes locais em `tools/technician_treatment_v1` (20 mutantes mortos).
+- Conferência no ramo QA, numa transação desfeita: o ADM listou os técnicos e criou uma tarefa para o Técnico A; o Técnico A listou, iniciou e concluiu; a caixa de tratativas, os assuntos, o envio e a leitura funcionaram; outra empresa foi recusada. Nada ficou gravado.
+- As funções no QA têm a mesma impressão (md5 do corpo) das testadas localmente: agenda `7fb1fd05…`, auxiliar `9c7bc435…`, tratativas `ca441e07…`.
+- Compilação Web 52573511830 (testes Flutter do patch incluídos), release `ed9a8a19`, implantação 2570221. Prontidão `ready`. Rota sem token 401, GET 405, ação fechada 503. `main.dart.js` servido igual ao da release (`f2ab6ac0…`).
+
+### Próximos
+- **Ronda Expressa na Web**: a tela fica em branco porque o rascunho usa arquivo (`path_provider`) e as fotos usam `dart:io`. Plano: rascunho no banco local do navegador, fotos no armazenamento local da Web (`SstFieldWebMedia`, tipo `ronda`), PDF lendo as fotos de lá. A sincronização da Ronda com a Central nova ainda não está ligada em nenhuma plataforma (`allowRonda` desligado); fica como etapa seguinte.
+- **IA no app**: a Central do Fly ainda não tem a rota `/api/v1/companies/<id>/ai/assistant` ligada, e o app de homologação não tem a chave `GEMINI_API_KEY`. O código do serviço existe em `central_neon/original-ai-host-v2.mjs`.
