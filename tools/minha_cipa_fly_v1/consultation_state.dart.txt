@@ -81,6 +81,28 @@
   }catch(_){if(mounted&&generation==current)setState(()=>error='Encerramento não confirmado. Consulte a lista de integrantes.');}
   finally{if(mounted&&generation==current)setState(()=>busy=false);}
  }
+ // 20261229: one active mandate per establishment. End it before creating the next one.
+ bool get selectedMandateActive=>mandates.any((x)=>x['id']==mandate&&x['status']=='active');
+ Future<void> endMandate()async{
+  final selected=mandate;
+  if(!canInvite||busy||selected==null)return;
+  final rows=mandates.where((x)=>x['id']==selected&&x['status']=='active').toList();
+  if(rows.length!=1)return;
+  final row=rows.single,today=DateTime.now().toIso8601String().substring(0,10);
+  final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Encerrar mandato?'),
+   content:Text('O mandato '+text(row,'title')+' passa a encerrado hoje. Quem não for reconduzido a um novo mandato perde o acesso à Minha CIPA agora. Presenças, atas e registros continuam guardados.'),
+   actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Voltar')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Encerrar mandato'))]));
+  if(ok!=true||!allowed||busy)return;
+  final current=++generation,session=auth!;
+  setState((){busy=true;error='';notice='';});
+  try{
+   await session.cipaEndMandate(widget.companyId,mandate:row,today:today,confirmed:true);
+   final list=await session.cipaStaffList(widget.companyId,'mandates');
+   final members=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
+   if(allowed&&generation==current)setState((){mandates=list;invites=members;notice='Mandato encerrado. Crie o novo mandato e reconduza os integrantes em Convidar integrante.';});
+  }catch(_){if(mounted&&generation==current)setState(()=>error='Encerramento do mandato não confirmado. Consulte os mandatos antes de repetir.');}
+  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+ }
  String accessLabel(Map<String,dynamic> row){
   if(row['status']!='accepted')return row['expired']==true?'Convite vencido':'Convite pendente';
   final access=row['access'];
@@ -105,6 +127,7 @@
  ])));
  List<Widget> inviteRows()=>[
   TextButton.icon(onPressed:busy||inviteUncertain||mandate==null?null:openInvite,icon:const Icon(Icons.forward_to_inbox_outlined),label:const Text('Convidar integrante (Minha CIPA)')),
+  if(selectedMandateActive)TextButton.icon(onPressed:busy||inviteUncertain?null:endMandate,icon:const Icon(Icons.event_busy),label:const Text('Encerrar mandato')),
   for(final row in invites)ListTile(
    leading:Icon(row['status']=='accepted'?(row['access']=='revoked'||row['access']=='ended'?Icons.person_off_outlined:Icons.verified_user_outlined):row['expired']==true?Icons.timer_off_outlined:Icons.mark_email_unread_outlined),
    title:Text(text(row,'workerName').isEmpty?text(row,'email'):text(row,'workerName')),

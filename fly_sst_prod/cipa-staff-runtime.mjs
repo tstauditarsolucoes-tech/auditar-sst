@@ -120,7 +120,18 @@ export function createFlyCipaStaff({verify,transaction,origin,allowWrite=false,a
     if(!reviewBody||typeof reviewBody!=='object'||Array.isArray(reviewBody))return fail(400,'invalid_review');
     if(reviewBody.status==='Validado')return fail(400,'photo_validation_required');
    }
-   const scoped=staffScoped;
+   // 20261229: the member links follow a saved mandate in the same transaction
+   // (shorter period, ended mandate, extension in force). A central without the
+   // sync mode (before its migration) keeps saving mandates as before.
+   const scoped=r.local==='mandate'&&allowInvites===true?(s,fn)=>staffScoped(s,async q=>{
+    const out=await fn(q);
+    await q('SAVEPOINT cipa_member_link_sync');
+    try{
+     await q('SELECT auditar_sst.cipa_member_invite_v1($2,$1::uuid,$3::jsonb) AS result',[r.company,'sync',JSON.stringify({mandateId:r.mandate})]);
+     await q('RELEASE SAVEPOINT cipa_member_link_sync');
+    }catch(e){if(e?.code!=='22023')throw e;await q('ROLLBACK TO SAVEPOINT cipa_member_link_sync');}
+    return out;
+   }):staffScoped;
    const translated=new URL(u);translated.pathname='/api/v1/companies/'+r.company+'/cipa/'+r.tail;
    const router=createCipaStaffRouter({verify:async t=>{if(t!==token)throw deny();return subject;},transaction:scoped});
    const forwardHeaders=new Headers(request.headers);forwardHeaders.delete('content-length');

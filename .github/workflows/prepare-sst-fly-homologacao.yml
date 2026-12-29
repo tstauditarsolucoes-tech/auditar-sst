@@ -12,6 +12,7 @@ name: SST - prepare original candidate for Fly homologation
 # Build 28/12 (painel do ChatGPT integrado): grupos, exclusão lógica, convites, arquivos de grupo e mídia ADM.
 # Build 29/12 (Minha CIPA): encerrar acesso, recondução no novo mandato e convites vencidos; diretoria do ChatGPT.
 # 29/12, 2ª compilação: método do app renomeado (cipaEndMemberAccess) para não colidir com o original.
+# 29/12, 3ª compilação: Minha CIPA — encerrar mandato; vínculos acompanham o mandato salvo.
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']

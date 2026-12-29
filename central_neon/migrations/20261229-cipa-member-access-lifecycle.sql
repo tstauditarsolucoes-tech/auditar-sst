@@ -10,7 +10,11 @@
 --  * revoke: o técnico ou ADM da empresa encerra o acesso de um integrante
 --    (vínculo inativo, auditado). A área do integrante fecha na hora, porque
 --    toda função do integrante passa por cipa_member_scope();
---  * list mostra a situação do acesso: active, scheduled, ended ou revoked.
+--  * list mostra a situação do acesso: active, scheduled, ended ou revoked;
+--  * sync: chamado pelo servidor logo depois de salvar um mandato, na mesma
+--    transação. Os vínculos acompanham o mandato: período menor, mandato
+--    encerrado (o acesso termina agora) e prorrogação em vigor (só para quem
+--    não foi reconduzido a outro vínculo depois).
 -- Nenhuma tabela muda. Aplicar DEPOIS do servidor que conhece o modo revoke.
 BEGIN;
 CREATE OR REPLACE FUNCTION auditar_sst.cipa_member_invite_v1(p_mode text,p_company uuid,p_payload jsonb)
@@ -19,9 +23,9 @@ DECLARE
  uuid_re constant text:='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
  a uuid; s text; e text; w text; role_name text; rep text; job text; m uuid; ident uuid; provider uuid; busy boolean:=false;
  r auditar_sst.cipa_member_invites_v1%ROWTYPE; md auditar_sst.cipa_mandates_v1%ROWTYPE; lk auditar_sst.cipa_member_links%ROWTYPE;
- display text; today date:=(now() AT TIME ZONE 'America/Fortaleza')::date;
+ display text; today date:=(now() AT TIME ZONE 'America/Fortaleza')::date; stop date;
 BEGIN
- IF p_mode IS NULL OR p_mode NOT IN ('save','cancel','list','pending','accept','revoke') THEN
+ IF p_mode IS NULL OR p_mode NOT IN ('save','cancel','list','pending','accept','revoke','sync') THEN
   RAISE EXCEPTION 'invalid mode' USING ERRCODE='22023';
  END IF;
 
@@ -136,6 +140,25 @@ BEGIN
   INSERT INTO auditar_sst.audit_events(company_id,actor_id,event_type,entity_type,entity_id,metadata)
    VALUES(p_company,a,'cipa_member_access_revoked','cipa_member',lk.id,jsonb_build_object('mandateId',lk.mandate_id,'role',lk.cipa_role));
   RETURN jsonb_build_object('ok',true,'id',lk.id,'status','revoked');
+ END IF;
+
+ IF p_mode='sync' THEN
+  IF p_payload-'mandateId'<>'{}'::jsonb OR coalesce(p_payload->>'mandateId','') !~ uuid_re THEN RAISE EXCEPTION 'invalid sync' USING ERRCODE='22023'; END IF;
+  SELECT * INTO md FROM auditar_sst.cipa_mandates_v1 WHERE company_id=p_company AND id=(p_payload->>'mandateId')::uuid FOR SHARE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok',true,'mandateId',p_payload->>'mandateId','status',NULL); END IF;
+  -- An ended mandate closes its links now; otherwise they stay within its period.
+  stop:=CASE WHEN md.status='ended' THEN least(md.ends_on,today-1) ELSE md.ends_on END;
+  UPDATE auditar_sst.cipa_member_links l SET active=false
+   WHERE l.company_id=p_company AND l.mandate_id=md.id AND l.active AND greatest(l.starts_on,md.starts_on)>least(l.ends_on,stop);
+  UPDATE auditar_sst.cipa_member_links l SET starts_on=greatest(l.starts_on,md.starts_on),ends_on=least(l.ends_on,stop)
+   WHERE l.company_id=p_company AND l.mandate_id=md.id AND l.active AND (l.starts_on<md.starts_on OR l.ends_on>stop);
+  -- An extension in force reaches the links not followed by a later link of the same person here.
+  IF md.status='active' THEN
+   UPDATE auditar_sst.cipa_member_links l SET ends_on=md.ends_on
+    WHERE l.company_id=p_company AND l.mandate_id=md.id AND l.active AND l.ends_on<md.ends_on
+      AND NOT EXISTS(SELECT 1 FROM auditar_sst.cipa_member_links o WHERE o.identity_id=l.identity_id AND o.company_id=l.company_id AND o.id<>l.id AND o.starts_on>l.ends_on);
+  END IF;
+  RETURN jsonb_build_object('ok',true,'mandateId',md.id,'status',md.status);
  END IF;
 
  -- save
