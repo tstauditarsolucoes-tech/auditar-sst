@@ -692,15 +692,28 @@
    padding:8px 10px
   }
   body:has(#dashboard:not(.hidden)) .portal-nav nav{
-   display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,minmax(44px,auto));
-   grid-auto-columns:minmax(142px,max-content);width:100%;max-width:100%;
+   display:grid;grid-auto-flow:row;grid-auto-rows:minmax(44px,auto);
+   grid-template-columns:repeat(var(--sst-nav-cols,1),minmax(116px,1fr));width:100%;max-width:100%;
    overflow-x:auto;overflow-y:hidden;padding:2px 2px 8px;
    box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#7092a8 transparent
   }
   .portal-nav nav button{
    box-sizing:border-box;width:100%;min-width:0;min-height:44px;
-   max-width:190px;padding:8px 10px;gap:8px;font-size:12px;white-space:normal
+   max-width:none;padding:8px 10px;gap:8px;font-size:12px;white-space:normal
   }
+  /* Central ADM always has six buttons. Group/management counts only
+     enabled destinations, filling each row left to right in DOM order. */
+  body.v57-admin-central .portal-nav nav{--sst-nav-cols:3}
+  body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(3 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:2}
+  body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(5 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:3}
+  body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(7 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:4}
+  body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(9 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:5}
+  body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(11 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:6}
+  body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(13 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:7}
+  body:not(.v57-admin-central,.nc32-client-mode) .portal-nav nav:has(> :nth-child(15 of button[data-portal-nav]:not(.hidden,.module-off,.v54-module-off,.nc32-unavailable))){--sst-nav-cols:8}
+  /* Client has a separate lower bar; keep the upper menu on one line. */
+  body.nc32-client-mode:has(#dashboard:not(.hidden)) .portal-nav nav{display:flex;flex-wrap:nowrap}
+  body.nc32-client-mode .portal-nav nav button{flex:0 0 auto;width:max-content;min-width:110px;max-width:190px}
   .portal-nav nav button span{white-space:normal;overflow-wrap:anywhere}
   .portal-nav nav button:is(.nav-active,.v57-active){
    box-shadow:inset 0 -3px #63d7a4!important
