@@ -13,7 +13,7 @@ const ordered=[
  '20261228-publication-pdf-replacement','20261228-original-panel-management','20261228-technical-documents',
  '20261228-cipa-member-invite','20261228-original-panel-management-archive','20261228-original-group-manual',
  '20261228-original-admin-published-media','20261229-original-director-access','20261229-cipa-member-access-lifecycle',
- '20261229-client-invite-conflicts',
+ '20261229-client-invite-conflicts','20261229-cipa-member-review-fixes',
 ];
 const readMigration=name=>readFileSync(new URL('../../central_neon/migrations/'+name+'.sql',import.meta.url),'utf8');
 const md5=s=>createHash('md5').update(s).digest('hex');
@@ -49,7 +49,7 @@ test('fixed manifest, full coverage and no duplicate object identities',()=>{
  assert.match(sql,/private_media_storage_v1/);
  assert.match(plan,/47 linhas esperadas/);
 });
-test('all 19 migrations represented and every body fingerprint matches source, including intermediate versions',()=>{
+test('all 20 migrations represented and every body fingerprint matches source, including intermediate versions',()=>{
  const final=new Map();
  for(const file of ordered){
   const source=readMigration(file);
@@ -61,7 +61,7 @@ test('all 19 migrations represented and every body fingerprint matches source, i
    final.set(name,{hash,source:file+'.sql',definer:/SECURITY DEFINER/i.test(definition)});
   }
  }
- assert.equal(final.size,24);
+ assert.equal(final.size,25);
  for(const [name,expected] of final){
   const f=funcs.find(x=>x.name===name);
   assert.ok(f,name);
@@ -69,10 +69,10 @@ test('all 19 migrations represented and every body fingerprint matches source, i
   assert.equal(f.source,expected.source,name);
   assert.equal(f.definer,expected.definer,name);
  }
- assert.deepEqual(funcs.filter(f=>f.source==='BASE_QA_22_12').map(f=>f.name).sort(),['cipa_mandates_v1','cipa_member_scope','cipa_staff_overview_v1']);
+ assert.deepEqual(funcs.filter(f=>f.source==='BASE_QA_22_12').map(f=>f.name).sort(),['cipa_mandates_v1','cipa_staff_overview_v1']);
 });
 test('29 December hashes and no API grants on private helpers',()=>{
- for(const [name,expected] of Object.entries({original_director_v1:'7bd8e8fa9c5336bfc24c49381a9bf4db',cipa_member_invite_v1:'dfc5adbcced6f9ec555a024acfe0d055',original_client_invite_v1:'b769c9bedc3b59e3cc1a51a945f2665b'})){
+ for(const [name,expected] of Object.entries({original_director_v1:'7bd8e8fa9c5336bfc24c49381a9bf4db',cipa_member_invite_v1:'3b49205044d16d790186ed864a5a8375',original_client_invite_v1:'b769c9bedc3b59e3cc1a51a945f2665b'})){
   const f=funcs.find(x=>x.name===name);
   assert.equal(f.hash,expected);assert.equal(f.api,true);assert.equal(f.definer,true);
  }

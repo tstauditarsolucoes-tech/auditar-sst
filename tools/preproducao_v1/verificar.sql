@@ -1,4 +1,5 @@
--- Auditar SST: fingerprint da QA em b4eb68fb, 29/12/2026.
+-- Auditar SST: fingerprint da QA em b4eb68fb, 29/12/2026; atualizado pelo Claude com
+-- 20261229-cipa-member-review-fixes.sql (aplicada no QA em 29/12).
 -- SOMENTE METADADOS. Nada de tabelas de negócio, funções da aplicação ou dados de pessoas.
 -- Executar via psql -X -v ON_ERROR_STOP=1 -f tools/preproducao_v1/verificar.sql
 -- depois de verificar o alvo fora do SQL. Produção exige autorização e manifesto promovido.
@@ -11,8 +12,8 @@ WITH
 expected_functions(signature, expected_md5, expected_definer, expected_api, expected_config, source_file) AS (
   VALUES
     ('auditar_sst.cipa_mandates_v1(uuid, text, uuid, jsonb)', 'ff412b8b2b511238d5b436cb36fa1ed5', true, true, 'search_path=pg_catalog, auditar_sst', 'BASE_QA_22_12'),
-    ('auditar_sst.cipa_member_invite_v1(text, uuid, jsonb)', 'dfc5adbcced6f9ec555a024acfe0d055', true, true, 'search_path=pg_catalog, auditar_sst', '20261229-cipa-member-access-lifecycle.sql'),
-    ('auditar_sst.cipa_member_scope()', 'c82b6fb7c0e4b40cabe1f44c778555d2', true, false, 'search_path=pg_catalog, auditar_sst', 'BASE_QA_22_12'),
+    ('auditar_sst.cipa_member_invite_v1(text, uuid, jsonb)', '3b49205044d16d790186ed864a5a8375', true, true, 'search_path=pg_catalog, auditar_sst', '20261229-cipa-member-review-fixes.sql'),
+    ('auditar_sst.cipa_member_scope()', '3bec0099f7decd091344bc216705a01d', true, false, 'search_path=pg_catalog, auditar_sst', '20261229-cipa-member-review-fixes.sql'),
     ('auditar_sst.cipa_staff_overview_v1(uuid)', '7307d7048c468e5d9009dc82fa4bc5b9', true, true, 'search_path=pg_catalog, auditar_sst', 'BASE_QA_22_12'),
     ('auditar_sst.internal_media_object_v1(uuid, text, text, uuid, text, text, integer)', '3bef09b132f2663f11e27d089a4a7f6b', true, true, 'search_path=pg_catalog, auditar_sst', '20261228-r2-primary-internal.sql'),
     ('auditar_sst.original_admin_published_media_v1(uuid, uuid, text, text, uuid)', '9606136bad3ea58fb3f4978ef3089afe', true, true, 'search_path=pg_catalog, auditar_sst', '20261228-original-admin-published-media.sql'),

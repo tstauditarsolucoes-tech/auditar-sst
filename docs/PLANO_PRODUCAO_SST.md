@@ -12,7 +12,7 @@
 
 ## 2. Migrações: sequência de dependências
 
-Diretório `central_neon/migrations/`. Esta é a ordem de dependências para **reproduzir o estado QA comprovado**, não um registro de timestamps exatos nem instrução para executar SQL em produção. As 19 migrações abaixo foram identificadas nos registros internos, no SQL do GitHub e em consultas de catálogo de 29/12 (somente metadados de QA, não produção). As 24 funções finais alteradas/criadas por esse conjunto coincidem com o `md5(prosrc)` dos arquivos; há também três funções CIPA da base, 14 tabelas e quatro colunas críticas inventariadas no verificador. Funções auxiliares privadas não devem ser confundidas com rotas da API. Nenhuma consulta a dados de pessoas.
+Diretório `central_neon/migrations/`. Esta é a ordem de dependências para **reproduzir o estado QA comprovado**, não um registro de timestamps exatos nem instrução para executar SQL em produção. As 20 migrações abaixo foram identificadas nos registros internos, no SQL do GitHub e em consultas de catálogo de 29/12 (somente metadados de QA, não produção). As 24 funções finais alteradas/criadas por esse conjunto coincidem com o `md5(prosrc)` dos arquivos; há também três funções CIPA da base, 14 tabelas e quatro colunas críticas inventariadas no verificador. Funções auxiliares privadas não devem ser confundidas com rotas da API. Nenhuma consulta a dados de pessoas.
 
 **Estado da homologação, informações do Claude (29/12):** entrega painel publicada em release 8e539182 / Fly 2565916; Minha CIPA ciclo de acesso publicada em 5e81931f / Fly 2566283, compilação 52446513893; 261/261 testes do servidor e testes SQL de ciclo, convites de cliente nos dois estados de CIPA e concorrência real nos dois sentidos aprovados. Diretoria integrada em 7b7a0379; convite cliente integrado em 30c3662b, mensagem e testes aprimorados em b4eb68fb. As funções de diretoria, ciclo Minha CIPA e conflitos de convite cliente estão no banco QA com os hashes abaixo. Não extrapolar isso para a publicação de cada recurso na Web: confirmar o SHA da release Fly efetivamente ativa, saúde e percurso de usuário. Apps QA compilados (52446517817 técnico Android/Windows; 52425515385 integrante Android); instalação e uso em aparelhos ainda pendentes. Nenhum dos hashes é prova de publicação/aceite no alvo produção.
 
@@ -39,6 +39,7 @@ A etapa 0 é o esquema anterior, não nova migração. Se o inventário da produ
 | 15 | `20261229-original-director-access.sql` | integrada e função presente QA, 259/259 servidor na integração; depende de 4, 7, 11, 13; confirmar release Fly e aceite por grupo/unidade | `20261229-original-director-access-rollback.sql` fecha função, remove sessões, mantém histórico/identidades |
 | 16 | `20261229-cipa-member-access-lifecycle.sql` | após convite CIPA e diretoria; QA deploy 2566254 antes do SQL e 2566283 com sync completo; SQL/CI aprovados; revisão independente com pendências | `20261229-cipa-member-access-lifecycle-rollback.sql` restaura função anterior, não desfaz revogações, reconduções, datas nem cancelamentos já ocorridos; bloquear rotas do ciclo antes |
 | 17 | `20261229-client-invite-conflicts.sql` | depende das tabelas cliente, CIPA e diretoria; integrada 30c3662b + b4eb68fb, QA conferido; SQL nos dois estados e teste concorrente aprovados | `20261229-client-invite-conflicts-rollback.sql` restaura função anterior, não reabre convites cancelados nem remove histórico |
+| 18 | `20261229-cipa-member-review-fixes.sql` | depende de 16 e 17; correções da revisão independente (CICLO-01 a 08); aplicada no QA em 29/12 pelo Claude, conferida com o verificador; SQL local, concorrência com 2 e 3 sessões e mutantes aprovados | `20261229-cipa-member-review-fixes-rollback.sql` restaura `cipa_member_invite_v1` (dfc5adbc) e `cipa_member_scope` (c82b6fb7); não reabre convites encerrados com o mandato |
 
 O backfill exige verificar a família de recibos e a versão de função **antes** de ordenar com R2 primário, pois alguns arquivos redefinem a mesma função. O histórico QA indica backfill antes de escrita primária; a versão final/replay deve reproduzir o corpo e ACL de cada função, não simplesmente executar todas as migrações em ordem alfabética. Publicação automática Web é patch de aplicativo e flags, não nova migração isolada. Conferir também schema e mudanças sem arquivo de migração (flags de acesso Web, definição de perfil/permissões, auth e papel de banco) e produzir manifesto exato da variante promovida, testado por Claude; não tratar o plano como script.
 
@@ -67,28 +68,30 @@ Valores abaixo são calculados dos arquivos fixados em b4eb68fb; estados interme
 | `20261229-original-director-access.sql` | `original_director_v1` = `7bd8e8fa9c5336bfc24c49381a9bf4db` |
 | `20261229-cipa-member-access-lifecycle.sql` | `cipa_member_invite_v1` = `dfc5adbcced6f9ec555a024acfe0d055` |
 | `20261229-client-invite-conflicts.sql` | `original_client_invite_v1` = `b769c9bedc3b59e3cc1a51a945f2665b` |
+| `20261229-cipa-member-review-fixes.sql` | `cipa_member_invite_v1` = `3b49205044d16d790186ed864a5a8375`; `cipa_member_scope` = `3bec0099f7decd091344bc216705a01d` |
 
 ### 2.2. Ordem de retorno, inversa das dependências
 
 Antes de cada retorno, parar as escritas da família afetada, preservar dados e testar leitura com a versão anterior. **Não é rollback automático**: operação destrutiva exige backup recuperável/testado e autorização. Retornar só fases realmente aplicadas, de preferência por forward-fix ou desligamento de gates. A ordem completa de referência (prefixo central_neon/migrations/):
 
-1. `20261229-client-invite-conflicts-rollback.sql`
-2. `20261229-cipa-member-access-lifecycle-rollback.sql`
-3. `20261229-original-director-access-rollback.sql`
-4. `20261228-original-admin-published-media-rollback.sql`
-5. `20261228-original-group-manual-rollback.sql`
-6. `20261228-original-panel-management-archive-rollback.sql`
-7. `20261228-cipa-member-invite-rollback.sql`
-8. `20261228-technical-documents-rollback.sql`
-9. `20261228-original-panel-management-rollback.sql`
-10. `20261228-publication-pdf-replacement-rollback.sql`
-11. `20261228-r2-primary-internal-rollback.sql`
-12. `20261228-r2-published-report-backfill-rollback.sql`
-13. `20261228-original-panel-session-sliding-rollback.sql`
-14. `20261228-original-client-invite-rollback.sql`
-15. `20261225-original-panel-config-rollback.sql`
-16. `20261223-publication-media-management-rollback.sql`
-17. `20261223-publication-rollback.sql`
+1. `20261229-cipa-member-review-fixes-rollback.sql`
+2. `20261229-client-invite-conflicts-rollback.sql`
+3. `20261229-cipa-member-access-lifecycle-rollback.sql`
+4. `20261229-original-director-access-rollback.sql`
+5. `20261228-original-admin-published-media-rollback.sql`
+6. `20261228-original-group-manual-rollback.sql`
+7. `20261228-original-panel-management-archive-rollback.sql`
+8. `20261228-cipa-member-invite-rollback.sql`
+9. `20261228-technical-documents-rollback.sql`
+10. `20261228-original-panel-management-rollback.sql`
+11. `20261228-publication-pdf-replacement-rollback.sql`
+12. `20261228-r2-primary-internal-rollback.sql`
+13. `20261228-r2-published-report-backfill-rollback.sql`
+14. `20261228-original-panel-session-sliding-rollback.sql`
+15. `20261228-original-client-invite-rollback.sql`
+16. `20261225-original-panel-config-rollback.sql`
+17. `20261223-publication-media-management-rollback.sql`
+18. `20261223-publication-rollback.sql`
 
 O último script retorna o conjunto 23/12 (não três retornos separados). Para R2 primário, primeiro impedir novas reservas, reidratar **todos** os bytes primários e verificar tamanho/hash; se a quota impedir, manter leitura compatível e parar o rollback, nunca apagar mídia. Os scripts de R2 QA e de retorno do piloto não são scripts de produção. Retorno de convite/ciclo não desfaz as mutações de negócio; o de gestão/documentos/convites/config pode perder tabelas/histórico e não deve ser executado com registros reais sem procedimento de recuperação. Retorno da diretoria revoga sessões; manter tabelas privadas.
 
