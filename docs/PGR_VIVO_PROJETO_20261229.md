@@ -138,8 +138,16 @@ Os totais de riscos vieram de uma leitura automática de teste. As 15 ações e 
 - Qualquer técnico da empresa pode publicar, ou só o administrador?
 - Quais outros dois ou três PGRs do eSO, de empresas diferentes, podem servir de teste?
 
+## Decisões do Luan (29/12/2026)
+
+- Ação ligada (ou a marca "já está coberto", com o motivo) é exigida só para risco **Intolerável e Substancial**. Moderado aparece como aviso, sem bloquear a publicação.
+- **Responsável e prazo são obrigatórios** para publicar uma ação no painel do cliente. Sem eles, a ação fica como rascunho.
+- **Técnico com acesso à empresa e administrador** publicam o plano do PGR no painel. O cliente só responde.
+
 ## Pendente para começar a entrega 1
 
 - PDF do PGR da Blocos Livramento (caso de teste).
 - Dois ou três PGRs do eSO de outras empresas.
-- Respostas do "O que confirmar".
+- Fim da homologação atual.
+
+Ponto de partida no código atual: a leitura de hoje fica em `lib/services/pgr_service.dart` do app (envio do PDF e análise pela IA no servidor).

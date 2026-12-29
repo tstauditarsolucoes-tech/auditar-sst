@@ -43,4 +43,6 @@ Os apps Android e Windows ainda não levam o layout. O workflow nativo só receb
 1. No celular, o menu de cima virou duas linhas com rolagem lateral (`grid-auto-flow: column`). A leitura por linha fica 1,3 / 2,4. No Painel do Cliente aparece "Início, Meus relatórios" em cima e "Meu plano de ação, Histórico de atendimento" embaixo.
 2. No Painel do Cliente, no celular, o menu de cima ficou mais alto e repete a barra de baixo (Início, Ações, Relatórios, Histórico).
 
-As duas são decisões visuais do Luan; nada foi alterado na entrega.
+Decisão do Luan (29/12): pedir o ajuste ao ChatGPT. No celular, a ordem de leitura por linha tem de seguir a ordem do menu, e no Painel do Cliente o menu de cima fica em uma linha só. Nada foi alterado na entrega até o ajuste chegar.
+
+Os apps Android e Windows continuam aguardando a aprovação visual da Rotina SST na Web. O ajuste do menu é só do painel no servidor e não muda os apps.
