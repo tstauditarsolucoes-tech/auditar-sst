@@ -40,11 +40,19 @@
        workerId.isEmpty||workerId.length>200||workerId.trim()!=workerId||!cipaRoles.contains(role)||!const ['Empregador','Empregados','Designado'].contains(representation)||
        (role=='Membro designado')!=(representation=='Designado')||job.length>160)_denied('invalid_request');
     final r=await _cipaStaffCall(originalCompany,'POST','mandates/'+mandateId+'/member-invites',{'email':mail,'workerId':workerId,'role':role,'representation':representation,'jobTitle':job});
-    if(r['status']!='pending'||r['id'] is! String||!_companyUuid.hasMatch(r['id'] as String))_denied('invalid_response');
+    // 20261229: a former member of this company (same worker) is reconducted at once.
+    final renewed=r['status']=='accepted'&&r['renewed']==true;
+    if((r['status']!='pending'&&!renewed)||r['id'] is! String||!_companyUuid.hasMatch(r['id'] as String))_denied('invalid_response');
     return Map.unmodifiable(r);
   }
   Future<void> cipaCancelMemberInvite(String originalCompany,{required String inviteId,required bool confirmed})async{
     if(!confirmed||!_companyUuid.hasMatch(inviteId))_denied('invalid_request');
     final r=await _cipaStaffCall(originalCompany,'POST','member-invites/'+inviteId+'/cancel',const {});
     if(r['id']!=inviteId||r['status']!='cancelled')_denied('invalid_response');
+  }
+  // 20261229: the technician ends the access of a member of the mandate.
+  Future<void> cipaRevokeMemberAccess(String originalCompany,{required String mandateId,required String memberId,required bool confirmed})async{
+    if(!confirmed||!_companyUuid.hasMatch(mandateId)||!_companyUuid.hasMatch(memberId))_denied('invalid_request');
+    final r=await _cipaStaffCall(originalCompany,'POST','mandates/'+mandateId+'/members/'+memberId+'/revoke',const {});
+    if(r['id']!=memberId||r['status']!='revoked')_denied('invalid_response');
   }

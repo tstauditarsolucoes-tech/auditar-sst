@@ -97,3 +97,24 @@ test('the technician saves a mandate through the original router and SQL',async(
  assert.ok(a.calls[a.calls.indexOf(save)-1].sql.includes('cipa_staff_overview_v1'));
  assert.ok(CIPA_STAFF_MAX_BODY>=32000);
 });
+
+test('the technician ends a member access: closed empty body, mandate and member from the path, after the staff check',async()=>{
+ const member='dddddddd-dddd-4ddd-8ddd-dddddddddddd',path='mandates/'+m+'/members/'+member+'/revoke';
+ assert.equal(cipaStaffRouteMethod(CIPA_STAFF_PREFIX+c+'/'+path,'POST'),'POST');
+ assert.equal(cipaStaffRouteMethod(CIPA_STAFF_PREFIX+c+'/'+path,'GET'),'POST');
+ const a=setup();
+ const r=await a.h(req(path,{method:'POST',data:{}}));
+ assert.equal(r.status,200);
+ const calls=a.calls.filter(x=>x.sql.includes('cipa_member_invite_v1'));
+ assert.equal(calls.length,1);assert.equal(calls[0].args[1],'revoke');assert.deepEqual(JSON.parse(calls[0].args[2]),{mandateId:m,id:member});
+ assert.ok(a.calls[0].sql.includes('cipa_staff_overview_v1'));
+ for(const data of [{id:member},{mandateId:m},[]])assert.equal((await a.h(req(path,{method:'POST',data}))).status,400);
+ assert.equal((await a.h(req(path,{method:'POST',raw:'{'}))).status,400);
+ assert.equal((await a.h(req(path))).status,405);
+ assert.equal((await a.h(req('mandates/'+m+'/members/not-a-uuid/revoke',{method:'POST',data:{}}))).status,404);
+ assert.equal((await setup({error:'23505'}).h(req(path,{method:'POST',data:{}}))).status,409);
+ assert.equal((await setup({error:'42501'}).h(req(path,{method:'POST',data:{}}))).status,403);
+ assert.equal((await setup({denied:true}).h(req(path,{method:'POST',data:{}}))).status,403);
+ assert.equal((await setup({allowInvites:false}).h(req(path,{method:'POST',data:{}}))).status,503);
+ assert.equal((await setup({allowInvites:true,allowWrite:false}).h(req(path,{method:'POST',data:{}}))).status,503);
+});
