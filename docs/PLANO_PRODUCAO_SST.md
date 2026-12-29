@@ -142,6 +142,7 @@ Valores QA abaixo vêm do manifesto Fly e do build fixados na base; variável au
 | SST_FIRST_ACCESS_QA_BINDINGS | ausente no modo convite | ausente; não reutilizar allowlist QA nem configurações de administrador |
 | SST_TECH_DOCUMENTS_QA | true | ausente; promover sync técnico e revisar persistência/escopo |
 | SST_TECH_LEGACY_QA | true | ausente; ações antigas do app do técnico (agenda primeiro) na Central nova. Promover junto com a migração `20261229-technician-agenda.sql` e a sua volta, que ainda não estão na lista de 20 migrações desta produção |
+| SST_NEON_ORIGINAL_RONDA_SYNC_QA | true (define Web, Android e Windows de homologação) | ausente; Ronda Expressa na Central (itens e fotos). Na produção falta o caminho das fotos da Ronda no R2 por empresa (hoje as fotos da Ronda vão para a tabela QA `ronda_private_media_v1`, migração 065, só homologação) |
 | SST_R2_PRIMARY_INTERNAL_QA | true (empresa fictícia B) | ausente; nunca ligar junto com a chave por empresa |
 | SST_R2_PRIMARY_COMPANIES | ausente (pode ser ensaiada no lugar da chave QA) | `true` só no passo 4.1, depois da migração 7 e da prontidão |
 | SST_NEON_ORIGINAL_QA / SST_NEON_ORIGINAL_SAVE_QA | defines QA | ausentes; equivalente de produção depende da montagem original, não build QA |
