@@ -5,6 +5,7 @@ name: SST - homologacao nativa Android e Windows no Fly QA
 # between devices. Separate package identity (flyqa): never replaces the
 # installed production apps or the older Neon QA builds. Never distribute as
 # production. No production credentials, data imports or deployments.
+# 29/12: Minha CIPA — encerrar acesso de integrante e recondução no novo mandato (tela do técnico).
 # Run 1 (28/12): first native build against the Fly homologation central.
 on:
   push:
