@@ -1,0 +1,126 @@
+import 'package:auditar_sst/screens/routine_hub_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const entries = <String, String>{
+  'AGENDA': 'Agenda SST',
+  'DDS': 'DDS',
+  'APR_PT': 'APR / PT',
+  'INCIDENTE': 'Acidentes e incidentes',
+  'EQUIPAMENTO': 'Equipamentos e máquinas',
+};
+
+const summary = <String, int>{
+  'agendaToday': 11,
+  'actionsOverdue': 12,
+  'trainingsDue': 13,
+  'newWorkersToTrain': 14,
+  'missingRequiredTrainings': 15,
+  'equipmentDue': 16,
+  'ncVerification': 17,
+};
+
+Finder tool(String key) => find.byKey(ValueKey('routine-tool-$key'));
+
+void main() {
+  for (final scenario in [
+    (320.0, 740.0, 1.0, 1),
+    (390.0, 844.0, 1.0, 1),
+    (768.0, 1024.0, 1.0, 2),
+    (1366.0, 850.0, 1.0, 3),
+    (390.0, 844.0, 2.0, 1),
+  ]) {
+    final (width, height, scale, columns) = scenario;
+    testWidgets('Rotina SST: ${width}dp, escala $scale', (tester) async {
+      tester.view.physicalSize = Size(width, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final opened = <String>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(useMaterial3: true),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scale),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            appBar: AppBar(title: const Text('Rotina SST')),
+            body: RoutineHubContent(
+              summary: summary,
+              onOpen: (type) async { opened.add(type); },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resumo do dia'), findsOneWidget);
+      expect(find.text('Ferramentas'), findsOneWidget);
+      for (final value in summary.values) {
+        expect(find.text('$value'), findsOneWidget);
+      }
+      for (final label in [
+        'Agenda hoje',
+        'Ações vencidas',
+        'Treinamentos a verificar',
+        'Novos para treinar',
+        'Obrigatórios sem registro',
+        'Equipamentos a verificar',
+        'NCs para verificar',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+        final text = tester.widget<Text>(find.text(label));
+        expect(text.maxLines, isNull, reason: label);
+      }
+
+      final first = tester.getTopLeft(tool('AGENDA'));
+      final second = tester.getTopLeft(tool('DDS'));
+      final third = tester.getTopLeft(tool('APR_PT'));
+      if (columns == 1) {
+        expect(second.dx, closeTo(first.dx, 1));
+        expect(second.dy, greaterThan(first.dy));
+      } else {
+        expect(second.dx, greaterThan(first.dx));
+        expect(second.dy, closeTo(first.dy, 1));
+        if (columns == 3) {
+          expect(third.dx, greaterThan(second.dx));
+          expect(third.dy, closeTo(first.dy, 1));
+        } else {
+          expect(third.dx, closeTo(first.dx, 1));
+          expect(third.dy, greaterThan(first.dy));
+        }
+      }
+
+      for (final entry in entries.entries) {
+        final tile = tool(entry.key);
+        expect(tile, findsOneWidget);
+        expect(find.text(entry.value), findsOneWidget);
+        await tester.ensureVisible(tile);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(tile).height, greaterThanOrEqualTo(48));
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        expect(opened.last, entry.key);
+      }
+      expect(opened, entries.keys.toList());
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('empty summary retains the seven counters and all routes', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: RoutineHubContent(summary: const {}, onOpen: (_) async {}),
+      ),
+    ));
+    expect(find.text('0'), findsNWidgets(7));
+    for (final key in entries.keys) {
+      expect(tool(key), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+}
