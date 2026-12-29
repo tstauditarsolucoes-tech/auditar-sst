@@ -4,7 +4,7 @@ primary_region = "iad"
   dockerfile = "fly_sst_prod/Dockerfile"
 [env]
   SST_TECH_WEB_PREVIEW = "true"
-  SST_WEB_CANDIDATE_COMMIT = "4c11456a56b537ef5922a15b7bc68d0823704b03"
+  SST_WEB_CANDIDATE_COMMIT = "0fb9c426da945a11c984a59ec15a1f57a12c8d77"
   SST_ENVIRONMENT = "homologacao"
   SST_NATIVE_ENABLED = "false"
   NEON_BRANCH_ID = "br-snowy-lab-besdjf1f"
@@ -34,6 +34,7 @@ primary_region = "iad"
   SST_CIPA_MEMBER_WRITE_QA = "true"
   SST_CIPA_MEMBER_INVITE_QA = "true"
   SST_DIRECTOR_INVITE_QA = "true"
+  SST_TECH_LEGACY_QA = "true"
   PORT = "8080"
 [http_service]
   internal_port = 8080
