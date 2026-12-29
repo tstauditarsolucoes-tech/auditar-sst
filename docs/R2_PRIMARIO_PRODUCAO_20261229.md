@@ -73,3 +73,13 @@ Entre a promoção no banco (~12:58) e o deploy 2568439 (13:08), a prontidão da
 - Verificador de pré-produção completo na homologação, como dono (50 linhas).
 - Primeiro envio real pela chave por empresa: no piloto da produção, ou na homologação se o Luan quiser trocar a chave lá.
 - Passo 4.1 do plano de produção, só com autorização.
+
+## Inventário da produção (29/12, somente leitura, autorizado pelo Luan)
+
+Verificador de pré-produção no ramo de produção `br-solitary-poetry-be269aeb`, em transação `READ ONLY`, sem gravar nada:
+
+- Homologação, para comparação: 50/50 OK (rodado pelo servidor da homologação, também só leitura).
+- Produção: 50 linhas, 7 OK e 43 pendentes. Os 7 OK são os papéis do banco (login → API), as duas funções base da CIPA e quatro tabelas base. As 43 pendências são o esperado: nenhuma das 20 migrações foi aplicada lá (31 FALTA, 12 DIFERENTE: funções e a coluna `data` ainda na versão anterior).
+- Banco de produção limpo: 0 empresas ativas, 0 fotos no banco, 0 recibos no R2. A Blocos ainda não está cadastrada.
+
+Consequência para o piloto: a Blocos precisa ser cadastrada na produção antes do passo 4.1. Até lá, toda empresa nova segue o caminho de hoje (30 MiB no banco, cópia no R2).

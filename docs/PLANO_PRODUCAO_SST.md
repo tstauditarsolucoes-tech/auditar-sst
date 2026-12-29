@@ -163,7 +163,7 @@ Antes de abrir cadastros oficiais, conferir Neon Auth do alvo oficial, exigênci
 
 ### 4.1 Piloto do R2 primário (decisão do Luan, 29/12)
 
-1. Depois da migração 7 e do servidor com a prontidão `primary_media_companies`, conferir o cadastro da Blocos na produção (id e nome exatos) com o Luan.
+1. Depois da migração 7 e do servidor com a prontidão `primary_media_companies`, conferir o cadastro da Blocos na produção (id e nome exatos) com o Luan. Em 29/12 o banco de produção estava limpo (0 empresas): a Blocos precisa ser cadastrada antes.
 2. Publicar o servidor com `SST_R2_PRIMARY_COMPANIES=true` (as fases de mídia `SST_MEDIA_STAGE`, `SST_TECH_PUBLICATION_MEDIA_STAGE` e `SST_CLIENT_MEDIA_STAGE` ligadas; sem `SST_R2_PRIMARY_INTERNAL_QA`).
 3. Como dono do banco, numa transação: limite total de 9 GiB (`r2_primary_settings_v1`) e a Blocos com 1 GiB (`r2_primary_companies_v1`). Conferir antes de confirmar.
 4. Acompanhar alguns dias: envios da Blocos só no R2, das outras empresas como hoje. Liberar as demais só com nova autorização.
