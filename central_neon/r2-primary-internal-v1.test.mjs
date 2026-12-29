@@ -84,3 +84,56 @@ test('failed final receipt or revoked permission never acknowledges',async()=>{
   const h=harness(opts);assert.equal((await h.upload()).status,status);assert.equal(h.legacy(),0);
  }
 });
+
+// Promotion by authorized company (20261229): one code path for homologation and production.
+import {createR2PrimaryRouting,r2PrimaryMode} from './r2-primary-internal-v1.mjs';
+import {deploymentTarget} from '../fly_sst_prod/config.mjs';
+const PROD=deploymentTarget('auditar-sst-prod'),QA=deploymentTarget('auditar-sst-qa');
+const companiesEnv=t=>({SST_R2_PRIMARY_COMPANIES:'true',FLY_APP_NAME:t.app,SST_ENVIRONMENT:t.environment,NEON_BRANCH_ID:t.branch,SST_SYNC_EPOCH:t.epoch});
+function companiesHarness(t){
+ const company='2da52ca8-53b8-4df2-8588-c3812aa12b05',s={...scope,companyId:company},calls=[],objects=new Map();let reserved=false,verified=false;
+ const key='companies/'+company+'/inspections/'+s.recordId+'/'+s.kind+'/'+s.assetId+'/'+checksum;
+ const transaction=async(subject,run)=>run(async(sql,args)=>{
+  assert.equal(subject,input.subject);assert.match(sql,/r2_primary_internal_v1/);assert.equal(args[0],company);
+  const mode=args[7];calls.push(mode);const created=!reserved;if(mode==='reserve')reserved=true;if(mode==='record_verified')verified=true;
+  return {rows:[{result:{ok:true,legacy:false,provider:'cloudflare-r2',...s,mime:input.mime,size:bytes.length,sha256:checksum,objectKey:key,reserved,verified,created}}]};
+ });
+ const storage={
+  async put({bucket,key:k,body}){calls.push('put');assert.equal(bucket,t.r2.bucket);assert.equal(k,key);objects.set(k,Buffer.from(body));},
+  async get({bucket,key:k}){calls.push('get');assert.equal(bucket,t.r2.bucket);return objects.get(k);}
+ };
+ const upload=createR2PrimaryInternalUpload({env:companiesEnv(t),transaction,storage,target:t});
+ return {calls,run:()=>upload({...input,scope:s},async()=>{throw Error('legacy not expected');})};
+}
+test('companies mode: bucket of the app target and any company the database allows',async()=>{
+ for(const t of [PROD,QA]){
+  const h=companiesHarness(t);const res=await h.run();
+  assert.equal(res.status,201);assert.deepEqual(h.calls,['reserve','put','get','record_verified']);
+ }
+});
+test('companies mode refuses another environment, a missing target or both switches',()=>{
+ const {transaction,storage}=harness();
+ const make=(env,target)=>createR2PrimaryInternalUpload({env,transaction,storage,target});
+ assert.doesNotThrow(()=>make(companiesEnv(PROD),PROD));
+ for(const [env,target] of [[{...companiesEnv(PROD),SST_ENVIRONMENT:'homologacao'},PROD],[{...companiesEnv(PROD),NEON_BRANCH_ID:QA.branch},PROD],
+   [{...companiesEnv(PROD),SST_SYNC_EPOCH:QA.epoch},PROD],[companiesEnv(PROD),QA],[companiesEnv(PROD),undefined],[{...companiesEnv(PROD),FLY_APP_NAME:'other'},PROD]])
+  assert.throws(()=>make(env,target),/disabled/);
+ assert.throws(()=>make({...companiesEnv(QA),SST_R2_PRIMARY_INTERNAL_QA:'true'},QA),/ambiguous/);
+ assert.equal(r2PrimaryMode({}),null);assert.equal(r2PrimaryMode({SST_R2_PRIMARY_INTERNAL_QA:'true'}),'qa');
+ assert.equal(r2PrimaryMode({SST_R2_PRIMARY_COMPANIES:'true'}),'companies');
+});
+test('routing asks the database in companies mode and keeps the old path on any doubt',async()=>{
+ const seen=[];
+ const transaction=async(subject,run)=>run(async(sql,args)=>{
+  seen.push(subject);assert.match(sql,/auditar_sst\.r2_primary_enabled_v1\(\$1::uuid\)/);
+  if(args[0]==='err')throw Error('offline');return {rows:[{enabled:args[0]==='yes'?true:args[0]==='text'?'true':false}]};
+ });
+ const route=createR2PrimaryRouting({env:companiesEnv(PROD),transaction});
+ assert.equal(await route('s','yes'),true);assert.equal(await route('s','no'),false);
+ assert.equal(await route('s','err'),false);assert.equal(await route('s','text'),false);
+ assert.deepEqual(seen,['s','s','s','s']);
+ const never=async()=>{throw Error('no database call expected');};
+ const qaRoute=createR2PrimaryRouting({env:{SST_R2_PRIMARY_INTERNAL_QA:'true'},transaction:never});
+ assert.equal(await qaRoute('s',scope.companyId),true);assert.equal(await qaRoute('s','other'),false);
+ assert.equal(await createR2PrimaryRouting({env:{},transaction:never})('s','yes'),false);
+});

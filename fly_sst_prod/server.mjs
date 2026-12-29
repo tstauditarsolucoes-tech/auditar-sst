@@ -216,6 +216,25 @@ export async function productionDatabaseState(env,Pool){
     `)).rows[0]);
    if(grant?.receipt_private!==true)return 'blocked';
   }
+  if(env.SST_R2_PRIMARY_COMPANIES==='true'){
+   if(env.SST_R2_PRIMARY_INTERNAL_QA==='true'||env.SST_MEDIA_STAGE!=='true')return 'blocked';
+   const grant=await transaction('',async q=>(await q(`
+    SELECT (SELECT count(*)=3 AND bool_and(prosecdef AND has_function_privilege(current_user,oid,'EXECUTE')
+     AND NOT has_function_privilege('public',oid,'EXECUTE'))
+     FROM pg_proc WHERE oid IN (to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)'),
+       to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)'),
+       to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')))
+    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='auditar_sst.private_media_pilot_v1'::regclass AND attname='r2_size_bytes' AND NOT attisdropped)
+    AND NOT has_table_privilege(current_user,'auditar_sst.private_media_pilot_v1','SELECT,INSERT,UPDATE,DELETE')
+    AND NOT has_table_privilege('public','auditar_sst.private_media_pilot_v1','SELECT,INSERT,UPDATE,DELETE')
+    AND CASE WHEN to_regclass('auditar_sst.r2_primary_companies_v1') IS NULL OR to_regclass('auditar_sst.r2_primary_settings_v1') IS NULL THEN false
+     ELSE NOT has_table_privilege(current_user,'auditar_sst.r2_primary_companies_v1','SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public','auditar_sst.r2_primary_companies_v1','SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege(current_user,'auditar_sst.r2_primary_settings_v1','SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public','auditar_sst.r2_primary_settings_v1','SELECT,INSERT,UPDATE,DELETE') END AS primary_media_companies
+   `)).rows[0]);
+   if(grant?.primary_media_companies!==true)return 'blocked';
+  }
   if(env.SST_R2_PRIMARY_INTERNAL_QA==='true'){
    if(APP!=='auditar-sst-qa'||env.SST_MEDIA_STAGE!=='true')return 'blocked';
    const grant=await transaction('',async q=>(await q(`
@@ -354,13 +373,22 @@ export function makeProductionServer({probe,stage=null,storageProbe=null,allowMe
  server.maxConnections=32;
  return server;
 }
+// Primary R2 needs the media stages that read R2-only rows; the two switches never run together.
+export function r2PrimaryStageError(env,app=APP){
+ const media=env.SST_MEDIA_STAGE==='true'&&env.SST_TECH_PUBLICATION_MEDIA_STAGE==='true'&&env.SST_CLIENT_MEDIA_STAGE==='true';
+ if(env.SST_R2_PRIMARY_INTERNAL_QA==='true'&&env.SST_R2_PRIMARY_COMPANIES==='true')return 'primary_media_stage_ambiguous';
+ if(env.SST_R2_PRIMARY_INTERNAL_QA==='true'&&(app!=='auditar-sst-qa'||!media))return 'primary_media_stage_not_ready';
+ if(env.SST_R2_PRIMARY_COMPANIES==='true'&&!media)return 'primary_media_stage_not_ready';
+ return null;
+}
 async function main(){
  const env=process.env;
  const {port}=productionConfig(env);
  const pg=await import('pg');
  let stage=null,candidate=null,storage=null,storageProbe=null;
  const allowMedia=env.SST_MEDIA_STAGE==='true';
- if(env.SST_R2_PRIMARY_INTERNAL_QA==='true'&&(APP!=='auditar-sst-qa'||!allowMedia||env.SST_TECH_PUBLICATION_MEDIA_STAGE!=='true'||env.SST_CLIENT_MEDIA_STAGE!=='true'))throw Error('primary_media_stage_not_ready');
+ const stageError=r2PrimaryStageError(env);
+ if(stageError)throw Error(stageError);
  const allowClientPanel=env.SST_CLIENT_PANEL_STAGE==='true';
  const allowClientMedia=env.SST_CLIENT_MEDIA_STAGE==='true';
  const allowPortal=env.SST_CLIENT_PORTAL_PREVIEW==='true';
