@@ -9,6 +9,7 @@ name: SST - prepare original candidate for Fly homologation
 # 28/12: Minha CIPA — the technician creates mandates and invites members; the
 # same web app opens the member entry at /minha-cipa (SST_CIPA_MEMBER_*).
 # Build 28/12 (Minha CIPA): checked first by check-minha-cipa-fly.yml (run 52374396249).
+# Build 28/12 (painel do ChatGPT integrado): grupos, exclusão lógica, convites, arquivos de grupo e mídia ADM.
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
