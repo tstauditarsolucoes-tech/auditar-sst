@@ -152,7 +152,12 @@ Interruptores de homologação: `SST_CIPA_MEMBER_QA`, `SST_CIPA_MEMBER_WRITE_QA`
   - roda `sst_minha_cipa_fly_v1_test.dart`;
   - liga `SST_CIPA_MEMBER_INVITE_QA=true` nas compilações Android e Windows (debug e
     release).
-- Execução 52430011414 (branch `qa/sst-native-fly-20261228`, commit `8d658add`).
+- Execução 52430011414 (branch `qa/sst-native-fly-20261228`, commit `8d658add`): sucesso.
+  - O patch aplicou nos dois apps, sem erro de análise.
+  - O teste da Minha CIPA passou no Android e no Windows (3 de 3 em cada).
+  - APK release assinado, com a impressão digital conferida.
+  - Artefatos: `android-flyqa-release-assinado` e `windows-flyqa-release-completo` (mais as
+    versões de depuração).
 
 ## Roteiro de teste (homologação)
 
