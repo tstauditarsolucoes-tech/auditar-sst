@@ -1,6 +1,8 @@
 -- Only run on an empty disposable PostgreSQL 16 database.
 \set ON_ERROR_STOP on
 \ir ../admin_published_media_v1/stub.sql
+-- The base stub calls the unit name column n; the real column is name.
+ALTER TABLE auditar_sst.business_units RENAME COLUMN n TO name;
 ALTER TABLE auditar_sst.business_units ADD COLUMN details jsonb NOT NULL DEFAULT '{}',ADD COLUMN show_cipa boolean DEFAULT false;
 ALTER TABLE auditar_sst.companies ADD COLUMN cnpj text,ADD COLUMN city text,ADD COLUMN uf text;
 ALTER TABLE auditar_sst.inspections ADD COLUMN site text,ADD COLUMN updated_at timestamptz DEFAULT now();

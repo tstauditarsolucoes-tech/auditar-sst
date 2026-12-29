@@ -31,6 +31,7 @@ primary_region = "iad"
   SST_CIPA_MEMBER_QA = "true"
   SST_CIPA_MEMBER_WRITE_QA = "true"
   SST_CIPA_MEMBER_INVITE_QA = "true"
+  SST_DIRECTOR_INVITE_QA = "true"
   PORT = "8080"
 [http_service]
   internal_port = 8080
