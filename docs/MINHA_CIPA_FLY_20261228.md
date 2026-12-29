@@ -104,6 +104,40 @@ Interruptores de homologação: `SST_CIPA_MEMBER_QA`, `SST_CIPA_MEMBER_WRITE_QA`
   - SECURITY DEFINER; só a API executa; tabela privada com RLS; 0 convites.
 - A saúde continua 200 depois da migração.
 
+### Conferência no servidor publicado (28/12, noite)
+
+- Pela cadeia real (estágio, identidade, primeiro acesso, SQL), no navegador:
+  - um e-mail sem convite em `/minha-cipa/primeiro-acesso` recebe "Primeiro acesso não
+    disponível...";
+  - nada é enviado ao provedor.
+- `/minha-cipa` mostra a entrada original do integrante com o tema Auditar e o botão de
+  primeiro acesso.
+- No servidor QA, com o técnico de teste (verificação de token simulada; banco real):
+  - listar convites → 200;
+  - convidar sem mandato ou trabalhador válido → 403;
+  - cancelar convite inexistente → 409;
+  - painel e rota de integrante para quem não é integrante → 403.
+- Leitura direta da tabela de convites pelo papel do servidor → permissão negada (a
+  tabela só é acessível pela função).
+
+## App Android do integrante (Minha CIPA)
+
+- App separado: pacote `br.com.auditar.minhacipa.flyqa`, nome "Minha CIPA".
+  - Projeto Flutter limpo, só com o módulo original da Minha CIPA, a marca e o tema
+    originais.
+  - Nenhum código do técnico: banco local, sessão do aparelho e sincronização ficam de
+    fora; o script de montagem confere isso.
+- Aponta para `https://auditar-sst-qa.fly.dev`. Tem o botão de primeiro acesso. Os
+  rascunhos ficam fora do backup na nuvem.
+- Montagem: `tools/stage_minha_cipa_android_fly_v1.py`. Workflow:
+  `build-minha-cipa-android-fly-qa.yml` (branch `qa/minha-cipa-android-fly-20261228`).
+- Execução 52425515385 (sucesso):
+  - análise sem erros; teste da tela aprovado;
+  - APK release de 56,4 MB, assinado com o certificado de homologação (impressão digital
+    conferida);
+  - o endereço do Fly e a página de primeiro acesso estão no binário.
+  - Artefato: `android-minha-cipa-flyqa-assinado` (14 dias).
+
 ## Roteiro de teste (homologação)
 
 1. Entrar no Auditar SST Web com o técnico, na empresa **QA FICTÍCIA A**:
@@ -126,6 +160,6 @@ Interruptores de homologação: `SST_CIPA_MEMBER_QA`, `SST_CIPA_MEMBER_WRITE_QA`
 
 ## Pendências
 
-- Android e Windows da Minha CIPA (aplicativo próprio do integrante): depois da Web.
+- Instalar o app Android da Minha CIPA num celular e repetir o passo 5 do roteiro nele.
 - Se um e-mail recebe convite de cliente depois do convite da CIPA, o primeiro acesso usa
   o de cliente. O convite da CIPA fica pendente até vencer ou ser cancelado.
