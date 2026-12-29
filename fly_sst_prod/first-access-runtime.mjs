@@ -70,18 +70,20 @@ export function createFirstAccessStage({baseUrl,origin,emailDigest,subject,qaBin
  // A pending client invitation comes first; a Minha CIPA invitation only
  // when that flag is on. The kind decides which function accepts it.
  const pendingInvite=async email=>{
+  const candidates=[];
   const client=await lookup("SELECT auditar_sst.original_client_invite_v1('pending',NULL,$1::jsonb) AS result",email);
-  if(client?.ok===true&&client.available===true)return {...client,kind:'client'};
+  if(client?.ok===true&&client.available===true)candidates.push({...client,kind:'client'});
   if(cipaMemberInvites){
    const member=await lookup("SELECT auditar_sst.cipa_member_invite_v1('pending',NULL,$1::jsonb) AS result",email);
-   if(member?.ok===true&&member.available===true)return {...member,kind:'cipa'};
+   if(member?.ok===true&&member.available===true)candidates.push({...member,kind:'cipa'});
   }
   if(directorInvites){
    let director;try{director=await lookup("SELECT auditar_sst.original_director_v1('pending',$1::jsonb) AS result",email);}catch(e){if(e?.code!=='42883')throw e;}
-   if(director?.ok===true&&director.available===true)return {...director,kind:'director'};
+   if(director?.ok===true&&director.available===true)candidates.push({...director,kind:'director'});
   }
-  return client&&typeof client==='object'?{...client,kind:'client'}:client;
+  return candidates.length===1?candidates[0]:{ok:true,available:false};
  };
+
  const acceptInvite={
   client:"SELECT auditar_sst.original_client_invite_v1('accept',NULL,NULL) AS result",
   cipa:"SELECT auditar_sst.cipa_member_invite_v1('accept',NULL,NULL) AS result",
@@ -94,7 +96,7 @@ export function createFirstAccessStage({baseUrl,origin,emailDigest,subject,qaBin
  // account is created on step 1 with a random password the client replaces.
  const inviteFlow=async(req,op,body,email)=>{
   let found;
-  try{found=await pendingInvite(email);}catch{return fail(503,'provider_unavailable');}
+  try{if(await limitLogin({request:req,email})!==true)return fail(429,'too_many_attempts');found=await pendingInvite(email);}catch{return fail(503,'provider_unavailable');}
   if(found?.ok!==true||found.available!==true||!Object.hasOwn(acceptInvite,found.kind))return fail(403,'first_access_unavailable');
   const kind=found.kind;
   const bad=formatError(op,body);if(bad)return bad;
@@ -105,7 +107,6 @@ export function createFirstAccessStage({baseUrl,origin,emailDigest,subject,qaBin
     if(!SUBJECT.test(subject))return fail(503,'provider_unavailable');
     if((await accountStatus(subject))?.registered!==false)return fail(403,'first_access_unavailable');
    }
-   if(await limitLogin({request:req,email})!==true)return fail(429,'too_many_attempts');
    if(subject===null){
     const created=await provider('sign-up/email',{email,name:typeof found.name==='string'?found.name:email,password:randomBytes(32).toString('base64url')});
     if(!created.data||String(created.data.user?.email??'').toLowerCase()!==email)return fail(503,'provider_unavailable');

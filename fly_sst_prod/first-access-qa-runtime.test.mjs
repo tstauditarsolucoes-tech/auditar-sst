@@ -96,7 +96,7 @@ test('director first access only with QA gates; existing clients and CIPA retain
   transaction:async(s,fn)=>fn(async(sql,args)=>{seen.push({s,sql});let result;
    if(sql.includes('account_status'))result={registered:false};
    else if(sql.includes("'pending'")){
-    const available=sql.includes('original_client')?client:sql.includes('cipa_member')?cipa:!missing;
+    const available=sql.includes('original_client')?client:sql.includes('cipa_member')?cipa:!missing&&!client&&!cipa;
     result={ok:true,available,name:'Diretor QA',subject:sub};
    }else if(sql.includes("'accept'")){assert.equal(s,sub);result={ok:true,accepted:true};}
    else throw Error('unexpected SQL');
