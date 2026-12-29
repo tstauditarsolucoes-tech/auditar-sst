@@ -4,6 +4,7 @@ name: Minha CIPA - Android do integrante (Fly QA)
 # Minha CIPA patch), on a clean Flutter project, signed with the QA key.
 # Runs only on an explicit push to the branch below. No deployment, database,
 # release branch or production change; the APK is a lab artifact.
+# Run 1 (28/12): first member APK against the Fly homologation.
 on:
   push:
     branches: ['qa/minha-cipa-android-fly-20261228']
