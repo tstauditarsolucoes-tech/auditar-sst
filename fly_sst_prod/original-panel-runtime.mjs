@@ -1,3 +1,4 @@
+import {createDirectorRuntime,isDirectorAdminMethod} from './original-director-runtime.mjs';
 // QA only: the complete original client panel (same assets and data reads as the
 // Neon homologation deployment 52) served by the Fly central. Fixed statements,
 // opaque short sessions, no fallback to Apps Script and no production use.
@@ -63,14 +64,15 @@ async function readPayload(request,maxBytes){
  try{
   while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>maxBytes){await reader.cancel();return null;}chunks.push(Buffer.from(value));}
   const p=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,n)));
-  return p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===2&&typeof p.method==='string'&&Array.isArray(p.args)&&(n<=4096||isReportExtension(p.method)||(isPanelAction(p.method)&&n<=panelActionMaxBytes(p.method)))?p:null;
+  return p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length===2&&typeof p.method==='string'&&Array.isArray(p.args)&&(n<=4096||(p.method==='agDirectorSave'&&n<=5500)||isReportExtension(p.method)||(isPanelAction(p.method)&&n<=panelActionMaxBytes(p.method)))?p:null;
  }catch{return null;}finally{reader.releaseLock();}
 }
 
 const PANEL_SESSION_SECONDS=1800;
-export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin,createMedia=null,groupManualBinding=null}){
+export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin,createMedia=null,groupManualBinding=null,directorEnabled=false}){
  if(typeof transaction!=='function'||typeof auth?.login!=='function'||typeof auth?.verify!=='function'||typeof jose?.decodeJwt!=='function'||typeof limitLogin!=='function')throw TypeError('full panel configuration required');
  const actions=createPanelActions({transaction,createMedia,groupManualBinding});
+ const directors=directorEnabled===true&&origin===QA_ORIGIN?createDirectorRuntime(transaction,groupManualBinding):null;
  // Saved panel configuration (modules, Home, highlights, order) for companies the caller already sees.
  // Without the configuration migration the catalog is returned unchanged.
  const withPanelConfig=async(response,subject)=>{
@@ -122,17 +124,33 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
      // Only Auditar global administrators besides individual clients, as in deployment 52.
      profile=d?.ok===true&&d.role==='admin'&&d.globalLegacyAccess===true?d:null;
     }
+    if(!profile&&directors)profile=await directors.profile(s.subject,email);
     if(!profile||profile.account!==s.subject||typeof profile.name!=='string')return fail(403,'Acesso não autorizado.');
     const bearer=randomBytes(32).toString('hex');
     // 30 minutes without use; the database slides it on use, up to 12 hours after login.
     let issued;
-    try{issued=await session(s.subject,'issue',sha256(bearer),PANEL_SESSION_SECONDS);}
+    if(profile.role==='grupo')issued=await directors.issue(s.subject,sha256(bearer));
+    else try{issued=await session(s.subject,'issue',sha256(bearer),PANEL_SESSION_SECONDS);}
     catch(e){if(e?.code!=='22023')throw e;issued=await session(s.subject,'issue',sha256(bearer),legacyTtl);}
     if(issued?.ok!==true)return fail(503,'Central indisponível.');
-    return reply(200,{ok:true,token:bearer,portalMode:'individual',user:{name:profile.name,role:profile.role}});
+    return reply(200,{ok:true,token:bearer,portalMode:profile.role==='grupo'?'group':'individual',user:{name:profile.name,role:profile.role}});
    }
-   if(logout){if((await session('','revoke',sha256(token)))?.ok!==true)return fail(503,'Central indisponível.');return reply(200,{ok:true});}
+   if(logout){if(directors)await directors.revoke(sha256(token));if((await session('','revoke',sha256(token)))?.ok!==true)return fail(503,'Central indisponível.');return reply(200,{ok:true});}
+   // Director bearer resolves only in its private session store. An explicit
+   // allowlist prevents any fall-through to the existing client/ADM routes.
+   if(directors){
+    const d=await directors.resolve(sha256(token));
+    if(d?.ok===true&&typeof d.subject==='string'&&d.subject){
+     try{return reply(200,await directors.read(d.subject,p.method,p.args));}
+     catch(e){return fail(e.status??(e.code==='P0002'?404:e.code==='42501'?403:e.code==='22023'?400:503),e.status?e.message:'Consulta indisponível para este perfil.');}
+    }
+   }
    const verify=async t=>{if(t!==token)throw Error('invalid token');const s=await session('','resolve',sha256(t));if(s?.ok!==true||typeof s.subject!=='string'||!s.subject)throw Error('invalid session');return s.subject;};
+   if(isDirectorAdminMethod(p.method)){
+    if(!directors)return fail(404,'Função indisponível.');
+    let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}
+    try{return reply(200,await directors.admin(subject,p.method,p.args));}catch(e){return fail(e.status??(e.code==='42501'?403:e.code==='23505'?409:e.code==='P0002'?404:e.code==='22023'?400:503),e.status?e.message:'Não foi possível atualizar o acesso da diretoria. Confira os dados e o perfil.');}
+   }
    if(isPanelAction(p.method)){
     let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}
     try{const response=reply(200,await actions({method:p.method,args:p.args,subject}));return p.method==='agUnitPortalData'?await withPanelConfig(response,subject):response;}catch(e){if(e instanceof PanelActionError)return fail(e.status,e.message);throw e;}
@@ -146,7 +164,7 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
     const data=await response.json();
     if(data?.ok!==true)return reply(200,data);
     const manual=await readGroupManualCatalog({transaction,subject,binding:groupManualBinding});
-    const combined={...data,...manual};
+    const combined={...data,...manual,directorAvailable:!!directors};
     if(Buffer.byteLength(JSON.stringify(combined))>8*1024*1024)return fail(503,'Resposta excede limite de homologação.');
     return reply(200,combined);
    }
