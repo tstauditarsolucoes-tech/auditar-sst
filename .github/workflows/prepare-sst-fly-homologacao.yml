@@ -15,6 +15,11 @@ name: SST - prepare original candidate for Fly homologation
 # 29/12, 3ª compilação: Minha CIPA — encerrar mandato; vínculos acompanham o mandato salvo.
 # 29/12, 4ª compilação: Minha CIPA — correções da revisão (data da Central, confirmação separada da lista, mandato ativo existente).
 # 29/12, 5ª compilação: refinamento visual do ChatGPT (Rotina SST; navegação dos painéis no servidor).
+# 29/12, 6ª compilação: agenda e tratativas do técnico na Central nova (ações antigas por rota própria, SST_TECH_LEGACY_QA).
+# 29/12, 7ª compilação: Ronda Expressa na Web (rascunho e fotos guardados no navegador, PDF com as fotos).
+# 29/12, 8ª compilação: funções de campo mais escondidas na Web (cartão recolhido "Ferramentas de campo").
+# 29/12, 8ª compilação, 2ª tentativa: a verificação no navegador abre o cartão "Ferramentas de campo" para iniciar a vistoria.
+# 29/12, 9ª compilação: Ronda Expressa na Central nova (itens e fotos; SST_NEON_ORIGINAL_RONDA_SYNC_QA).
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
@@ -68,6 +73,10 @@ jobs:
           python3 tools/patch_original_web_auto_publication_v1.py original-app
           python3 tools/patch_original_technical_documents_sync_v1.py original-app
           python3 tools/patch_original_minha_cipa_fly_v1.py original-app
+          python3 tools/patch_technician_legacy_fly_v1.py original-app
+          python3 tools/patch_express_round_web_v1.py original-app
+          python3 tools/patch_web_field_tools_v1.py original-app
+          python3 tools/patch_ronda_central_sync_v1.py original-app
           # Refinamento visual do ChatGPT: sempre o último patch (Rotina SST; instala o teste de layout).
           python3 tools/patch_original_layout_v1.py original-app
           python3 tools/test_original_web_field_reports_navigation_v1.py pre-field-reports-home.dart original-app/lib/screens/home_screen.dart
@@ -84,18 +93,25 @@ jobs:
           flutter test test/sst_field_web_media_v1_test.dart
           flutter test test/sst_document_sync_v1_test.dart
           flutter test test/sst_minha_cipa_fly_v1_test.dart
+          flutter test test/sst_technician_legacy_fly_v1_test.dart
+          flutter test test/sst_express_round_web_v1_test.dart
+          flutter test test/sst_ronda_central_sync_v1_test.dart
           flutter test test/auditar_routine_layout_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true test/neon_original_web_target_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao test/neon_original_web_target_v1_test.dart
           dart run sqflite_common_ffi_web:setup
           test -s web/sqlite3.wasm
           test -s web/sqflite_sw.js
-          flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao --dart-define=SST_NEON_ORIGIN=$QA_ORIGIN --dart-define=SST_NEON_EPOCH=$QA_EPOCH --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true --dart-define=SST_NEON_ORIGINAL_WEB_PHOTOS=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION_MEDIA=true --dart-define=SST_NEON_ORIGINAL_WEB_AUTO_PUBLICATION_QA=true --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_ORIGINAL_QA=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true
+          flutter build web --no-pub --base-href / --pwa-strategy=none --dart-define=SST_WEB_SQLITE_SMOKE=false --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=false --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao --dart-define=SST_NEON_ORIGIN=$QA_ORIGIN --dart-define=SST_NEON_EPOCH=$QA_EPOCH --dart-define=SST_NEON_ORIGINAL_WEB_SAVE=true --dart-define=SST_NEON_ORIGINAL_WEB_RECEIVE=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=web --dart-define=SST_NEON_ORIGINAL_SIGNATURE_QA=true --dart-define=SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA=true --dart-define=SST_NEON_ORIGINAL_WEB_PHOTOS=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION=true --dart-define=SST_NEON_ORIGINAL_WEB_PUBLICATION_MEDIA=true --dart-define=SST_NEON_ORIGINAL_WEB_AUTO_PUBLICATION_QA=true --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_ORIGINAL_QA=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_RONDA_SYNC_QA=true
           grep -q "$QA_ORIGIN" build/web/main.dart.js
           grep -q "$QA_EPOCH" build/web/main.dart.js
           grep -q "technical-documents/companies" build/web/main.dart.js
           grep -q "minha-cipa/primeiro-acesso" build/web/main.dart.js
           grep -q "member-invites" build/web/main.dart.js
+          grep -q "technician/legacy/" build/web/main.dart.js
+          grep -q "Rascunho salvo neste navegador" build/web/main.dart.js
+          grep -q "Em campo, use o app Android" build/web/main.dart.js
+          grep -q "neon_original_ronda_photo_stage_v1" build/web/main.dart.js
           test -s build/web/assets/assets/web_fonts/Roboto-Regular.ttf
           test -s build/web/assets/assets/web_fonts/Roboto-Bold.ttf
           test -s build/web/assets/NOTICES
