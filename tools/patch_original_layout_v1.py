@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Final visual-only patch for the original Flutter app (Web, Android, Windows).
+"""Final visual patch for the original Flutter app (Web, Android, Windows).
+On Web, keep field actions reachable in a collapsed card; native layout unchanged.
 
 No checkpoint, earlier patch, workflow, business rule or CIPA file is changed.
 Run only on an assembled app copy. Exact source/target hashes and unique
@@ -14,9 +15,13 @@ SCREEN = Path("lib/screens/routine_hub_screen.dart")
 TEST = Path("test/auditar_routine_layout_v1_test.dart")
 FIXTURE = Path(__file__).resolve().parent / "layout_v1/routine_layout_test.dart.txt"
 BEFORE_SHA256 = "2d02a494e4248589630563cfbc21adecc6927a6a985bc0a45212bc52274c60c7"
-AFTER_SHA256 = "1a001bc25d25d30ddd8f2d5492978b56f0895db5d05854d0007323a668646c11"
+AFTER_SHA256 = "b6c1fcb4f6e759aa04bbb5601e7158b2e0c118562138fdb2b5f9a7bade1e6b86"
 
 ANCHORS = (
+    (
+        "import 'package:flutter/material.dart';",
+        "import 'package:flutter/material.dart';\nimport 'package:flutter/foundation.dart' show kIsWeb;",
+    ),
     (
         '''                child: ListView(
                   padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
@@ -98,11 +103,14 @@ ANCHORS = (
 class RoutineHubContent extends StatelessWidget {
   final Map<String, int> summary;
   final Future<void> Function(String) onOpen;
+  // Default follows the actual target; injectable for offline widget tests.
+  final bool web;
 
   const RoutineHubContent({
     super.key,
     required this.summary,
     required this.onOpen,
+    this.web = kIsWeb,
   });
 
   double _readableWidth(BuildContext context, double base) {
@@ -112,6 +120,41 @@ class RoutineHubContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final agenda = _tool(
+      'AGENDA',
+      'Agenda SST',
+      'Inspeções, reuniões, treinamentos e prazos.',
+      Icons.calendar_month_outlined,
+      AuditarBrand.navy,
+    );
+    final dds = _tool(
+      'DDS',
+      'DDS',
+      'Histórico permanente por empresa, assinaturas e ficha em PDF.',
+      Icons.record_voice_over_outlined,
+      AuditarBrand.greenDark,
+    );
+    final aprPt = _tool(
+      'APR_PT',
+      'APR / PT',
+      'Atividade, riscos, controles, responsável e validade.',
+      Icons.assignment_outlined,
+      const Color(0xFFF29D18),
+    );
+    final incident = _tool(
+      'INCIDENTE',
+      'Acidentes e incidentes',
+      'Acidente, incidente e quase acidente com acompanhamento.',
+      Icons.health_and_safety_outlined,
+      const Color(0xFFD93025),
+    );
+    final equipment = _tool(
+      'EQUIPAMENTO',
+      'Equipamentos e máquinas',
+      'Cadastro, identificação e próxima inspeção.',
+      Icons.precision_manufacturing_outlined,
+      const Color(0xFF6A4BBC),
+    );
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
@@ -148,44 +191,33 @@ class RoutineHubContent extends StatelessWidget {
                   maxColumns: 3,
                   spacing: 12,
                   runSpacing: 12,
-                  children: [
-                    _tool(
-                      'AGENDA',
-                      'Agenda SST',
-                      'Inspeções, reuniões, treinamentos e prazos.',
-                      Icons.calendar_month_outlined,
-                      AuditarBrand.navy,
-                    ),
-                    _tool(
-                      'DDS',
-                      'DDS',
-                      'Histórico permanente por empresa, assinaturas e ficha em PDF.',
-                      Icons.record_voice_over_outlined,
-                      AuditarBrand.greenDark,
-                    ),
-                    _tool(
-                      'APR_PT',
-                      'APR / PT',
-                      'Atividade, riscos, controles, responsável e validade.',
-                      Icons.assignment_outlined,
-                      const Color(0xFFF29D18),
-                    ),
-                    _tool(
-                      'INCIDENTE',
-                      'Acidentes e incidentes',
-                      'Acidente, incidente e quase acidente com acompanhamento.',
-                      Icons.health_and_safety_outlined,
-                      const Color(0xFFD93025),
-                    ),
-                    _tool(
-                      'EQUIPAMENTO',
-                      'Equipamentos e máquinas',
-                      'Cadastro, identificação e próxima inspeção.',
-                      Icons.precision_manufacturing_outlined,
-                      const Color(0xFF6A4BBC),
-                    ),
-                  ],
+                  children: web
+                      ? [agenda, incident]
+                      : [agenda, dds, aprPt, incident, equipment],
                 ),
+                if (web) ...[
+                  const SizedBox(height: 16),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: ExpansionTile(
+                      key: const PageStorageKey('routine-field-tools'),
+                      initiallyExpanded: false,
+                      leading: const Icon(Icons.phone_android_rounded, color: AuditarBrand.neutral),
+                      title: const Text('Ferramentas de campo', style: TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: const Text('Em campo, use o app Android'),
+                      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      children: [
+                        ResponsiveWrap(
+                          minItemWidth: _readableWidth(context, 320),
+                          maxColumns: 3,
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [dds, aprPt, equipment],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

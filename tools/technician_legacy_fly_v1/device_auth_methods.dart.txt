@@ -2,7 +2,7 @@
   // carga do transporte antigo, sem a ação e sem token, na rota da própria ação.
   // Só as ações desta lista têm rota; a resposta {ok,...} volta como veio, e as
   // recusas da Central trazem código e mensagem para a tela.
-  static const technicianLegacyActions={'agenda_tecnicos_v1','client_treatment_v2'};
+  static const technicianLegacyActions={'agenda_tecnicos_v1','client_treatment_v2','worksite_followup_sync_v1','company_groups_sync_v1'};
   Future<Map<String,dynamic>> technicianLegacyAction(String action,Map<String,Object?> payload)async{
     final t=_token,p=_profile,g=_generation;
     if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');
@@ -11,7 +11,8 @@
     if(body.keys.any((k)=>const ['accessToken','syncKey','apiKey','password','authorization','token'].contains(k)))_denied('invalid_request');
     _claims(t);
     final encoded=jsonEncode(body);
-    if(utf8.encode(encoded).length>16000)_denied('invalid_request');
+    final limit=action=='worksite_followup_sync_v1'?300000:action=='company_groups_sync_v1'?512000:16000;
+    if(utf8.encode(encoded).length>limit)_denied('invalid_request');
     CentralResponse res;
     try{res=await _send('POST',origin.replace(path:'/api/v1/technician/legacy/'+action),t,encoded).timeout(const Duration(seconds:30));}
     catch(_){_denied('connection_unavailable');}

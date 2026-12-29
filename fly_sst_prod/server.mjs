@@ -28,7 +28,7 @@ export async function productionDatabaseState(env,Pool){
   const {transaction}=createSstDatabase(pool);
   const result=await transaction('',async q=>(await q(`
    SELECT current_database()='neondb' AS database_ok,
-    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1','cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1','original_director_access_v1','original_director_sessions_v1','r2_primary_companies_v1','r2_primary_settings_v1','technician_agenda_v1','technician_agenda_events_v1'))=91 AS tables_ok,
+    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1','cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1','original_director_access_v1','original_director_sessions_v1','r2_primary_companies_v1','r2_primary_settings_v1','technician_agenda_v1','technician_agenda_events_v1','technician_worksite_followup_v1','technician_company_groups_v1'))=91 AS tables_ok,
     ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
@@ -45,7 +45,9 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technician_agenda_v1(text,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.technician_agenda_public_v1(uuid)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.technician_treatment_v1(text,jsonb)')::oid,0::oid)))=149
+       coalesce(to_regprocedure('auditar_sst.technician_treatment_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_worksite_followup_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_company_groups_v1(jsonb)')::oid,0::oid)))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
@@ -62,7 +64,9 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technician_agenda_v1(text,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.technician_agenda_public_v1(uuid)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.technician_treatment_v1(text,jsonb)')::oid,0::oid)))=150
+       coalesce(to_regprocedure('auditar_sst.technician_treatment_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_worksite_followup_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_company_groups_v1(jsonb)')::oid,0::oid)))=150
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
@@ -80,7 +84,9 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technician_agenda_v1(text,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.technician_agenda_public_v1(uuid)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.technician_treatment_v1(text,jsonb)')::oid,0::oid)))=151
+       coalesce(to_regprocedure('auditar_sst.technician_treatment_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_worksite_followup_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_company_groups_v1(jsonb)')::oid,0::oid)))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
          AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
@@ -99,7 +105,9 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technician_agenda_v1(text,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.technician_agenda_public_v1(uuid)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.technician_treatment_v1(text,jsonb)')::oid,0::oid)))=152
+       coalesce(to_regprocedure('auditar_sst.technician_treatment_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_worksite_followup_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_company_groups_v1(jsonb)')::oid,0::oid)))=152
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
          AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL
          AND to_regprocedure('auditar_sst.original_company_create_web_v1(text,text,text,text,text)') IS NOT NULL)) AS functions_ok,
@@ -181,9 +189,27 @@ export async function productionDatabaseState(env,Pool){
       AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_director_access_v1'),'SELECT,INSERT,UPDATE,DELETE')
       AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_director_sessions_v1'),'SELECT,INSERT,UPDATE,DELETE')
       AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_director_sessions_v1'),'SELECT,INSERT,UPDATE,DELETE')
-     ELSE false END) AS director_access_ok
+     ELSE false END) AS director_access_ok,
+    -- Optional technician legacy module: all absent or complete and private.
+    (CASE WHEN to_regclass('auditar_sst.technician_worksite_followup_v1') IS NULL AND to_regprocedure('auditar_sst.technician_worksite_followup_v1(text,jsonb)') IS NULL THEN true
+     WHEN to_regclass('auditar_sst.technician_worksite_followup_v1') IS NOT NULL AND to_regprocedure('auditar_sst.technician_worksite_followup_v1(text,jsonb)') IS NOT NULL THEN
+      coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE')
+       FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.technician_worksite_followup_v1(text,jsonb)')),false)
+      AND coalesce((SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('auditar_sst.technician_worksite_followup_v1')),false)
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.technician_worksite_followup_v1'),'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.technician_worksite_followup_v1'),'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+     ELSE false END) AS technician_worksite_ok,
+    -- Optional technician legacy module: all absent or complete and private.
+    (CASE WHEN to_regclass('auditar_sst.technician_company_groups_v1') IS NULL AND to_regprocedure('auditar_sst.technician_company_groups_v1(jsonb)') IS NULL THEN true
+     WHEN to_regclass('auditar_sst.technician_company_groups_v1') IS NOT NULL AND to_regprocedure('auditar_sst.technician_company_groups_v1(jsonb)') IS NOT NULL THEN
+      coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE')
+       FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.technician_company_groups_v1(jsonb)')),false)
+      AND coalesce((SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('auditar_sst.technician_company_groups_v1')),false)
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.technician_company_groups_v1'),'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.technician_company_groups_v1'),'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+     ELSE false END) AS technician_company_groups_ok
   `)).rows[0]);
-  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok','cipa_member_invite_ok','group_manual_ok','admin_published_media_ok','director_access_ok'].every(k=>result?.[k]===true))return 'blocked';
+  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok','cipa_member_invite_ok','group_manual_ok','admin_published_media_ok','director_access_ok','technician_worksite_ok','technician_company_groups_ok'].every(k=>result?.[k]===true))return 'blocked';
   if(env.SST_TECH_WEB_ENROLL_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`
     SELECT coalesce((SELECT prosecdef

@@ -51,6 +51,7 @@ void main() {
             appBar: AppBar(title: const Text('Rotina SST')),
             body: RoutineHubContent(
               summary: summary,
+              web: false,
               onOpen: (type) async { opened.add(type); },
             ),
           ),
@@ -60,6 +61,7 @@ void main() {
 
       expect(find.text('Resumo do dia'), findsOneWidget);
       expect(find.text('Ferramentas'), findsOneWidget);
+      expect(find.text('Ferramentas de campo'), findsNothing);
       for (final value in summary.values) {
         expect(find.text('$value'), findsOneWidget);
       }
@@ -114,7 +116,7 @@ void main() {
   testWidgets('empty summary retains the seven counters and all routes', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: RoutineHubContent(summary: const {}, onOpen: (_) async {}),
+        body: RoutineHubContent(summary: const {}, web: false, onOpen: (_) async {}),
       ),
     ));
     expect(find.text('0'), findsNWidgets(7));
@@ -123,4 +125,56 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  for (final scenario in [(320.0, 740.0, 1.0), (390.0, 844.0, 2.0), (1366.0, 850.0, 1.0)]) {
+    final (width, height, scale) = scenario;
+    testWidgets('Web: ferramentas de campo recolhidas e acessíveis ${width}dp escala $scale', (tester) async {
+      tester.view.physicalSize = Size(width, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final opened = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: Scaffold(body: RoutineHubContent(
+          summary: summary, web: true, onOpen: (type) async { opened.add(type); },
+        )),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Resumo do dia'), findsOneWidget);
+      expect(find.text('Treinamentos a verificar'), findsOneWidget);
+      expect(find.text('NCs para verificar'), findsOneWidget);
+      expect(find.text('Equipamentos a verificar'), findsOneWidget);
+      expect(tool('AGENDA'), findsOneWidget);
+      expect(tool('INCIDENTE'), findsOneWidget);
+      final field = find.byKey(const PageStorageKey('routine-field-tools'));
+      expect(field, findsOneWidget);
+      expect(find.text('Em campo, use o app Android'), findsOneWidget);
+      for (final id in ['DDS','APR_PT','EQUIPAMENTO']) {
+        expect(tool(id), findsNothing);
+      }
+      await tester.ensureVisible(field);
+      await tester.tap(find.text('Ferramentas de campo'));
+      await tester.pumpAndSettle();
+      for (final id in ['DDS','APR_PT','EQUIPAMENTO']) {
+        final item = tool(id);
+        expect(find.descendant(of: field, matching: item), findsOneWidget);
+        await tester.ensureVisible(item);
+        await tester.pumpAndSettle();
+        await tester.tap(item);
+        await tester.pumpAndSettle();
+        expect(opened.last, id);
+      }
+      expect(opened, ['DDS','APR_PT','EQUIPAMENTO']);
+      await tester.ensureVisible(find.text('Ferramentas de campo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ferramentas de campo'));
+      await tester.pumpAndSettle();
+      for (final id in ['DDS','APR_PT','EQUIPAMENTO']) { expect(tool(id), findsNothing); }
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

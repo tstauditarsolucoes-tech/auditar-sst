@@ -43,6 +43,27 @@ def append_once(path: Path, marker: str, addition: str) -> None:
     _write(path, text.rstrip('\n') + '\n' + addition, crlf)
 
 
+def patch_worksite_and_groups(lib: Path) -> None:
+    # Obra and organisation: do not depend on the old Apps Script endpoint in
+    # the new signed-in Central mode; native/old transport remains untouched.
+    worksite = lib / 'services' / 'worksite_followup_cloud_service.dart'
+    replace_once(worksite, "import 'auth_service.dart';\n",
+                 "import 'auth_service.dart';\n"
+                 "import '../neon_pilot/neon_original_session_v1.dart' show neonOriginalQa, NeonOriginalSession;\n")
+    replace_once(worksite, "    final endpoint =\n        (await AppDatabase.instance.getSetting(\n          'management_panel_endpoint',\n        )).trim();\n",
+                 "    final endpoint = neonOriginalQa\n"
+                 "        ? (NeonOriginalSession.auth?.origin.toString() ?? '')\n"
+                 "        : (await AppDatabase.instance.getSetting(\n          'management_panel_endpoint',\n        )).trim();\n")
+    organization = lib / 'widgets' / 'company_organization.dart'
+    replace_once(organization, "import '../services/apps_script_http.dart';\n",
+                 "import '../services/apps_script_http.dart';\n"
+                 "import '../neon_pilot/neon_original_session_v1.dart' show neonOriginalQa, NeonOriginalSession;\n")
+    replace_once(organization, "    final endpoint = await AppDatabase.instance.getSetting(\n      'management_panel_endpoint',\n    );\n",
+                 "    final endpoint = neonOriginalQa\n"
+                 "        ? (NeonOriginalSession.auth?.origin.toString() ?? '')\n"
+                 "        : await AppDatabase.instance.getSetting(\n      'management_panel_endpoint',\n    );\n")
+
+
 def main(root: Path) -> None:
     lib = root / 'lib'
     auth = lib / 'neon_pilot' / 'neon_device_auth_v1.dart'
@@ -113,6 +134,8 @@ def main(root: Path) -> None:
     # The new central has no legacy session token; the device session signs instead.
     replace_once(inbox, "        token.isEmpty)\n      throw StateError('Acesso reservado à equipe Auditar.');\n",
                  "        (token.isEmpty && !neonOriginalQa))\n      throw StateError('Acesso reservado à equipe Auditar.');\n")
+
+    patch_worksite_and_groups(lib)
 
     test_dir = root / 'test'
     test_dir.mkdir(exist_ok=True)

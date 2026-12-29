@@ -29,7 +29,7 @@ void main(){
  });
 
  test('only actions with a route on the central are allowed',(){
-  expect(NeonDeviceAuth.technicianLegacyActions,{'agenda_tecnicos_v1','client_treatment_v2'});
+  expect(NeonDeviceAuth.technicianLegacyActions,{'agenda_tecnicos_v1','client_treatment_v2','worksite_followup_sync_v1','company_groups_sync_v1'});
  });
 
  test('the agenda goes to its own route as the same JSON, without the action or any token',()async{
@@ -47,6 +47,24 @@ void main(){
   expect(r['id'],'treat_req-00000001');
   expect(sent.single[1],'https://auditar-sst-qa.fly.dev/api/v1/technician/legacy/client_treatment_v2');
   expect(jsonDecode(sent.single[3]!),{'mode':'post','companyId':'local-company','topicId':'GERAL','record':record});
+ });
+
+ test('worksite and company organization preserve the legacy JSON and accept larger batches',()async{
+  final diary={'phase':'Estrutura','status':'Em andamento','progress':30,'log':List.generate(30,(_)=>{'at':'2026-12-29T12:00:00Z','type':'Visita','note':'a'*700})};
+  final work={'mode':'save','companyId':'local-company','baseVersion':0,'record':diary};
+  final conflict={'ok':false,'code':'WORKSITE_CONFLICT','message':'A obra mudou em outro aparelho.','version':1,'record':diary};
+  answer=(_)=>CentralResponse(200,jsonEncode(conflict));
+  expect(await auth.technicianLegacyAction('worksite_followup_sync_v1',{'action':'worksite_followup_sync_v1','authToken':'',...work}),conflict);
+  expect(sent.last[1],'https://auditar-sst-qa.fly.dev/api/v1/technician/legacy/worksite_followup_sync_v1');
+  expect(jsonDecode(sent.last[3]!),work);
+  final groups={'changes':List.generate(250,(i)=>{'companyId':'test-$i','group':'Grupo','type':'Obra','alias':'Unidade','baseVersion':0})};
+  answer=(_)=>const CentralResponse(200,'{"ok":true,"items":[]}');
+  expect((await auth.technicianLegacyAction('company_groups_sync_v1',groups))['ok'],true);
+  expect(sent.last[1],'https://auditar-sst-qa.fly.dev/api/v1/technician/legacy/company_groups_sync_v1');
+  expect(jsonDecode(sent.last[3]!),groups);
+  await expectLater(auth.technicianLegacyAction('worksite_followup_sync_v1',{'record':'x'*300001}),code('invalid_request'));
+  await expectLater(auth.technicianLegacyAction('company_groups_sync_v1',{'changes':'x'*512001}),code('invalid_request'));
+  expect(sent.length,2);
  });
 
  test('a refusal from the central comes back with its code and message',()async{

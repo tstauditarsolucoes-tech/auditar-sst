@@ -109,3 +109,42 @@ test('other paths fall through', async()=>{
  const {h}=setup();
  assert.equal(await h(new Request(origin+'/api/v1/sync/pull',{method:'POST'})),null);
 });
+
+test('worksites: default read and save with a large diary preserve verified subject, legacy IDs and payload',async()=>{
+ const action='worksite_followup_sync_v1', {h,calls}=setup({ok:true,version:0,record:null});
+ assert.equal(technicianLegacyRouteMethod(TECHNICIAN_LEGACY_PREFIX+action,'GET'),'POST');
+ assert.equal(technicianLegacyBodyLimit(TECHNICIAN_LEGACY_PREFIX+action),300000);
+ await h(post({companyId:'qa-a'},{action}));
+ const record={phase:'Estrutura',status:'Em andamento',progress:25,log:Array.from({length:40},()=>({at:'2026-12-29T12:00:00Z',type:'Visita',note:'ç'.repeat(700)}))};
+ const data={companyId:'qa-a',baseVersion:0,record};
+ assert.equal((await h(post({mode:'save',...data},{action}))).status,200);
+ assert.deepEqual(calls,[
+  {subject:'qa-tech',sql:'SELECT auditar_sst.technician_worksite_followup_v1($1,$2::jsonb) AS result',args:['read','{"companyId":"qa-a"}']},
+  {subject:'qa-tech',sql:'SELECT auditar_sst.technician_worksite_followup_v1($1,$2::jsonb) AS result',args:['save',JSON.stringify(data)]}
+ ]);
+});
+test('groups: entire 250-company batch is delivered as one call and conflict unchanged',async()=>{
+ const action='company_groups_sync_v1',result={ok:false,code:'GROUP_CONFLICT',message:'A organização mudou.',items:[]};
+ const {h,calls}=setup(result);
+ assert.equal(technicianLegacyBodyLimit(TECHNICIAN_LEGACY_PREFIX+action),512000);
+ const data={changes:Array.from({length:250},(_,i)=>({companyId:'qa-'+i,group:'Grupo de teste',type:'Obra',alias:'Unidade',baseVersion:0}))};
+ const r=await h(post(data,{action}));
+ assert.equal(r.status,200);assert.deepEqual(await r.json(),result);
+ assert.deepEqual(calls,[{subject:'qa-tech',sql:'SELECT auditar_sst.technician_company_groups_v1($1::jsonb) AS result',args:[JSON.stringify(data)]}]);
+});
+test('new actions refuse without SQL and return Portuguese code/message',async()=>{
+ for(const [action,limit] of [['worksite_followup_sync_v1',300000],['company_groups_sync_v1',512000]]){
+  const {h,calls}=setup();
+  for(const [r,status,code] of [
+   [await h(post({},{action,token:'x'})),401,'AUTH_REQUIRED'],
+   [await h(post({},{action,headers:{origin:'https://other.test'}})),403,'FORBIDDEN'],
+   [await h(post({authToken:'x'},{action})),400,'INVALID_INPUT'],
+   [await h(post(null,{action,raw:'[]'})),400,'INVALID_INPUT'],
+   [await h(post({x:'a'.repeat(limit)},{action})),413,'PAYLOAD_TOO_LARGE'],
+   [await h(new Request(url(action))),405,'BAD_ACTION'],
+   [await setup(sqlError('42501')).h(post({},{action})),403,'FORBIDDEN'],
+   [await setup(Error('down')).h(post({},{action})),503,'CENTRAL_UNAVAILABLE']
+  ]){assert.equal(r.status,status);const body=await r.json();assert.equal(body.ok,false);assert.equal(body.code,code);assert.ok(body.message.length>8);}
+  assert.equal(calls.length,0);
+ }
+});

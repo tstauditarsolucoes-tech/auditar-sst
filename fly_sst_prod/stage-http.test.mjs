@@ -375,3 +375,23 @@ test('Minha CIPA member paths pass the public stage only when enabled, JSON writ
  },{allowCipaMember:true});
  assert.equal(seen.filter(x=>x.includes('/overview')).length,0);
 });
+
+test('worksite and group stages permit large JSON only with the legacy gate and refuse oversized requests in Portuguese',async()=>{
+ const seen=[], handle=async req=>{seen.push([new URL(req.url).pathname,(await req.text()).length]);return Response.json({ok:true});};
+ const headers={authorization:'Bearer '+token,'content-type':'application/json'};
+ for(const [action,limit] of [['worksite_followup_sync_v1',300000],['company_groups_sync_v1',512000]]){
+  const path='/api/v1/technician/legacy/'+action;
+  await within(async()=>'ready',handle,async request=>{
+   assert.equal((await request(path,{method:'POST',headers,body:'{}'})).status,503);
+  });
+  await within(async()=>'ready',handle,async request=>{
+   const body=JSON.stringify({data:'a'.repeat(25000)});
+   assert.equal((await request(path,{method:'POST',headers,body})).status,200);
+   const large=await request(path,{method:'POST',headers,body:'a'.repeat(limit+1)});
+   assert.equal(large.status,413);
+   const error=large.data;
+   assert.equal(error.ok,false);assert.equal(error.code,'PAYLOAD_TOO_LARGE');assert.ok(error.message);
+  },{allowTechnicianLegacy:true});
+ }
+ assert.equal(seen.length,2);assert.ok(seen.every(([,size])=>size>16384));
+});

@@ -9,7 +9,7 @@ import {isOriginalMediaPath} from './production-media-runtime.mjs';
 import {stageRouteMethod,stageBodyLimit} from './identity-runtime.mjs';
 import {CIPA_STAFF_PREFIX,CIPA_STAFF_MAX_BODY,cipaStaffRouteMethod} from './cipa-staff-runtime.mjs';
 import {TECHNICAL_DOCUMENTS_PREFIX,technicalDocumentsRouteMethod,technicalDocumentsBodyLimit} from './technical-documents-runtime.mjs';
-import {TECHNICIAN_LEGACY_PREFIX,technicianLegacyRouteMethod,technicianLegacyBodyLimit} from './technician-legacy-runtime.mjs';
+import {TECHNICIAN_LEGACY_PREFIX,technicianLegacyRouteMethod,technicianLegacyBodyLimit,technicianLegacyErrorBody} from './technician-legacy-runtime.mjs';
 import {originalAiPath,ORIGINAL_AI_MAX_BODY} from './original-ai-runtime.mjs';
 import {cipaMemberPath,cipaMemberRouteMethod,cipaMemberBodyLimit,cipaMemberBinary} from './cipa-member-runtime.mjs';
 const allowedHeaders=new Set(['accept','authorization','content-type','content-length','content-encoding','origin','host','fly-client-ip','x-content-sha256']);
@@ -37,7 +37,7 @@ export function createStageHttpHandler(handle,clientIps,{allowMedia=false,allowC
  return async(req,res)=>{
   const fail=(status,error)=>{
    res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
-   res.setHeader('Connection','close');res.statusCode=status;res.end(JSON.stringify({ok:false,error}));
+   res.setHeader('Connection','close');res.statusCode=status;res.end(JSON.stringify(technicianLegacyErrorBody(target(req.url)?.pathname,error)));
   };
   if(active>=2)return fail(503,'busy');
   const u=target(req.url);if(!u)return fail(404,'not_found');

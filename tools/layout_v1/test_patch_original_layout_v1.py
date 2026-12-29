@@ -55,7 +55,7 @@ class TestLayoutPatch(unittest.TestCase):
         new = self.screen.read_text()
         # Preserve all state methods, database arguments and route behavior.
         self.assertEqual(old.split("  @override\n  Widget build(BuildContext context)")[0],
-                         new.split("  @override\n  Widget build(BuildContext context)")[0])
+                         new.replace("import 'package:flutter/foundation.dart' show kIsWeb;\n", "").split("  @override\n  Widget build(BuildContext context)")[0])
         self.assertEqual(new.count("onOpen: _open"), 1)
         self.assertEqual(new.count("onTap: () => onOpen(type)"), 1)
         self.assertIn("onRefresh: _load", new)
@@ -70,6 +70,13 @@ class TestLayoutPatch(unittest.TestCase):
         self.assertEqual(len(re.findall(pattern, new)), 5)
         self.assertIn("AlwaysScrollableScrollPhysics", new)
         self.assertNotIn("TextOverflow.ellipsis", new)
+        self.assertIn("this.web = kIsWeb", new)
+        self.assertIn("? [agenda, incident]", new)
+        self.assertIn(": [agenda, dds, aprPt, incident, equipment]", new)
+        self.assertIn("if (web) ...[", new)
+        self.assertIn("initiallyExpanded: false", new)
+        self.assertIn("children: [dds, aprPt, equipment]", new)
+        self.assertIn("Em campo, use o app Android", new)
 
     def test_idempotent(self):
         self.assertEqual(self.run_patch().returncode, 0)
