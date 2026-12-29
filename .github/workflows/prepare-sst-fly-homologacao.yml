@@ -18,6 +18,7 @@ name: SST - prepare original candidate for Fly homologation
 # 29/12, 6ª compilação: agenda e tratativas do técnico na Central nova (ações antigas por rota própria, SST_TECH_LEGACY_QA).
 # 29/12, 7ª compilação: Ronda Expressa na Web (rascunho e fotos guardados no navegador, PDF com as fotos).
 # 29/12, 8ª compilação: funções de campo mais escondidas na Web (cartão recolhido "Ferramentas de campo").
+# 29/12, 8ª compilação, 2ª tentativa: a verificação no navegador abre o cartão "Ferramentas de campo" para iniciar a vistoria.
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']

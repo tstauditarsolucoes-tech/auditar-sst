@@ -354,7 +354,7 @@ try{
   await capture('original-checklist-library');
   report.navigation.push({label:'Biblioteca de checklists',opened:true});
   await clickBack();
-  await waitUntil(async()=>/Nova vistoria/i.test((await collect()).join(' ')),20,'Original home did not return from checklist library');
+  await waitUntil(async()=>/Gestão Multempresa|Nova vistoria/i.test((await collect()).join(' ')),20,'Original home did not return from checklist library');
   await page.mouse.move(140,700);await page.mouse.wheel(0,-7000);
   await page.waitForTimeout(500);
   if(isHomologation){
@@ -416,11 +416,21 @@ try{
     report.navigation.push({label:'Central de Relatórios SST',models,accidentGuideStages:6,operationalDocuments:documents});
     // Report centre, company picker: return to the original home.
     for(let i=0;i<2;i++){await clickBack();await page.waitForTimeout(900);}
-    await waitUntil(async()=>/Nova vistoria/i.test((await collect()).join(' ')),20,'Original home did not return from report centre');
+    await waitUntil(async()=>/Gestão Multempresa|Nova vistoria/i.test((await collect()).join(' ')),20,'Original home did not return from report centre');
   }
   await waitUntil(()=>events.some(e=>e.path.endsWith('/sync/pull')&&e.status===200),110,'Original foreground Web pull did not reach the synthetic central');
   await capture('central-pull');
-  await pressLabel('Nova vistoria');
+  // Web (20261229): field tools live in the collapsed "Ferramentas de campo" card at the end of the home.
+  // Builds without that patch keep the original sidebar button.
+  if(await renderedPoint('Nova vistoria',0,275)){
+    await pressLabel('Nova vistoria');
+  }else{
+    const fieldTools=await scrollToControl('Ferramentas de campo',{prefix:true});
+    await page.mouse.click(fieldTools.x,fieldTools.y);
+    await page.waitForTimeout(700);
+    const newInspection=await scrollToControl('Iniciar nova vistoria');
+    await page.mouse.click(newInspection.x,newInspection.y);
+  }
   await waitUntil(async()=>/Pesquisar empresa/.test((await collect()).join(' ')),20,'Original inspection form did not load');
   await capture('new-inspection');
   // Fill using native Flutter semantic text field, as in the validated login.
