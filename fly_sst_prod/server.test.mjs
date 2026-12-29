@@ -191,6 +191,15 @@ test('readiness accepts the optional technical documents only with private grant
   assert.match(main,new RegExp("NOT has_table_privilege\\('public',to_regclass\\('auditar_sst\\."+t+"'\\)"),t);
 });
 
+test('readiness leaves the optional technician agenda out of the fixed schema count',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const src=readFileSync(new URL('./server.mjs',import.meta.url),'utf8');
+ const main=src.slice(src.indexOf("const result=await transaction('',async q=>(await q(`"),src.indexOf("AS technical_documents_ok")+25);
+ assert.ok(main.includes("'r2_primary_companies_v1','r2_primary_settings_v1','technician_agenda_v1','technician_agenda_events_v1')"));
+ for(const f of ['technician_agenda_v1(text,jsonb)','technician_agenda_public_v1(uuid)'])
+  assert.equal(main.split("coalesce(to_regprocedure('auditar_sst."+f+"')::oid,0::oid)").length-1,4,f);
+});
+
 test('readiness accepts the optional Minha CIPA invitations only with private grants',async()=>{
  const {readFileSync}=await import('node:fs');
  const src=readFileSync(new URL('./server.mjs',import.meta.url),'utf8');
@@ -205,7 +214,7 @@ test('readiness accepts the optional group manual records and the ADM published 
  const {readFileSync}=await import('node:fs');
  const src=readFileSync(new URL('./server.mjs',import.meta.url),'utf8');
  const main=src.slice(src.indexOf("const result=await transaction('',async q=>(await q(`"),src.indexOf("AS admin_published_media_ok")+26);
- assert.ok(main.includes("'cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1','original_director_access_v1','original_director_sessions_v1','r2_primary_companies_v1','r2_primary_settings_v1')"));
+ assert.ok(main.includes("'cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1','original_director_access_v1','original_director_sessions_v1','r2_primary_companies_v1','r2_primary_settings_v1','technician_agenda_v1','technician_agenda_events_v1')"));
  for(const f of ['original_group_manual_v1(text,jsonb)','original_admin_published_media_v1(uuid,uuid,text,text,uuid)'])
   assert.equal(main.split("coalesce(to_regprocedure('auditar_sst."+f+"')::oid,0::oid)").length-1,4,f);
  for(const t of ['original_group_manual_records_v1','original_group_manual_media_v1']){

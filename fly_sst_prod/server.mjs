@@ -28,7 +28,7 @@ export async function productionDatabaseState(env,Pool){
   const {transaction}=createSstDatabase(pool);
   const result=await transaction('',async q=>(await q(`
    SELECT current_database()='neondb' AS database_ok,
-    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1','cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1','original_director_access_v1','original_director_sessions_v1','r2_primary_companies_v1','r2_primary_settings_v1'))=91 AS tables_ok,
+    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1','cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1','original_director_access_v1','original_director_sessions_v1','r2_primary_companies_v1','r2_primary_settings_v1','technician_agenda_v1','technician_agenda_events_v1'))=91 AS tables_ok,
     ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
@@ -43,7 +43,8 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid)))=149
+       coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_agenda_v1(text,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.technician_agenda_public_v1(uuid)')::oid,0::oid)))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
@@ -58,7 +59,8 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid)))=150
+       coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_agenda_v1(text,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.technician_agenda_public_v1(uuid)')::oid,0::oid)))=150
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
@@ -74,7 +76,8 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid)))=151
+       coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_agenda_v1(text,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.technician_agenda_public_v1(uuid)')::oid,0::oid)))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
          AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL)
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
@@ -91,7 +94,8 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid),
-       coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid)))=152
+       coalesce(to_regprocedure('auditar_sst.r2_primary_enabled_v1(uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.technician_agenda_v1(text,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.technician_agenda_public_v1(uuid)')::oid,0::oid)))=152
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
          AND to_regprocedure('auditar_sst.client_panel_visible_v1(uuid)') IS NOT NULL
          AND to_regprocedure('auditar_sst.original_company_create_web_v1(text,text,text,text,text)') IS NOT NULL)) AS functions_ok,
@@ -405,6 +409,9 @@ async function main(){
  // QA only: the technician's own documents (the identity candidate validates the configuration).
  const allowTechnicalDocuments=env.SST_TECH_DOCUMENTS_QA==='true';
  if(allowTechnicalDocuments&&(APP!=='auditar-sst-qa'||!allowMedia||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('technical_documents_not_configured');
+ // QA only: the technician app's old actions (agenda first), one closed SQL function each.
+ const allowTechnicianLegacy=env.SST_TECH_LEGACY_QA==='true';
+ if(allowTechnicianLegacy&&(APP!=='auditar-sst-qa'||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('technician_legacy_not_configured');
  if(allowWebCompanyEnrollment&&(!allowTechnicianWeb||!allowAdmin||env.SST_IDENTITY_SYNC_STAGE!=='true'))throw Error('web_enrollment_stage_not_ready');
  if(allowPublicationMedia&&(!allowPublication||!allowClientMedia||!allowMedia))throw Error('publication_media_stage_not_ready');
  if(allowPublication&&(env.SST_IDENTITY_SYNC_STAGE!=='true'||!allowClientPanel))throw Error('publication_stage_not_ready');
@@ -436,7 +443,7 @@ async function main(){
    trustedClientIp:request=>clientIps.get(request),allowSync:true,mediaBinding:allowMedia?storage.binding:null});
   // QA only: CIPA management by the technician (configuration validated by the identity candidate).
   const allowCipaStaff=env.SST_CIPA_STAFF_QA==='true';
-  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff,allowTechnicalDocuments,allowCipaMember});
+  stage=createStageHttpHandler(candidate.handle,clientIps,{allowMedia,allowClientPanel,allowClientMedia,allowAdmin,allowFirstAccess,allowPublication,allowPublicationMedia,allowCipaStaff,allowTechnicalDocuments,allowCipaMember,allowTechnicianLegacy});
  }
  let originalPanel=null;
  if(allowFullPanel){

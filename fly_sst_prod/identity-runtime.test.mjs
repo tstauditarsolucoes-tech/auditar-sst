@@ -96,6 +96,21 @@ test('technical document paths stay closed by default and reach their stage only
  assert.equal(seen.length,1);
 });
 
+test('technician legacy actions stay closed by default and reach their stage only when configured',async()=>{
+ const tail='/api/v1/technician/legacy/agenda_tecnicos_v1';
+ const closed=make();
+ const post=(h,t='staff-fixture')=>h(new Request(ORIGIN+tail,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:'{"operation":"list"}'}));
+ make.subject='staff-fixture';
+ assert.equal((await post(closed.handle)).status,503);
+ const seen=[];
+ const handle=createIdentityRoutes({auth:{login:async()=>null,verify:async()=>'staff-fixture'},transaction:async()=>{throw Error('no db');},limitLogin:async()=>true,
+  syncEpoch:EPOCH,origin:ORIGIN,technicianLegacy:async request=>{seen.push(request.method+' '+new URL(request.url).pathname);return Response.json({ok:true});}});
+ assert.equal((await post(handle)).status,200);
+ assert.deepEqual(seen,['POST '+tail]);
+ assert.equal((await handle(new Request('https://other.example'+tail,{method:'POST'}))).status,400);
+ assert.equal(seen.length,1);
+});
+
 test('Minha CIPA member paths stay closed by default and reach their stage only when configured',async()=>{
  const dash='/api/v1/cipa/member/dashboard';
  const tail='/api/v1/companies/'+company+'/cipa/observations/'+company+'/recommendation';
