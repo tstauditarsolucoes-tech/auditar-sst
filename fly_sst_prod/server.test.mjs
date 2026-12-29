@@ -7,7 +7,7 @@ const env={FLY_APP_NAME:APP,SST_ENVIRONMENT:'producao',NEON_BRANCH_ID:BRANCH,SST
  SST_SYNC_EPOCH:EPOCH,SST_AUTH_BASE_URL:AUTH_BASE,SST_AUTH_JWKS_URL:AUTH_BASE+'/.well-known/jwks.json',SST_AUTH_ORIGIN:ORIGIN,SST_DATABASE_URL:connection};
 const keys=['restricted_role','expected_login','no_subject','schema_ok','session_ok','limiter_ok','media_ok','media_private','limits_private','followup_ok','client_catalog_ok','external_report_ok','external_photo_ok','external_report_private','external_photo_private','action_ok','action_private','action_no_public','correction_evidence_ok','correction_evidence_private','correction_evidence_no_public','least_privilege'];
 const good=Object.fromEntries(keys.map(k=>[k,true]));
-const schema={database_ok:true,tables_ok:true,functions_ok:true,panel_config_ok:true,client_invite_ok:true,management_ok:true,technical_documents_ok:true,cipa_member_invite_ok:true,group_manual_ok:true,admin_published_media_ok:true};
+const schema={database_ok:true,tables_ok:true,functions_ok:true,panel_config_ok:true,client_invite_ok:true,management_ok:true,technical_documents_ok:true,cipa_member_invite_ok:true,group_manual_ok:true,admin_published_media_ok:true,director_access_ok:true};
 test('prod exact branch, auth origin, epoch and diagnostics only',()=>{
  assert.equal(productionConfig(env).port,8080);
  for(const edit of [{FLY_APP_NAME:'auditar-sst-qa'},{SST_ENVIRONMENT:'homologacao'},{NEON_BRANCH_ID:'br-noisy-mode-bess53yc'},{SST_NATIVE_ENABLED:'true'},{SST_SYNC_EPOCH:'sst-homologacao-20261207'},{SST_AUTH_ORIGIN:'https://auditar-sst-qa.fly.dev'},{SST_AUTH_BASE_URL:'https://qa.example/auth'},{SST_AUTH_JWKS_URL:'https://qa.example/jwks'},{PORT:'80'}])
@@ -33,6 +33,7 @@ test('database probe fails closed, closes connection, and never writes applicati
  assert.equal(await productionDatabaseState(env,mock(good,{...schema,cipa_member_invite_ok:false})),'blocked');
  assert.equal(await productionDatabaseState(env,mock(good,{...schema,group_manual_ok:false})),'blocked');
  assert.equal(await productionDatabaseState(env,mock(good,{...schema,admin_published_media_ok:false})),'blocked');
+ assert.equal(await productionDatabaseState(env,mock(good,{...schema,director_access_ok:false})),'blocked');
  assert.equal(await productionDatabaseState(env,mock(good,{database_ok:true,tables_ok:true,functions_ok:true,panel_config_ok:true})),'blocked');
  assert.equal(await productionDatabaseState(env,mock(good,{database_ok:true,tables_ok:true,functions_ok:true})),'blocked');
  assert.equal(await productionDatabaseState(env,mock({...good,media_private:false},schema)),'blocked');
@@ -53,7 +54,7 @@ test('database probe fails closed, closes connection, and never writes applicati
  assert.equal(await productionDatabaseState({...env,SST_TECH_WEB_ENROLL_STAGE:'true'},mock(good,schema,'42501',true,true,true,true,true,false)),'blocked');
  assert.equal(await productionDatabaseState({...env,SST_TECH_PUBLICATION_MEDIA_STAGE:'true'},mock(good,schema)),'ready');
  assert.equal(await productionDatabaseState({...env,SST_TECH_PUBLICATION_MEDIA_STAGE:'true'},mock(good,schema,'42501',true,true,true,true,true,true,false)),'blocked');
- assert.equal(ended,27);
+ assert.equal(ended,28);
  assert.equal(queries.some(q=>/^\s*(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i.test(q)),false);
 });
 test('public health shows only database state; operational routes never execute',async()=>{
@@ -167,7 +168,7 @@ test('readiness accepts the optional client invitation objects only with private
  for(const name of ["relname NOT IN ('original_panel_config_v1','original_client_invites_v1'","to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')"])assert.ok(main.includes(name),name);
  assert.equal(main.split("coalesce(to_regprocedure('auditar_sst.original_client_invite_v1(text,uuid,jsonb)')::oid,0::oid)").length-1,4);
  assert.match(main,/NOT has_table_privilege\('public',to_regclass\('auditar_sst\.original_client_invites_v1'\)/);
- assert.match(src,/\['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok','cipa_member_invite_ok','group_manual_ok','admin_published_media_ok'\]/);
+ assert.match(src,/\['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok','cipa_member_invite_ok','group_manual_ok','admin_published_media_ok','director_access_ok'\]/);
 });
 
 test('readiness accepts the optional management records and inbox only with private grants',async()=>{
@@ -204,11 +205,24 @@ test('readiness accepts the optional group manual records and the ADM published 
  const {readFileSync}=await import('node:fs');
  const src=readFileSync(new URL('./server.mjs',import.meta.url),'utf8');
  const main=src.slice(src.indexOf("const result=await transaction('',async q=>(await q(`"),src.indexOf("AS admin_published_media_ok")+26);
- assert.ok(main.includes("'cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1')"));
+ assert.ok(main.includes("'cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1','original_director_access_v1','original_director_sessions_v1')"));
  for(const f of ['original_group_manual_v1(text,jsonb)','original_admin_published_media_v1(uuid,uuid,text,text,uuid)'])
   assert.equal(main.split("coalesce(to_regprocedure('auditar_sst."+f+"')::oid,0::oid)").length-1,4,f);
  for(const t of ['original_group_manual_records_v1','original_group_manual_media_v1']){
   assert.match(main,new RegExp("NOT has_table_privilege\\('public',to_regclass\\('auditar_sst\\."+t+"'\\)"),t);
   assert.match(main,new RegExp("NOT has_table_privilege\\(current_user,to_regclass\\('auditar_sst\\."+t+"'\\)"),t);
  }
+});
+
+test('director readiness: exclusion in four counts; both private tables and API-only function; false is blocked',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const src=readFileSync(new URL('./server.mjs',import.meta.url),'utf8');
+ const main=src.slice(src.indexOf("const result=await transaction('',async q=>(await q(`"),src.indexOf("AS director_access_ok")+21);
+ assert.ok(main.includes("'original_director_access_v1','original_director_sessions_v1'"));
+ assert.equal(main.split("coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid)").length-1,4);
+ for(const t of ['original_director_access_v1','original_director_sessions_v1']){
+  assert.ok(main.includes("NOT has_table_privilege(current_user,to_regclass('auditar_sst."+t+"')"));
+  assert.ok(main.includes("NOT has_table_privilege('public',to_regclass('auditar_sst."+t+"')"));
+ }
+ assert.match(main,/AS director_access_ok/);
 });

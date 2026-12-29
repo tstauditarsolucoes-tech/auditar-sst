@@ -8,7 +8,7 @@ const qrow=async(q,s,p=[]) => (await q(s,p)).rows[0]?.result;
 const extension=m=>({'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png','image/webp':'webp'})[m];
 const magic=(b,m)=>m==='application/pdf'?b.subarray(0,5).toString()==='%PDF-':m==='image/jpeg'?b[0]===255&&b[1]===216&&b[2]===255:m==='image/png'?b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):m==='image/webp'&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP';
 
-export function createAdminPublishedMedia({binding,fail}){
+export function createAdminPublishedMedia({binding,fail,scopedQuery=null}){
  const blocked=()=>fail(503,'Arquivo publicado indisponível.');
  const missing=()=>fail(404,'Arquivo não publicado ou indisponível.');
  const validate=(f,company,kind)=>{
@@ -19,9 +19,10 @@ export function createAdminPublishedMedia({binding,fail}){
  };
  const available=async q=>typeof binding?.get==='function'&&await qrow(q,"SELECT to_regprocedure('auditar_sst.original_admin_published_media_v1(uuid,uuid,text,text,uuid)') IS NOT NULL AS result")===true;
  const query=async(q,company,kind,i=null,u=null)=>{
-  if(!uuid.test(company??'')||!types[kind])throw blocked();
-  if(!await available(q))return null;
-  const r=await qrow(q,'SELECT auditar_sst.original_admin_published_media_v1($1::uuid,$2::uuid,$3,$4,$5::uuid) AS result',[company,i,i?'file':'list',kind,u]);
+  if(!types[kind]||!uuid.test(company??''))throw blocked();
+  if(typeof binding?.get!=='function')return null;
+  if(!scopedQuery&&!await available(q))return null;
+  const r=scopedQuery?await scopedQuery(q,company,kind,i,u):await qrow(q,'SELECT auditar_sst.original_admin_published_media_v1($1::uuid,$2::uuid,$3,$4,$5::uuid) AS result',[company,i,i?'file':'list',kind,u]);
   const limit=i?2:kind==='photo'?121:1001;
   if(r?.ok!==true||r.companyId!==company||!Array.isArray(r.items)||r.items.length>limit||typeof r.limited!=='boolean')throw blocked();
   return {...r,items:r.items.map(f=>validate(f,company,kind))};

@@ -9,6 +9,7 @@ import {createPortalMediaRouter} from '../central_neon/portal-media-router.mjs';
 import {createGroupActions,groupActionMethods} from './original-panel-groups.mjs';
 import {createGroupManualActions,manualGroupMethods,GROUP_MANUAL_BODY_LIMIT} from './original-group-manual.mjs';
 import {patchGroupManualUi} from './original-group-manual-ui.mjs';
+import {patchDirectorUi} from './original-director-ui.mjs';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE='https://panel.internal';
@@ -361,5 +362,5 @@ const CLIENT_FORM_HTML=[
 ];
 const replaceOnce=(source,pairs)=>pairs.reduce((out,[from,to])=>{const parts=out.split(from);if(parts.length!==2)throw Error('client_form_patch_failed');return parts.join(to);},source);
 export const patchClientAccessHtml=html=>replaceOnce(html,CLIENT_FORM_HTML);
-export const patchClientAccessJs=js=>patchGroupManualUi(replaceOnce(replaceOnce(replaceOnce(js,CLIENT_FORM_JS),MANAGEMENT_UI_JS),GROUP_UI_JS));
+export const patchClientAccessJs=js=>patchDirectorUi(patchGroupManualUi(replaceOnce(replaceOnce(replaceOnce(js,CLIENT_FORM_JS),MANAGEMENT_UI_JS),GROUP_UI_JS)));
 export function patchClientAccessForm({html,js}){return {html:patchClientAccessHtml(html),js:patchClientAccessJs(js)};}
