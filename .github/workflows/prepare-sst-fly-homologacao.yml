@@ -15,7 +15,7 @@ name: SST - prepare original candidate for Fly homologation
 # 29/12, 3ª compilação: Minha CIPA — encerrar mandato; vínculos acompanham o mandato salvo.
 # 29/12, 4ª compilação: Minha CIPA — correções da revisão (data da Central, confirmação separada da lista, mandato ativo existente).
 # 29/12, 5ª compilação: refinamento visual do ChatGPT (Rotina SST; navegação dos painéis no servidor).
-# 29/12, 6ª compilação: agenda do técnico na Central nova (ações antigas por rota própria, SST_TECH_LEGACY_QA).
+# 29/12, 6ª compilação: agenda e tratativas do técnico na Central nova (ações antigas por rota própria, SST_TECH_LEGACY_QA).
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
