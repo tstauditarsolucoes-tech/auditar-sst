@@ -4,6 +4,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {isIP} from 'node:net';
 import {loadEmbeddedOriginalUi} from '../central_neon/original-ui-candidate-v1.mjs';
+import {readGroupManualCatalog} from './original-group-manual.mjs';
 import {createLegacyReadRouter} from '../central_neon/legacy-read-router-v1.mjs';
 import {isReportExtension,runReportExtension} from '../central_neon/original-report-extension-v1.mjs';
 import {isPanelAction,panelActionMaxBytes,createPanelActions,PanelActionError,patchEvidencePhotoUpload,patchClientAccessHtml,patchClientAccessJs} from './original-panel-actions.mjs';
@@ -67,9 +68,9 @@ async function readPayload(request,maxBytes){
 }
 
 const PANEL_SESSION_SECONDS=1800;
-export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin,createMedia=null}){
+export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limitLogin,createMedia=null,groupManualBinding=null}){
  if(typeof transaction!=='function'||typeof auth?.login!=='function'||typeof auth?.verify!=='function'||typeof jose?.decodeJwt!=='function'||typeof limitLogin!=='function')throw TypeError('full panel configuration required');
- const actions=createPanelActions({transaction,createMedia});
+ const actions=createPanelActions({transaction,createMedia,groupManualBinding});
  // Saved panel configuration (modules, Home, highlights, order) for companies the caller already sees.
  // Without the configuration migration the catalog is returned unchanged.
  const withPanelConfig=async(response,subject)=>{
@@ -134,13 +135,21 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
    const verify=async t=>{if(t!==token)throw Error('invalid token');const s=await session('','resolve',sha256(t));if(s?.ok!==true||typeof s.subject!=='string'||!s.subject)throw Error('invalid session');return s.subject;};
    if(isPanelAction(p.method)){
     let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}
-    try{return reply(200,await actions({method:p.method,args:p.args,subject}));}catch(e){if(e instanceof PanelActionError)return fail(e.status,e.message);throw e;}
+    try{const response=reply(200,await actions({method:p.method,args:p.args,subject}));return p.method==='agUnitPortalData'?await withPanelConfig(response,subject):response;}catch(e){if(e instanceof PanelActionError)return fail(e.status,e.message);throw e;}
    }
    if(isReportExtension(p.method)){let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}return await runReportExtension({payload:p,subject,transaction});}
-   const catalog=catalogMethods.includes(p.method);let subject=null;
-   if(catalog){try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}}
+   const catalog=catalogMethods.includes(p.method),groupCatalog=p.method==='agBootstrap';let subject=null;
+   if(catalog||groupCatalog){try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}}
    const router=createLegacyReadRouter({verify,transaction,enabled:true,tokenFormat:'opaque'});
    const response=await router(new Request(u.href,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(p)}));
+   if(groupCatalog&&response.status===200){
+    const data=await response.json();
+    if(data?.ok!==true)return reply(200,data);
+    const manual=await readGroupManualCatalog({transaction,subject,binding:groupManualBinding});
+    const combined={...data,...manual};
+    if(Buffer.byteLength(JSON.stringify(combined))>8*1024*1024)return fail(503,'Resposta excede limite de homologação.');
+    return reply(200,combined);
+   }
    return catalog&&response.status===200?await withPanelConfig(response,subject):response;
   }catch(e){return fail(e?.code==='42501'?403:e?.code==='54000'?429:503,e?.code==='42501'?'Acesso não autorizado.':e?.code==='54000'?'Limite de sessões atingido.':'Central indisponível.');}
  };

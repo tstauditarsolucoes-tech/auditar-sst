@@ -10,7 +10,11 @@ const ID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', HASH='[
 const MEDIA=new RegExp('^companies/'+ID+'/(?:ronda/ronda-'+ID+'/photo/'+ID+'|inspections/[A-Za-z0-9_-]{1,120}/(?:photo|pdf|signature)/'+ID+'|external-reports/'+ID+'|findings/'+ID+'/(?:external-photos/'+ID+'|corrections/'+ID+'/(?:before|after)))/'+HASH+'(?:\\.pdf|\\.jpg)?$');
 // The technician's own document images (photos and drawn signatures), QA first.
 const TECHNICAL=new RegExp('^companies/'+ID+'/technical-documents/'+ID+'/('+HASH+')\\.(png|jpg)$');
-const mediaKey=key=>typeof key==='string'&&(MEDIA.test(key)||TECHNICAL.test(key));
+// Manual group objects are deliberately admitted only in the pinned QA app.
+const GROUP_MANUAL=new RegExp('^groups/'+ID+'/units/'+ID+'/manual/'+ID+'/(report|evidence)/('+HASH+')\\.(pdf|jpg)$');
+const manualKey=key=>APP==='auditar-sst-qa'&&typeof key==='string'?GROUP_MANUAL.exec(key):null;
+const validManualKey=key=>{const m=manualKey(key);return !!m&&((m[1]==='report'&&m[3]==='pdf')||(m[1]==='evidence'&&m[3]==='jpg'));};
+const mediaKey=key=>typeof key==='string'&&(MEDIA.test(key)||TECHNICAL.test(key)||validManualKey(key));
 const DIAGNOSTIC=R2.diagnosticKey;
 const MARKER=Buffer.from(R2.diagnosticMarker,'utf8');
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -71,6 +75,8 @@ export function createProductionR2({env,fetcher=fetch,clock=()=>new Date()}){
   async put(key,body,options){
    const mime=options?.httpMetadata?.contentType;
    const technical=typeof key==='string'?TECHNICAL.exec(key):null;
+   const manual=manualKey(key);
+   if(manual&&(!validManualKey(key)||!Buffer.isBuffer(body)||manual[2]!==hash(body)||body.length<16||body.length>(manual[1]==='report'?2097152:500000)||mime!==(manual[1]==='report'?'application/pdf':'image/jpeg')))throw Error('invalid_media_write');
    if(technical&&(technical[1]!==hash(body??'')||mime!==(technical[2]==='png'?'image/png':'image/jpeg')))throw Error('invalid_media_write');
    if(!mediaKey(key)||!Buffer.isBuffer(body)||body.length<1||body.length>MAX||!MIME.has(mime)||
       options?.onlyIf?.get('if-none-match')!=='*'||options?.httpMetadata?.cacheControl!=='private, no-store'||
