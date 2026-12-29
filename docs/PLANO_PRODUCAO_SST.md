@@ -107,6 +107,8 @@ Nenhuma credencial no argumento/log. SQL abre transação READ ONLY e finaliza R
 
 **Ordem operacional futura:** preparar servidor compatível com esquema anterior e posterior, publicar com funcionalidades novas desligadas, verificar saúde; aplicar uma fase transacional, conferir saúde/ACL/fingerprint/tabelas e só então ativar etapas. Nunca ligar primeiro a escrita R2 ou convites antes do SQL. Não combinar scripts que contêm BEGIN/COMMIT em uma transação externa sem adaptar de forma revisada. Usar conexão direta do papel autorizado, guardas explícitas de ambiente, sem mostrar credenciais.
 
+**Ensaio em cópia descartável da produção (29/12):** ida 20/20, verificador 50/50, volta 18/18 com funções e políticas idênticas às da produção, ida de novo 20/20. Detalhes em `docs/ENSAIO_PRODUCAO_20261229.md`.
+
 ## 3. Ambientes e flags
 
 | | Homologação | Produção atual/preservada |
