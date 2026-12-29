@@ -1,0 +1,120 @@
+import 'package:auditar_sst/screens/checklist_items_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Finder field(String name) => find.byKey(ValueKey('checklist-$name'));
+
+void main() {
+  for (final (width, height, scale, twoColumns) in [
+    (320.0, 740.0, 1.0, false),
+    (390.0, 844.0, 1.0, false),
+    (768.0, 1024.0, 1.0, true),
+    (1366.0, 850.0, 1.0, true),
+    (390.0, 844.0, 2.0, false),
+  ]) {
+    for (final bulk in [false, true]) {
+      testWidgets('checklist form ${width}dp scale $scale bulk=$bulk', (tester) async {
+        tester.view.physicalSize = Size(width, height);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final question = TextEditingController();
+        final category = TextEditingController();
+        final reference = TextEditingController(text: 'NR-12');
+        addTearDown(question.dispose);
+        addTearDown(category.dispose);
+        addTearDown(reference.dispose);
+        String priority = 'Média';
+        bool active = true;
+        bool? result;
+
+        await tester.pumpWidget(MaterialApp(
+          theme: ThemeData(useMaterial3: true),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(body: Builder(builder: (context) => Center(
+            child: FilledButton(
+              onPressed: () async {
+                result = await showDialog<bool>(
+                  context: context,
+                  builder: (context) => StatefulBuilder(
+                    builder: (context, redraw) => AlertDialog(
+                      title: Text(bulk ? 'Adicionar várias perguntas' : 'Nova pergunta'),
+                      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                      contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                      content: SingleChildScrollView(child: SizedBox(
+                        width: 540,
+                        child: ChecklistQuestionFormContent(
+                          question: question,
+                          category: category,
+                          reference: reference,
+                          priority: priority,
+                          autofocus: false,
+                          bulk: bulk,
+                          active: active,
+                          onPriorityChanged: (value) => redraw(() => priority = value ?? 'Média'),
+                          onActiveChanged: bulk ? null : (value) => redraw(() => active = value),
+                        ),
+                      )),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+                        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(bulk ? 'Adicionar' : 'Salvar')),
+                      ],
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Abrir formulário'),
+            ),
+          ))),
+        ));
+        await tester.tap(find.text('Abrir formulário'));
+        await tester.pumpAndSettle();
+        expect(find.text(bulk ? 'Uma pergunta por linha *' : 'Pergunta do checklist *'), findsOneWidget);
+        expect(find.text(bulk ? 'Categoria para essas perguntas' : 'Categoria'), findsOneWidget);
+        expect(find.text('NR / Referência'), findsOneWidget);
+        expect(field('active'), bulk ? findsNothing : findsOneWidget);
+        final categoryPosition = tester.getTopLeft(field('category'));
+        final referencePosition = tester.getTopLeft(field('reference'));
+        if (twoColumns) {
+          expect(referencePosition.dx, greaterThan(categoryPosition.dx));
+          expect(referencePosition.dy, closeTo(categoryPosition.dy, 2));
+        } else {
+          expect(referencePosition.dx, closeTo(categoryPosition.dx, 2));
+          expect(referencePosition.dy, greaterThan(categoryPosition.dy));
+        }
+
+        final questionField = field(bulk ? 'questions' : 'question');
+        final text = bulk ? 'Pergunta A?\nPergunta B?' : 'Pergunta fictícia?';
+        await tester.ensureVisible(questionField);
+        await tester.enterText(questionField, text);
+        await tester.ensureVisible(field('category'));
+        await tester.enterText(field('category'), 'Máquinas');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(field('priority'));
+        await tester.tap(field('priority'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Crítica').last);
+        await tester.pumpAndSettle();
+        expect(priority, 'Crítica');
+        if (!bulk) {
+          await tester.ensureVisible(field('active'));
+          await tester.tap(field('active'));
+          await tester.pumpAndSettle();
+          expect(active, false);
+        }
+        await tester.tap(find.text(bulk ? 'Adicionar' : 'Salvar'));
+        await tester.pumpAndSettle();
+        expect(result, true);
+        expect(question.text, text);
+        expect(category.text, 'Máquinas');
+        expect(reference.text, 'NR-12');
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+}

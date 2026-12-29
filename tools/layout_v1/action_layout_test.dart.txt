@@ -1,0 +1,108 @@
+import 'package:auditar_sst/screens/create_action_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Finder field(String name) => find.byKey(ValueKey('action-$name'));
+
+void main() {
+  for (final (width, height, scale, twoColumns) in [
+    (320.0, 740.0, 1.0, false),
+    (390.0, 844.0, 1.0, false),
+    (768.0, 1024.0, 1.0, true),
+    (1366.0, 850.0, 1.0, true),
+    (390.0, 844.0, 2.0, false),
+  ]) {
+    testWidgets('action form ${width}dp, text scale $scale', (tester) async {
+      tester.view.physicalSize = Size(width, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final action = TextEditingController();
+      final location = TextEditingController(text: 'Setor fictício');
+      final responsible = TextEditingController();
+      addTearDown(action.dispose);
+      addTearDown(location.dispose);
+      addTearDown(responsible.dispose);
+      String priority = 'Média';
+      String deadline = 'Definir prazo';
+      bool saving = false;
+      int saves = 0;
+
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(useMaterial3: true),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: Scaffold(
+          appBar: AppBar(title: const Text('Novo plano de ação')),
+          body: StatefulBuilder(builder: (context, redraw) => CreateActionFormContent(
+            code: 'NC-FICTICIA',
+            description: 'Descrição fictícia para o teste.',
+            actionController: action,
+            locationController: location,
+            responsibleController: responsible,
+            priority: priority,
+            dueLabel: deadline,
+            saving: saving,
+            onPriorityChanged: (value) {
+              if (value != null) redraw(() => priority = value);
+            },
+            onPickDate: () => redraw(() => deadline = '31/12/2026'),
+            onSave: () => redraw(() { saves++; saving = true; }),
+          )),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('NC-FICTICIA'), findsOneWidget);
+      expect(find.text('Descrição fictícia para o teste.'), findsOneWidget);
+      expect(find.text('Setor fictício'), findsOneWidget);
+      expect(find.text('Ação corretiva *'), findsOneWidget);
+      expect(find.text('Local exato / ponto de referência'), findsOneWidget);
+      expect(find.text('Responsável pela ação'), findsOneWidget);
+      expect(tester.getSize(field('corrective')).width, lessThanOrEqualTo(760));
+      final priorityPosition = tester.getTopLeft(field('priority'));
+      final datePosition = tester.getTopLeft(field('date'));
+      if (twoColumns) {
+        expect(datePosition.dx, greaterThan(priorityPosition.dx));
+        expect(datePosition.dy, closeTo(priorityPosition.dy, 2));
+      } else {
+        expect(datePosition.dx, closeTo(priorityPosition.dx, 2));
+        expect(datePosition.dy, greaterThan(priorityPosition.dy));
+      }
+
+      await tester.ensureVisible(field('corrective'));
+      await tester.enterText(field('corrective'), 'Ação fictícia');
+      await tester.ensureVisible(field('responsible'));
+      await tester.enterText(field('responsible'), 'Responsável fictício');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(field('priority'));
+      await tester.tap(field('priority'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Alta').last);
+      await tester.pumpAndSettle();
+      expect(priority, 'Alta');
+      await tester.ensureVisible(field('date'));
+      await tester.tap(field('date'));
+      await tester.pumpAndSettle();
+      expect(deadline, '31/12/2026');
+      expect(find.text(deadline), findsOneWidget);
+
+      await tester.ensureVisible(field('save'));
+      expect(tester.getSize(field('save')).height, greaterThanOrEqualTo(48));
+      await tester.tap(field('save'));
+      await tester.pumpAndSettle();
+      expect(saves, 1);
+      expect(find.text('Salvando...'), findsOneWidget);
+      expect(tester.widget<FilledButton>(field('save')).onPressed, isNull);
+      expect(action.text, 'Ação fictícia');
+      expect(location.text, 'Setor fictício');
+      expect(responsible.text, 'Responsável fictício');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+}

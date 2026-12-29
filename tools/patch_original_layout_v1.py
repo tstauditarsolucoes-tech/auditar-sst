@@ -10,6 +10,8 @@ import argparse
 import hashlib
 import sys
 
+from layout_v1.form_layout_anchors import FORM_SPECS
+
 SCREEN = Path("lib/screens/routine_hub_screen.dart")
 TEST = Path("test/auditar_routine_layout_v1_test.dart")
 FIXTURE = Path(__file__).resolve().parent / "layout_v1/routine_layout_test.dart.txt"
@@ -293,33 +295,49 @@ def digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def patch(root):
-    screen, test = root / SCREEN, root / TEST
+def prepare_screen(root, screen_rel, test_rel, fixture, before_sha, after_sha, anchors):
+    screen, test = root / screen_rel, root / test_rel
     if not screen.is_file() or not test.parent.is_dir():
-        raise ValueError("assembled app or test directory missing")
+        raise ValueError(f"assembled app or test directory missing: {screen_rel}")
     source = screen.read_text(encoding="utf-8")
-    test_source = FIXTURE.read_bytes()
+    test_source = fixture.read_bytes()
     state = digest(source)
-    if state == AFTER_SHA256:
+    if state == after_sha:
         if not test.is_file() or test.read_bytes() != test_source:
-            raise ValueError("partial or altered layout installation")
-        return "already applied; no changes"
-    if state != BEFORE_SHA256:
-        raise ValueError("unexpected original routine screen; no change")
+            raise ValueError(f"partial or altered layout installation: {screen_rel}")
+        return "after", ()
+    if state != before_sha:
+        raise ValueError(f"unexpected original screen; no change: {screen_rel}")
     if test.exists():
-        raise ValueError("unexpected existing layout test; no change")
+        raise ValueError(f"unexpected existing layout test; no change: {test_rel}")
     updated = source
-    for before, after in ANCHORS:
+    for before, after in anchors:
         count = updated.count(before)
         if count != 1:
-            raise ValueError(f"unexpected anchor count {count}: {before[:75]!r}")
+            raise ValueError(f"unexpected anchor count {count}: {screen_rel} {before[:75]!r}")
         updated = updated.replace(before, after, 1)
-    if digest(updated) != AFTER_SHA256:
-        raise ValueError("unexpected patch result; no change")
-    # Validate every input and result before writing either file.
-    screen.write_bytes(updated.encode("utf-8"))
-    test.write_bytes(test_source)
-    return "routine navigation refined; widget test installed"
+    if digest(updated) != after_sha:
+        raise ValueError(f"unexpected patch result; no change: {screen_rel}")
+    return "before", ((screen, updated.encode("utf-8")), (test, test_source))
+
+
+def patch(root):
+    specs = [(SCREEN, TEST, FIXTURE, BEFORE_SHA256, AFTER_SHA256, ANCHORS)]
+    for screen, test, fixture, before, after, anchors in FORM_SPECS:
+        specs.append((Path(screen), Path(test), FIXTURE.parent / fixture, before, after, anchors))
+    # Validate all three screens and tests before touching any file. Accept only
+    # a clean checkpoint, a complete prior delivery (routine only), or a
+    # complete current delivery. Any other mixture indicates a partial patch.
+    plans = [prepare_screen(root, *spec) for spec in specs]
+    states = tuple(state for state, _ in plans)
+    if states == ("after", "after", "after"):
+        return "already applied; no changes"
+    if states not in (("before", "before", "before"), ("after", "before", "before")):
+        raise ValueError(f"incomplete layout delivery: {states}; no change")
+    for _, writes in plans:
+        for path, data in writes:
+            path.write_bytes(data)
+    return "routine and form navigation refined; widget tests installed"
 
 
 def main():
