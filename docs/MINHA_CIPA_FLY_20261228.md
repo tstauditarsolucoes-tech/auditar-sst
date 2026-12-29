@@ -93,6 +93,17 @@ Interruptores de homologação: `SST_CIPA_MEMBER_QA`, `SST_CIPA_MEMBER_WRITE_QA`
 - Checagem rápida (`check-minha-cipa-fly.yml`), execução 52374396249: análise sem erros
   e 12 testes aprovados (3 novos e 9 da sincronização).
 
+## Publicado na homologação (28/12/2026)
+
+- Compilação Web 52374807353 (sucesso): release `dbecad69` a partir de `98e13c82`.
+- Deploy Fly 2564097 (`auditar-sst-qa`, release `dbecad69`): saúde 200, banco e R2 prontos.
+  - `/minha-cipa` e `/minha-cipa/primeiro-acesso` respondem 200 (HTML).
+  - O painel do integrante sem token responde 401.
+- Migração aplicada no ramo QA depois do deploy, numa transação.
+  - md5 da função `2431089be05ea6cad23be3a8644b5e01` (igual ao testado localmente).
+  - SECURITY DEFINER; só a API executa; tabela privada com RLS; 0 convites.
+- A saúde continua 200 depois da migração.
+
 ## Roteiro de teste (homologação)
 
 1. Entrar no Auditar SST Web com o técnico, na empresa **QA FICTÍCIA A**:
