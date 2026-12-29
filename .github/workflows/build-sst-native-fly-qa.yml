@@ -1431,6 +1431,7 @@ jobs:
           python3 tools/patch_original_technical_documents_sync_v1.py "$APP_DIR"
           python3 tools/patch_original_minha_cipa_fly_v1.py "$APP_DIR" --staff-only
           python3 tools/patch_technician_legacy_fly_v1.py "$APP_DIR"
+          python3 tools/patch_ronda_central_sync_v1.py "$APP_DIR"
           # Refinamento visual do ChatGPT: sempre o ultimo patch (Rotina SST).
           python3 tools/patch_original_layout_v1.py "$APP_DIR"
           cd "$APP_DIR"
@@ -1439,6 +1440,7 @@ jobs:
           flutter test test/sst_document_sync_v1_test.dart
           flutter test test/sst_minha_cipa_fly_v1_test.dart
           flutter test test/sst_technician_legacy_fly_v1_test.dart
+          flutter test test/sst_ronda_central_sync_v1_test.dart
           flutter test test/auditar_routine_layout_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
 
@@ -1463,7 +1465,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         run: |
           set -euo pipefail
-          flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
+          flutter build apk --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_NEON_ORIGINAL_RONDA_SYNC_QA=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
           APK=build/app/outputs/flutter-apk/app-debug.apk
           test -s "$APK"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
@@ -1545,7 +1547,7 @@ jobs:
           cd "$APP_DIR"
           flutter config --jdk-dir="$JAVA_HOME"
           (cd android && ./gradlew --stop)
-          flutter build apk --release --no-pub --build-name=3.29.203 --build-number="$((100000 + GITHUB_RUN_NUMBER))" --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
+          flutter build apk --release --no-pub --build-name=3.29.203 --build-number="$((100000 + GITHUB_RUN_NUMBER))" --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_NEON_ORIGINAL_RONDA_SYNC_QA=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=android
           APK=build/app/outputs/flutter-apk/app-release.apk
           test -s "$APK"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
@@ -3386,6 +3388,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Gestao da Minha CIPA recusada' }
           python tools/patch_technician_legacy_fly_v1.py "$env:APP_DIR"
           if ($LASTEXITCODE -ne 0) { throw 'Acoes antigas do tecnico recusadas' }
+          python tools/patch_ronda_central_sync_v1.py "$env:APP_DIR"
+          if ($LASTEXITCODE -ne 0) { throw 'Ronda na Central recusada' }
           python tools/patch_original_layout_v1.py "$env:APP_DIR"
           if ($LASTEXITCODE -ne 0) { throw 'Layout da Rotina SST recusado' }
           Push-Location "$env:APP_DIR"
@@ -3399,6 +3403,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Gestao da Minha CIPA falhou' }
           flutter test test/sst_technician_legacy_fly_v1_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Acoes antigas do tecnico falharam' }
+          flutter test test/sst_ronda_central_sync_v1_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Ronda na Central falhou' }
           flutter test test/auditar_routine_layout_v1_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Layout da Rotina SST falhou' }
           flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
@@ -3409,7 +3415,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         shell: pwsh
         run: |
-          flutter build windows --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
+          flutter build windows --debug --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_NEON_ORIGINAL_RONDA_SYNC_QA=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
           if ($LASTEXITCODE -ne 0) { throw 'Compilacao Neon Windows falhou' }
           if (-not (Get-ChildItem build/windows -Filter auditar_sst.exe -Recurse -File | Select-Object -First 1)) { throw 'Executavel Windows ausente' }
           $bundle = 'build/windows/x64/runner/Debug'
@@ -3436,7 +3442,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         shell: pwsh
         run: |
-          flutter build windows --release --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
+          flutter build windows --release --no-pub --dart-define=SST_NEON_PILOT=false --dart-define=SST_NEON_ORIGINAL_QA=true --dart-define=SST_NEON_ORIGIN=https://auditar-sst-qa.fly.dev --dart-define=SST_NEON_EPOCH=sst-homologacao-fly-20261223 --dart-define=SST_TECH_DOCUMENTS_SYNC=true --dart-define=SST_NEON_ORIGINAL_RONDA_SYNC_QA=true --dart-define=SST_CIPA_MEMBER_INVITE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_QA=true --dart-define=SST_NEON_ORIGINAL_SAVE_DB_NAME=per-user-v1 --dart-define=SST_NEON_ORIGINAL_SAVE_PLATFORM=windows
           if ($LASTEXITCODE -ne 0) { throw 'Compilacao Release Windows falhou' }
           $bundle = 'build/windows/x64/runner/Release'
           foreach ($file in @('auditar_sst.exe','flutter_windows.dll','data/icudtl.dat','data/app.so')) {
