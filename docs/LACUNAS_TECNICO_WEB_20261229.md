@@ -81,3 +81,10 @@ Ligar cada função na Central nova, em ordem de uso, sem remover nenhuma. Para 
 
 - `fly_sst_prod/original-ai-runtime.mjs` liga a rota que o app já chama (`/api/v1/companies/<id>/ai/assistant`) ao serviço Gemini original, com orçamento diário no banco (`original_ai_reserve_v1`, já no QA) e só para as análises da lista `SST_AI_MODES_QA` (fotos e textos do app). Importações de PDF e PGR ficam fora.
 - Falta: autorização do responsável para enviar fotos e textos ao Gemini do Google, o segredo `GEMINI_API_KEY` no app de homologação e o interruptor `SST_ORIGINAL_AI_QA = "true"`.
+
+## Funções de campo mais escondidas na Web (decisão do Luan, 29/12)
+
+- Pedido: as funções de uso em campo são para o app Android; na Web elas não saem, só ficam mais escondidas.
+- `tools/patch_web_field_tools_v1.py`, só na cadeia Web: nova vistoria, visita rápida, Ronda Expressa e extintores saem do topo da tela inicial, das listas de acesso rápido, do menu lateral e dos atalhos da empresa. Elas ficam num cartão recolhido "Ferramentas de campo", no fim da tela inicial e da página da empresa, com o aviso "Em campo, use o app Android". Android e Windows não mudam.
+- Ficou como está: "Atos e condições inseguras" (tem relatórios) e a Rotina SST, que é a área de layout do ChatGPT.
+- A pergunta sobre o que fazer com o botão não foi respondida; adotei o cartão recolhido, que mantém tudo disponível.
