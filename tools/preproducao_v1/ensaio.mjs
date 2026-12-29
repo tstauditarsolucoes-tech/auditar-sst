@@ -1,4 +1,4 @@
-// Production rehearsal on a throwaway Neon branch copied from production.
+// Production rehearsal on a throwaway Neon branch copied from production (optional second argument: volta).
 // Runs on a machine that reaches Neon; reads the branch URL once from /tmp/ensaio.url (then deletes it).
 // Applies the 20 migrations of docs/PLANO_PRODUCAO_SST.md in order, from a pinned commit,
 // then runs tools/preproducao_v1/verificar.sql (READ ONLY) and the server's fixed schema count.
@@ -24,8 +24,11 @@ const client=new pg.Client({connectionString:url,ssl:{rejectUnauthorized:true},s
 await client.connect();
 const who=(await client.query("SELECT current_user AS role, current_database() AS db, (SELECT count(*) FROM auditar_sst.companies) AS companies")).rows[0];
 log('connected',JSON.stringify(who));
+// Mode "volta": the documented way back, in reverse order (docs/PLANO_PRODUCAO_SST.md, section 2.2).
+const back=process.argv[3]==='volta';
+const files=back?order.slice(3).reverse().map(x=>x+'-rollback').concat('20261223-publication-rollback'):order;
 const failed=[];
-for(const [i,name] of order.entries()){
+for(const [i,name] of files.entries()){
  const text=await get('central_neon/migrations/'+name+'.sql');
  const sha=crypto.createHash('sha256').update(text).digest('hex').slice(0,12),t0=Date.now();
  try{await client.query(text);log('OK',i+1,name,sha,(Date.now()-t0)+'ms');}
