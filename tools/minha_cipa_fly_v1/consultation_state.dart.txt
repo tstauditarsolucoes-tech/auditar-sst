@@ -167,6 +167,7 @@
     if(mounted&&generation==current)setState((){
      mandateConfirmed=false;
      if(e is CentralSyncException&&e.code=='invalid_request'){error='Confira o título e as datas (AAAA-MM-DD).';}
+     else if(e is CentralSyncException&&e.code=='operation_conflict'){error='O mandato não foi criado: já existe um mandato ativo nesta empresa. Selecione-o e use Encerrar mandato antes de criar o próximo.';}
      else{mandateUncertain=true;error='Mandato não confirmado. Consulte os mandatos antes de repetir.';}
     });
     return;
