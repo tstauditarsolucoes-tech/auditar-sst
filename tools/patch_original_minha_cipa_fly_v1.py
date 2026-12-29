@@ -5,6 +5,10 @@ Applies to the assembled original app (Web chain, after the technical documents
 patch). Adds to the technician's CIPA consultation a new mandate and the member
 invitations; opens the member entry directly at /minha-cipa in the browser; and
 links the member entry to the first-access page. Every anchor must match once.
+
+With --staff-only (native Android and Windows technician apps), only the
+technician part is applied: the device session methods, the consultation screen
+and its test. The native apps keep their own entry and login screens.
 """
 import sys
 from pathlib import Path
@@ -24,7 +28,7 @@ def replace_once(path: Path, old: str, new: str) -> None:
     path.write_bytes((text.replace('\n', '\r\n') if crlf else text).encode('utf-8'))
 
 
-def main(root: Path) -> None:
+def main(root: Path, staff_only: bool = False) -> None:
     lib = root / 'lib'
     auth = lib / 'neon_pilot' / 'neon_device_auth_v1.dart'
     replace_once(auth, '  // Staff review cannot impersonate a member or alter the validated minutes.\n',
@@ -65,6 +69,13 @@ def main(root: Path) -> None:
                  "    if(mandateOpen)mandateEditor(),\n"
                  "    if(inviteOpen)inviteEditor(),\n")
 
+    test_dir = root / 'test'
+    test_dir.mkdir(exist_ok=True)
+    (test_dir / 'sst_minha_cipa_fly_v1_test.dart').write_text(
+        (HERE / 'sst_minha_cipa_fly_v1_test.dart').read_text(encoding='utf-8'), encoding='utf-8')
+    if staff_only:
+        return
+
     app = lib / 'main.dart'
     replace_once(app, "import 'neon_pilot/neon_integrated_entry_v1.dart';\n",
                  "import 'neon_pilot/neon_integrated_entry_v1.dart';\n"
@@ -93,12 +104,10 @@ def main(root: Path) -> None:
                  "        Uri.parse(widget.endpoint.trim()).replace(path:'/minha-cipa/primeiro-acesso'),webOnlyWindowName:'_self'),\n"
                  "       child:const Text('Primeiro acesso: criar minha senha')),\n")
 
-    (root / 'test').mkdir(exist_ok=True)
-    (root / 'test' / 'sst_minha_cipa_fly_v1_test.dart').write_text(
-        (HERE / 'sst_minha_cipa_fly_v1_test.dart').read_text(encoding='utf-8'), encoding='utf-8')
-
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
-        raise SystemExit('usage: patch_original_minha_cipa_fly_v1.py APP_ROOT')
-    main(Path(sys.argv[1]))
+    args = sys.argv[1:]
+    staff = args[1:] == ['--staff-only']
+    if len(args) not in (1, 2) or (len(args) == 2 and not staff):
+        raise SystemExit('usage: patch_original_minha_cipa_fly_v1.py APP_ROOT [--staff-only]')
+    main(Path(args[0]), staff)
