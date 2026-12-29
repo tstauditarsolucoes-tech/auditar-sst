@@ -101,7 +101,7 @@
   - `sync` de mandato inexistente → ok, sem mudança;
   - sem ator → 42501 (encerrar e `sync`); modo desconhecido → 22023.
 - Compilação Web 52446513893 (sucesso): release `5e81931f` a partir de `641d0f95`, com o
-  `sync` no servidor e o botão Encerrar mandato.
+  `sync` no servidor e o botão Encerrar mandato. Teste Dart da Minha CIPA: 5 de 5.
 - Deploy Fly 2566283 (`auditar-sst-qa`, release `5e81931f`):
   - saúde 200, banco e R2 prontos, sonda pronta;
   - manifesto e candidato Web `641d0f95`;
@@ -131,6 +131,30 @@ teste e eventos da CIPA continuou 0.
 
 Vínculos no fim: mandato 2 dos dois de hoje até +394 dias, ativos; mandato 1 do integrante 2
 até ontem; mandato 1 do integrante 1 inativo.
+
+### Apps do técnico (Android e Windows)
+
+- Execução 52445540568 (`6e8b767a`, sem Encerrar mandato): sucesso; teste da Minha CIPA
+  4 de 4 no Android e no Windows.
+- Execução 52446517817 (branch `qa/sst-native-fly-20261228`, commit `b4d6cd76`): sucesso.
+  - Os arquivos do app da Minha CIPA são idênticos aos da Web publicada.
+  - Teste da Minha CIPA 5 de 5 no Android e no Windows, com recondução, encerrar acesso e
+    encerrar mandato.
+  - APK release assinado com o certificado de homologação; o workflow conferiu a impressão
+    digital.
+  - Artefatos: `android-flyqa-release-assinado` (61 MB) e `windows-flyqa-release-completo`
+    (22 MB), mais as versões de depuração. Disponíveis até 11/01.
+- App Minha CIPA do integrante: sem mudança. Continua o APK da execução 52425515385
+  (`android-minha-cipa-flyqa-assinado`, disponível até 11/01).
+
+## Pendências
+
+- Teste do usuário pelo roteiro abaixo, na Web e nos apps (Android e Windows do técnico e
+  Minha CIPA do integrante).
+- Lado do cliente da regra entre tipos de convite (tarefa do ChatGPT, CIPA-01/05 em
+  `original_client_invite_v1`).
+- Produção: nada foi publicado. A Minha CIPA continua só na homologação até a homologação
+  completa e a autorização.
 
 ## Roteiro de teste do usuário (homologação)
 
