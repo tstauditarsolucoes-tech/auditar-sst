@@ -70,16 +70,16 @@ void main(){
   expect(r['renewed'],true);
   await expectLater(auth.cipaInviteMember('local-company',mandateId:mandate,email:'bia@empresa.com',workerId:'w-3',role:'Titular',representation:'Empregados',jobTitle:'',confirmed:true),
    throwsA(isA<CentralSyncException>().having((e)=>e.code,'code','invalid_response')));
-  await auth.cipaRevokeMemberAccess('local-company',mandateId:mandate,memberId:invite,confirmed:true);
+  await auth.cipaEndMemberAccess('local-company',mandateId:mandate,memberId:invite,confirmed:true);
   const base='/api/v1/cipa/staff/companies/$company/';
   expect(sent.last[0],'POST');
   expect(sent.last[1],'${base}mandates/$mandate/members/$invite/revoke');
   expect(sent.last[2],'{}');
   final before=sent.length;
-  await expectLater(auth.cipaRevokeMemberAccess('local-company',mandateId:mandate,memberId:invite,confirmed:false),throwsA(isA<CentralSyncException>()));
-  await expectLater(auth.cipaRevokeMemberAccess('local-company',mandateId:'mandato',memberId:invite,confirmed:true),throwsA(isA<CentralSyncException>()));
-  await expectLater(auth.cipaRevokeMemberAccess('local-company',mandateId:mandate,memberId:'integrante',confirmed:true),throwsA(isA<CentralSyncException>()));
-  await expectLater(auth.cipaRevokeMemberAccess('outra-empresa',mandateId:mandate,memberId:invite,confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMemberAccess('local-company',mandateId:mandate,memberId:invite,confirmed:false),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMemberAccess('local-company',mandateId:'mandato',memberId:invite,confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMemberAccess('local-company',mandateId:mandate,memberId:'integrante',confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMemberAccess('outra-empresa',mandateId:mandate,memberId:invite,confirmed:true),throwsA(isA<CentralSyncException>()));
   expect(sent.length,before);
  });
  test('a refused write keeps the server meaning',()async{

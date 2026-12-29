@@ -51,7 +51,7 @@
     if(r['id']!=inviteId||r['status']!='cancelled')_denied('invalid_response');
   }
   // 20261229: the technician ends the access of a member of the mandate.
-  Future<void> cipaRevokeMemberAccess(String originalCompany,{required String mandateId,required String memberId,required bool confirmed})async{
+  Future<void> cipaEndMemberAccess(String originalCompany,{required String mandateId,required String memberId,required bool confirmed})async{
     if(!confirmed||!_companyUuid.hasMatch(mandateId)||!_companyUuid.hasMatch(memberId))_denied('invalid_request');
     final r=await _cipaStaffCall(originalCompany,'POST','mandates/'+mandateId+'/members/'+memberId+'/revoke',const {});
     if(r['id']!=memberId||r['status']!='revoked')_denied('invalid_response');

@@ -75,7 +75,7 @@
   final current=++generation,session=auth!;
   setState((){busy=true;error='';notice='';});
   try{
-   await session.cipaRevokeMemberAccess(widget.companyId,mandateId:selected,memberId:id,confirmed:true);
+   await session.cipaEndMemberAccess(widget.companyId,mandateId:selected,memberId:id,confirmed:true);
    final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
    if(allowed&&generation==current)setState((){invites=list;notice='Acesso encerrado.';});
   }catch(_){if(mounted&&generation==current)setState(()=>error='Encerramento não confirmado. Consulte a lista de integrantes.');}
