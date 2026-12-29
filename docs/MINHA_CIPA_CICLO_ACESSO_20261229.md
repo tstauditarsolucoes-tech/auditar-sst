@@ -100,12 +100,45 @@
   - encerrar integrante inexistente → recusado (23505, 409 na rota);
   - `sync` de mandato inexistente → ok, sem mudança;
   - sem ator → 42501 (encerrar e `sync`); modo desconhecido → 22023.
+- Compilação Web 52446513893 (sucesso): release `5e81931f` a partir de `641d0f95`, com o
+  `sync` no servidor e o botão Encerrar mandato.
+- Deploy Fly 2566283 (`auditar-sst-qa`, release `5e81931f`):
+  - saúde 200, banco e R2 prontos, sonda pronta;
+  - manifesto e candidato Web `641d0f95`;
+  - o servidor tem a rota de encerrar acesso e o `sync`;
+  - a Web do técnico tem Encerrar acesso e Encerrar mandato;
+  - `/` e `/minha-cipa` respondem 200.
+
+### Ciclo completo no banco real da homologação, desfeito no fim
+
+Num único bloco SQL no ramo QA, com as funções publicadas e o técnico de teste da empresa
+TESTE ISOLADO - A. O bloco termina com um erro de propósito, então nada fica gravado.
+Depois dele, a contagem de convites, vínculos, mandatos, trabalhadores de teste, contas de
+teste e eventos da CIPA continuou 0.
+
+| Passo | Resultado |
+|---|---|
+| Mandato 1 ativo (começou há 30 dias) e 2 convites | ativo; 2 pendentes |
+| Consulta do primeiro acesso | disponível, com o nome do trabalhador |
+| Aceite das 2 contas (e-mail verificado, senha, sem sessão aberta) | aceitos; o integrante entra no mandato 1 |
+| Lista do técnico | os 2 com acesso ativo |
+| Encerrar acesso do integrante 1 | encerrado; repetir → recusado (23505); o integrante 1 fica sem acesso (42501) |
+| Encerrar mandato 1 hoje + `sync` | encerrado; o integrante 2 perde o acesso na hora (42501) |
+| Lista do mandato 1 | integrante 1 `revoked`, integrante 2 `ended` |
+| Mandato 2 a partir de hoje, mesmo estabelecimento | ativo; um terceiro mandato ativo no mesmo estabelecimento → recusado (23505) |
+| Recondução dos 2 no mandato 2 | aceitos com `renewed: true`, sem novo primeiro acesso; os 2 entram no mandato 2 |
+| Prorrogar o mandato 2 em 30 dias + `sync` | os vínculos do mandato 2 acompanham a nova data |
+
+Vínculos no fim: mandato 2 dos dois de hoje até +394 dias, ativos; mandato 1 do integrante 2
+até ontem; mandato 1 do integrante 1 inativo.
 
 ## Roteiro de teste do usuário (homologação)
 
 1. No Auditar SST (Web, Android ou Windows), como técnico da **QA FICTÍCIA A**:
+   - cadastrar um trabalhador de teste e sincronizar. Na Central essa empresa ainda não
+     tem trabalhador nem mandato, e o convite só aceita trabalhador sincronizado;
    - abrir CIPA → *Consultar Minha CIPA*;
-   - usar o mandato em vigor ou criar um em **Novo mandato**.
+   - criar um mandato em **Novo mandato**, começando hoje ou antes.
 2. **Convidar integrante**:
    - escolher um trabalhador;
    - usar um e-mail seu que não tenha conta;
