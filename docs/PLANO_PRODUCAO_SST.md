@@ -1,19 +1,24 @@
 # Auditar SST — plano de passagem para produção (29/12/2026)
 
-**Plano de execução, não autorização de execução.** Base revisada: `40c7b86e61042b631404e7f03ff20447477adbd4` (merge normal na branch da diretoria); branch candidata `qa/chatgpt-diretoria`. Manter o sistema original e as instalações Android/Windows. Claude integra, compila, publica e migra; o responsável autoriza a janela explicitamente. Até o aceite integral, produção continua como está.
+**Plano de execução, não autorização de execução.** Base revisada: `b4eb68fb333f4163cbd8ab1235167cfa8f6c5818` da branch de integração QA. Entrega documental em `qa/chatgpt-producao`. **Não é candidato de release.** Manter o sistema original e as instalações Android/Windows. Claude integra, compila, publica e migra; o responsável autoriza a janela explicitamente. Até o aceite integral, produção continua como está.
 
 ## 1. Pré-condições e inventário
 
 - Homologar de ponta a ponta em duas empresas fictícias, com ADM/técnico/cliente/diretoria/CIPA, convite e código real, login/logout, escopo, sincronização Android/Windows/Web dos documentos e vistorias, PDF/foto, retirada/substituição, publicação automática, CIPA, relatórios/modelos e investigação guiada. Testar offline e retorno da rede, em dois aparelhos; registrar SHA, ambiente, versões e resultados. Ausência de erro de saúde não é aceite integral.
-- Revisar os achados e a proposta isolada em `docs/REVISAO_CHATGPT_MINHA_CIPA.md` antes da passagem; diretoria exige o teste SQL real e conferência das suas limitações. Não migrar dados fictícios da QA. Não copiar branch QA para produção.
+- Revisar `docs/REVISAO_CHATGPT_MINHA_CIPA.md` e a nova `docs/REVISAO_CHATGPT_CICLO_CIPA_20261229.md`; tratar os bloqueadores de acesso antes da passagem. Diretoria e conflitos de convites passaram no SQL informado pelo Claude; falta aceite real da interface e integração das versões publicadas. Não migrar dados fictícios da QA. Não copiar branch QA para produção.
 - Preservar o zip original de fonte verificado na Library, com SHA-256 e manifesto de patches; o artefato anterior expira em 30/12. Confirmar fonte da revisão mais recente; nenhuma regeneração em versão antiga. Preservar a chave/assinatura Android original e versão de Windows instalada.
 - Inventariar a produção **somente na janela autorizada**: backup recuperável (PostgreSQL + manifesto R2, objetos e hashes), versões das funções/ACLs, estado das sessões, contagem por tabela, flags ativas, imagem/commit Fly e versão dos apps. Testar restauração no ambiente descartável, checar free-tier, retenção e capacidade. Proteger a branch Neon de produção contra alteração incidental antes da janela. Não reativar Apps Script como fallback.
 - Branch produção `integration/sst-fly-producao-20261222` pode disparar publicação automaticamente; não fazer push até autorização. Build QA e release QA nunca publicam produção. Congelar mudanças entre agentes durante o ensaio e release.
 
 ## 2. Migrações: sequência de dependências
 
-Diretório `central_neon/migrations/`. A tabela é a ordem **proposta de replay compatível**, não uma alegação de timestamps de cada SQL. Antes da janela, comparar hashes e pré-condições das versões atuais, identificar migrações já presentes (não reaplicar às cegas) e ensaiar o conjunto completo em PostgreSQL 16 descartável, incluindo a última versão do esquema limpo. Consultas somente de metadados na QA de 29/12 confirmaram as funções de publicação, painel, convites, gerência, R2 primário, documentos, CIPA, grupos manuais e ADM mídia presentes; a função de diretoria ainda não existe. Não foi consultada a produção. A integração anterior de arquivamento, grupo manual e mídia ADM tem evidência registrada por Claude em `docs/INTEGRACAO_CHATGPT_20261228.md`: release QA `8e539182`, Fly deploy 2565916, saúde 200, 252/252 testes do servidor e três SQL aplicados e conferidos por MD5. Isso não valida a nova diretoria nem autoriza produção.
+Diretório `central_neon/migrations/`. Esta é a ordem de dependências para **reproduzir o estado QA comprovado**, não um registro de timestamps exatos nem instrução para executar SQL em produção. As 19 migrações abaixo foram identificadas nos registros internos, no SQL do GitHub e em consultas de catálogo de 29/12 (somente metadados de QA, não produção). As 24 funções finais alteradas/criadas por esse conjunto coincidem com o `md5(prosrc)` dos arquivos; há também três funções CIPA da base, 14 tabelas e quatro colunas críticas inventariadas no verificador. Funções auxiliares privadas não devem ser confundidas com rotas da API. Nenhuma consulta a dados de pessoas.
 
+**Estado da homologação, informações do Claude (29/12):** entrega painel publicada em release 8e539182 / Fly 2565916; Minha CIPA ciclo de acesso publicada em 5e81931f / Fly 2566283, compilação 52446513893; 261/261 testes do servidor e testes SQL de ciclo, convites de cliente nos dois estados de CIPA e concorrência real nos dois sentidos aprovados. Diretoria integrada em 7b7a0379; convite cliente integrado em 30c3662b, mensagem e testes aprimorados em b4eb68fb. As funções de diretoria, ciclo Minha CIPA e conflitos de convite cliente estão no banco QA com os hashes abaixo. Não extrapolar isso para a publicação de cada recurso na Web: confirmar o SHA da release Fly efetivamente ativa, saúde e percurso de usuário. Apps QA compilados (52446517817 técnico Android/Windows; 52425515385 integrante Android); instalação e uso em aparelhos ainda pendentes. Nenhum dos hashes é prova de publicação/aceite no alvo produção.
+
+**Bloqueio especial:** a migração `20261228-r2-primary-internal.sql` e seu retorno exigem fixture fixa e suas duas funções principais limitam escopo a uma empresa fictícia. Não executar esse SQL em produção, nem fabricar a fixture ou retirar a guarda para fazê-lo passar. Preparar uma variante de promoção por alvo/empresa autorizada com revisão de isolamento, quotas, objetos e retorno, ensaio descartável e novos hashes esperados. A migração da diretoria está expressamente marcada QA-only; revisar a promoção do conjunto. Preservar o comportamento atual até autorização.
+
+A etapa 0 é o esquema anterior, não nova migração. Se o inventário da produção indicar versão parcial, identificar hashes antes de qualquer decisão.
 | Ordem | Arquivo(s) | Evidência e dependência | Reversão / critério |
 |---|---|---|---|
 | 0 | esquema limpo de 22/12 | verificar versão exata, roles, RLS, visibilidade, epoch e guardas de gravação | restaurar snapshot anterior, não importar dados QA |
@@ -31,9 +36,71 @@ Diretório `central_neon/migrations/`. A tabela é a ordem **proposta de replay 
 | 12 | `20261228-original-panel-management-archive.sql` | depende de 9; arquivamento lógico, integrado por Claude e publicado QA deploy 2565916 | `...-archive-rollback.sql` mantém colunas e exclusão, nunca recuperar registros arquivados silenciosamente |
 | 13 | `20261228-original-group-manual.sql` | depende de grupos/unidades e R2 privado, publicada QA em 2565916, testes SQL com reversão/reaplicação confirmados por Claude | `...-rollback.sql` elimina só função; preservar histórico e objetos |
 | 14 | `20261228-original-admin-published-media.sql` | depende da etapa R2 e visibilidade; publicado QA deploy 2565916 | `...-rollback.sql` remove consulta ADM, não apaga mídia |
-| 15 (ainda candidata) | `20261229-original-director-access.sql` | depende de 4, 7, 11, 13, visibilidade e integração QA; falta teste PostgreSQL e aceite | `...-rollback.sql` fecha função, revoga sessões, mantém histórico/identidades; sem promover enquanto pendente |
+| 15 | `20261229-original-director-access.sql` | integrada e função presente QA, 259/259 servidor na integração; depende de 4, 7, 11, 13; confirmar release Fly e aceite por grupo/unidade | `20261229-original-director-access-rollback.sql` fecha função, remove sessões, mantém histórico/identidades |
+| 16 | `20261229-cipa-member-access-lifecycle.sql` | após convite CIPA e diretoria; QA deploy 2566254 antes do SQL e 2566283 com sync completo; SQL/CI aprovados; revisão independente com pendências | `20261229-cipa-member-access-lifecycle-rollback.sql` restaura função anterior, não desfaz revogações, reconduções, datas nem cancelamentos já ocorridos; bloquear rotas do ciclo antes |
+| 17 | `20261229-client-invite-conflicts.sql` | depende das tabelas cliente, CIPA e diretoria; integrada 30c3662b + b4eb68fb, QA conferido; SQL nos dois estados e teste concorrente aprovados | `20261229-client-invite-conflicts-rollback.sql` restaura função anterior, não reabre convites cancelados nem remove histórico |
 
-O backfill exige verificar a família de recibos e a versão de função **antes** de ordenar com R2 primário, pois alguns arquivos redefinem a mesma função. O histórico QA indica backfill antes de escrita primária; a versão final/replay deve reproduzir o corpo e ACL de cada função, não simplesmente executar todas as migrações em ordem alfabética. Publicação automática Web é patch de aplicativo e flags, não nova migração isolada. Conferir também schema e mudanças sem arquivo de migração (flags de acesso Web, definição de perfil/permissões, auth e papel de banco) e produzir manifesto exato, testado por Claude; não tratar o plano como script.
+O backfill exige verificar a família de recibos e a versão de função **antes** de ordenar com R2 primário, pois alguns arquivos redefinem a mesma função. O histórico QA indica backfill antes de escrita primária; a versão final/replay deve reproduzir o corpo e ACL de cada função, não simplesmente executar todas as migrações em ordem alfabética. Publicação automática Web é patch de aplicativo e flags, não nova migração isolada. Conferir também schema e mudanças sem arquivo de migração (flags de acesso Web, definição de perfil/permissões, auth e papel de banco) e produzir manifesto exato da variante promovida, testado por Claude; não tratar o plano como script.
+
+### 2.1. MD5 esperado de cada etapa (corpo da função)
+
+Valores abaixo são calculados dos arquivos fixados em b4eb68fb; estados intermediários podem ter sido substituídos na mesma transação ou por etapa ulterior. Os hashes finais foram confrontados com o catálogo QA. A coluna não usa hash do arquivo inteiro/`pg_get_functiondef`; o verificador compara `md5(prosrc)`.
+
+| Arquivo SQL | Função e MD5 ao fim da etapa |
+|---|---|
+| `20261223-publication-finalized-guard.sql` | `publish_synced_inspection` = `64e3bd1fa75d204c4a96fd1d8f14954e` |
+| `20261223-publication-source-projection.sql` | `original_publication_time_v1` = `dd2b29b852752249d69c7979678d1ed9`; `original_publication_projection_v1` = `565490a67153037886fa3fcfe6c5a924`; `publish_synced_inspection` = `dd0be9683255a5dd1afd6d0798c0f166` |
+| `20261223-publication-media-share.sql` | `original_publication_media_v1` = `cd34ab14abb112731bf6803f95fefa21` |
+| `20261223-publication-media-management.sql` | `original_publication_media_v1` = `a041f8396626af4192b8f410438940b1` |
+| `20261225-original-panel-config.sql` | `original_panel_config_valid_v1` = `24c8ba2287eca388ed9f429a7240942b`; `original_panel_config_v1` = `e599b08cc935861a912d222995655b2d` |
+| `20261228-original-client-invite.sql` | `original_client_invite_v1` = `95caaaf962d07091ab28a9ad32bc6004` |
+| `20261228-original-panel-session-sliding.sql` | `original_panel_session_v1` = `426c12c9064d8650b4eee35cb3f5e232` |
+| `20261228-r2-published-report-backfill.sql` | `r2_shadow_receipt_v1` = `1794052a1dbbf6a253fe30de59523aa1` |
+| `20261228-r2-primary-internal.sql` | `r2_primary_internal_v1` = `2e59cac3cd9938e0dc02a071060e380f`; `r2_primary_internal_restore_v1` = `adcedc7d7718b6dfd48eae4199c8cc74`; `private_media_put_v1` = `e54227b5b6bc834a2fbf1f695fe1750b`; `ronda_photo_put_v1` = `0f893b19ae78dc6b54ceca49ea23a904`; `private_media_get_v1` = `0936e72de4d84088d1d7e3b30036da51`; `internal_media_object_v1` = `3bef09b132f2663f11e27d089a4a7f6b`; `r2_shadow_receipt_v1` = `91ddcda7fa19e43c5ba673a0571a6424`; `portal_media_v1` = `dc08024d9d09595d54df46cef51d7589`; `original_publication_media_v1` = `d804fbfedab9380e8c2211ec86ada7cf`; `original_client_pdfs_v1` = `54366a277a9a53855b75b1fc3c15fe46` |
+| `20261228-publication-pdf-replacement.sql` | `original_publication_media_v1` = `04b9a52c7a8268d3293a462b0d4f05de` |
+| `20261228-original-panel-management.sql` | `original_management_record_v1` = `17d5cecb4df72e59bec9ecf3b253de72`; `treatment_inbox_v1` = `c203f3e2630d23d673f686f7f334f2aa` |
+| `20261228-technical-documents.sql` | `technical_document_v1` = `ed39bbc81f31b6c4fbbe8a4201d398ec` |
+| `20261228-cipa-member-invite.sql` | `cipa_member_invite_v1` = `2431089be05ea6cad23be3a8644b5e01` |
+| `20261228-original-panel-management-archive.sql` | `original_management_record_v1` = `13e86ee3ec3a3786928f6cb2d0d507a9` |
+| `20261228-original-group-manual.sql` | `original_group_manual_v1` = `1deda11e4ec86a921b8f027ec1af8521` |
+| `20261228-original-admin-published-media.sql` | `original_admin_published_media_v1` = `9606136bad3ea58fb3f4978ef3089afe` |
+| `20261229-original-director-access.sql` | `original_director_v1` = `7bd8e8fa9c5336bfc24c49381a9bf4db` |
+| `20261229-cipa-member-access-lifecycle.sql` | `cipa_member_invite_v1` = `dfc5adbcced6f9ec555a024acfe0d055` |
+| `20261229-client-invite-conflicts.sql` | `original_client_invite_v1` = `b769c9bedc3b59e3cc1a51a945f2665b` |
+
+### 2.2. Ordem de retorno, inversa das dependências
+
+Antes de cada retorno, parar as escritas da família afetada, preservar dados e testar leitura com a versão anterior. **Não é rollback automático**: operação destrutiva exige backup recuperável/testado e autorização. Retornar só fases realmente aplicadas, de preferência por forward-fix ou desligamento de gates. A ordem completa de referência (prefixo central_neon/migrations/):
+
+1. `20261229-client-invite-conflicts-rollback.sql`
+2. `20261229-cipa-member-access-lifecycle-rollback.sql`
+3. `20261229-original-director-access-rollback.sql`
+4. `20261228-original-admin-published-media-rollback.sql`
+5. `20261228-original-group-manual-rollback.sql`
+6. `20261228-original-panel-management-archive-rollback.sql`
+7. `20261228-cipa-member-invite-rollback.sql`
+8. `20261228-technical-documents-rollback.sql`
+9. `20261228-original-panel-management-rollback.sql`
+10. `20261228-publication-pdf-replacement-rollback.sql`
+11. `20261228-r2-primary-internal-rollback.sql`
+12. `20261228-r2-published-report-backfill-rollback.sql`
+13. `20261228-original-panel-session-sliding-rollback.sql`
+14. `20261228-original-client-invite-rollback.sql`
+15. `20261225-original-panel-config-rollback.sql`
+16. `20261223-publication-media-management-rollback.sql`
+17. `20261223-publication-rollback.sql`
+
+O último script retorna o conjunto 23/12 (não três retornos separados). Para R2 primário, primeiro impedir novas reservas, reidratar **todos** os bytes primários e verificar tamanho/hash; se a quota impedir, manter leitura compatível e parar o rollback, nunca apagar mídia. Os scripts de R2 QA e de retorno do piloto não são scripts de produção. Retorno de convite/ciclo não desfaz as mutações de negócio; o de gestão/documentos/convites/config pode perder tabelas/histórico e não deve ser executado com registros reais sem procedimento de recuperação. Retorno da diretoria revoga sessões; manter tabelas privadas.
+
+### 2.3. Verificador de pré-produção (somente leitura)
+
+`tools/preproducao_v1/verificar.sql` retorna 47 linhas esperadas (27 funções, 14 tabelas, quatro colunas, um CHECK e um conjunto de papéis) com OK, FALTA ou DIFERENTE, valores de catálogo esperados/atuais, sem executar funções da aplicação. Compara assinatura, MD5, SECURITY DEFINER, owner, search_path, ACL direta, privilégios efetivos API/login, RLS conforme esquema real e ausência de acesso direto às tabelas. Auxiliares privadas (incluindo cipa_member_scope) não têm GRANT à API. O papel de login deve poder SET ROLE API, mas não herdar privilégios automaticamente. Administradores do banco têm poderes próprios; inventariar separadamente a associação de outros papéis privilegiados. Não é auditoria de todo o esquema de 91 tabelas base nem substitui a sonda ou testes de escopo.
+
+Claude executa, de conexão direta explicitamente verificada no QA, usando papel autorizado de leitura de catálogos:
+
+`psql -X -v ON_ERROR_STOP=1 -f tools/preproducao_v1/verificar.sql`
+
+Nenhuma credencial no argumento/log. SQL abre transação READ ONLY e finaliza ROLLBACK; resultados de divergência são linhas, não exit code de erro. Contar resultados, exigir 47 linhas, nenhuma FALTA/DIFERENTE para o estado QA fixado; qualquer alteração válida exige atualizar manifesto a partir dos SQL revisados e provas QA, nunca copiar o hash de um objeto inesperado. Antes da produção, com autorização, executar para inventário e comparar com baseline **apropriado à fase**: faltas pré-migração podem ser esperadas, diferenças não autorizadas bloqueiam. Após promoção R2/ciclo e novo ensaio, atualizar os hashes do candidato de produção antes da verificação final. Não aceitar 47 OK de um alvo que não foi verificado externamente. O verificador não conhece identificador Neon da conexão e não lê linhas de negócio. Não foi executado contra QA ou produção nesta entrega, apenas consultas de catálogo específicas separadas.
 
 **Ordem operacional futura:** preparar servidor compatível com esquema anterior e posterior, publicar com funcionalidades novas desligadas, verificar saúde; aplicar uma fase transacional, conferir saúde/ACL/fingerprint/tabelas e só então ativar etapas. Nunca ligar primeiro a escrita R2 ou convites antes do SQL. Não combinar scripts que contêm BEGIN/COMMIT em uma transação externa sem adaptar de forma revisada. Usar conexão direta do papel autorizado, guardas explícitas de ambiente, sem mostrar credenciais.
 
@@ -52,6 +119,31 @@ O backfill exige verificar a família de recibos e a versão de função **antes
 Preservar em produção as flags já ativas no manifesto revisado: `SST_IDENTITY_SYNC_STAGE`, `SST_R2_PROD_PROBE`, `SST_MEDIA_STAGE`, `SST_CLIENT_PANEL_STAGE`, `SST_CLIENT_MEDIA_STAGE`, `SST_CLIENT_PORTAL_PREVIEW`, `SST_ADMIN_PANEL_STAGE`, `SST_TECH_WEB_PREVIEW`, `SST_FIRST_ACCESS_STAGE` conforme alcance atual. Conferir `SST_WEB_CANDIDATE_COMMIT` com manifesto da compilação e artefatos, e preservar a configuração Auth fixa do alvo. A configuração de primeiro acesso administrativo atual não deve ser copiada nem exposta.
 
 **Não ligar em produção** as flags com guarda exclusiva QA: `SST_ORIGINAL_FULL_PANEL_QA`, `SST_CLIENT_INVITE_QA`, `SST_FIRST_ACCESS_QA_BINDINGS`, `SST_R2_PRIMARY_INTERNAL_QA`, `SST_CIPA_STAFF_QA`, `SST_CIPA_STAFF_WRITE_QA`, `SST_CIPA_MEMBER_QA`, `SST_CIPA_MEMBER_WRITE_QA`, `SST_CIPA_MEMBER_INVITE_QA`, `SST_TECH_DOCUMENTS_QA`, `SST_DIRECTOR_INVITE_QA`, flags de piloto/QA compiladas. Os gates hoje recusam produção, **não basta trocar .toml ou retirar o sufixo QA**: implementar promoção explícita por alvo, testes de recusa cruzada, e revisão de segurança. `SST_TECH_PUBLICATION_STAGE`, `SST_TECH_PUBLICATION_MEDIA_STAGE`, `SST_TECH_WEB_ENROLL_STAGE` ficam desligadas até confirmação de paridade, escopo, grant e aceitação desse estágio na produção. Manter `SST_NATIVE_ENABLED=false` enquanto o produto exige esse gate fixo. Não declarar pronta somente com /api/health.
+
+### 3.1. Gates da diretoria e da Minha CIPA, explicitamente
+
+Valores QA abaixo vêm do manifesto Fly e do build fixados na base; variável ausente significa desligada. **Produção hoje = ausente (não definir "false" quando a guarda rejeita qualquer presença)**. Coluna final é o destino funcional pretendido, ainda sem flag de produção implementada; não inventar nome efetivo nem mudar apenas o sufixo. O código atual valida app/origem/ambiente QA e aborta ou fecha rotas se configurado indevidamente.
+
+| Flag atual | QA | Produção hoje / destino após promoção e aceite |
+|---|---|---|
+| SST_DIRECTOR_INVITE_QA | true | ausente; gate próprio de diretoria por alvo, leitura por grupo/unidade e convite autenticado; requer painel completo, primeiro acesso e cliente convites |
+| SST_CIPA_STAFF_QA | true | ausente; consulta técnico/ADM somente após promoção |
+| SST_CIPA_STAFF_WRITE_QA | true | ausente; gravação técnico/ADM depois de testar sync obrigatório e retorno |
+| SST_CIPA_MEMBER_QA | true | ausente; dashboard/rotas de integrante somente com scope vigente, identidade e aparato de staff promovidos |
+| SST_CIPA_MEMBER_WRITE_QA | true | ausente; libera ações do integrante só depois de testes de revogação, atribuição, fotos, assinaturas |
+| SST_CIPA_MEMBER_INVITE_QA | true | ausente; convite, recondução, revoke e sync; depende de staff write, primeiro acesso e convite cliente. Separar capacidade de sync/revogação de nova emissão na promoção |
+| SST_CIPA_MEMBER_ORIGINAL_QA | true (define Web) | ausente; entrada /minha-cipa somente no bundle oficial com configuração de alvo revisada |
+| SST_CLIENT_INVITE_QA / SST_ORIGINAL_FULL_PANEL_QA | true | ausentes; promover juntos com 1º acesso e revisão do painel |
+| SST_FIRST_ACCESS_QA_BINDINGS | ausente no modo convite | ausente; não reutilizar allowlist QA nem configurações de administrador |
+| SST_TECH_DOCUMENTS_QA | true | ausente; promover sync técnico e revisar persistência/escopo |
+| SST_R2_PRIMARY_INTERNAL_QA | piloto por empresa; não consta como true no toml fixado | ausente; promoção requer novo SQL sem fixture e quotas aprovadas |
+| SST_NEON_ORIGINAL_QA / SST_NEON_ORIGINAL_SAVE_QA | defines QA | ausentes; equivalente de produção depende da montagem original, não build QA |
+| SST_NEON_ORIGINAL_WEB_AUTO_PUBLICATION_QA | define Web QA | ausente; só publicação inicial Web com confirmação/opt-out e fila idempotente, não nativos nem republicação |
+| SST_NEON_ORIGINAL_SIGNATURE_QA / SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA | defines Web QA | ausentes; assinatura somente após revisão dos gates e testes de upload |
+| SST_NATIVE_ENABLED | false | false (gate obrigatório hoje) |
+
+Antes de abrir cadastros oficiais, conferir Neon Auth do alvo oficial, exigência de verificação por e-mail e revogação de sessões em reset; nunca copiar identidades QA. Na transição, testar primeiro acesso de todos os tipos com e-mails de teste autorizados, sem envio acidental a cliente real. A versão de produção exige gates explícitos e novos testes de recusa entre alvos. Se config do provedor não corresponder, não abrir convites.
+
 
 ### Segredos (somente nomes)
 
@@ -77,4 +169,23 @@ Preservar em produção as flags já ativas no manifesto revisado: `SST_IDENTITY
 - [ ] Se falhar, bloquear novas escritas/flags afetadas, manter versão de leitura compatível, repor imagem anterior por SHA somente se esquema compatível; usar retorno específico da tabela na ordem inversa respeitando dependências. Preservar dados e recibos; para R2 restaurar bytes antes do downgrade. Validar saúde, logs, dados e smoke depois de cada fase. Não executar rollback destrutivo sem prova de recuperação e autorização.
 - [ ] Formalizar aceite com data, versão Web/Android/Windows e CIPA, SHA, responsáveis, casos aprovados e pendências. Só depois declarar produção pronta.
 
+## 6. Aceite do usuário por perfil e plataforma (registrar evidência real)
+
+Use duas empresas e grupos fictícios A/B sem dados reais, contas distintas e aparelhos separados. Para cada linha: anotar ambiente, SHA/release, versão/app, resultado, data e evidência sem segredos. **Todos os itens pendentes até o teste humano ser registrado**; SQL/CI aprovados não substituem instalação/login. Onde a função não é ofertada por desenho (ex. publicação automática nativa), testar que não aparece e que o fluxo original continua.
+
+| Perfil / plataforma | Fluxo mínimo obrigatório | Negative / isolamento |
+|---|---|---|
+| Técnico Web | login; vistorias/checklists, ronda, modelos extras, investigação guiada; finalizar e sincronizar, fila publicação automática opt-in/opt-out, PDF/foto/assinatura manual, substituição e retirada; APR/PT/AR/PET/relatórios e fotos em dois aparelhos; CIPA mandato/convite/revogação/recondução | B negada, rascunho não publicado, sem duplicação, ação concluída intacta, no offline mantém fila e recuperação; não compartilha mídia por publicar |
+| Técnico Android | instalar APK QA ao lado do oficial, login, câmera/assinatura, criação/edição offline, reabrir e sync após sinal; conferir documentos com Web/Windows; publicação manual conforme recurso, ciclo CIPA com rede | sessão fechada, filas/conflitos, aparelho sem acesso a B; atualização de produção preserva dados locais, certificado/app ID; não ativar auto-publicação QA no nativo |
+| Técnico Windows | instalar pacote QA lado a lado; login, criação/importação, relatório/PDF, dados técnicos e CIPA; teste bidirecional com Android e Web, perda de rede, fechar/reabrir | nenhum vazamento de conta/empresa, arquivos preservados; testar atualização oficial em cópia fictícia |
+| ADM Web | login, cadastro/grupos/unidades, configurações, convite/cancelamento de cliente e diretoria, registros/tratativas/arquivamento, fotos/PDF e gestão manual de grupo | papel sem escopo não edita unidade/registro estranho; convite vencido preserva histórico; conflito de perfil explicado; cancelamento impede 1º acesso; exclusão lógica não remove anexos |
+| Cliente Web | convite → código → senha → login; vistorias finalizadas, não conformidades e recomendações; ação corretiva, prioridades/prazo, anexos; PDF/foto, retirada/substituição; sessões | não vê B/nem grupo só por vínculo individual; PDF/rascunho/retirado negado; ação concluída intacta após sync; não entra como técnico/diretor/CIPA |
+| Diretoria Web | convite → código → senha → login; visualizar exclusivamente grupos/unidades atribuídos, PDF/foto autorizados; expiração e retirada de escopo revogam acesso com sessão aberta | não amplia cliente individual, vê somente leitura aprovada, acessos B/unidade excluída e rascunho recusados; convite conflitante recusado e vencido não trava |
+| Integrante Minha CIPA Web e APK Android separado | convite CIPA → primeiro acesso via Web → mesma conta no APK, dashboard, reunião/presença/ata/assinatura/ação e fotos quando atribuídas; técnico encerra acesso e mandato, próxima requisição com JWT anterior negada; reconduz ao novo mandato com mesma senha | não acessa SST/cliente/diretoria, outro membro/mandato/empresa negados, histórico permanece; convite anterior encerrado não concede, testar concorrência e estados de CICLO-01..08 |
+| Todos | logout, login expirado, recuperação de senha, códigos incorretos/vencidos, limites, indisponibilidade e retomar; recusa de pacote/tokens/endpoint cruzados QA↔prod | nada real lido/escrito nos ensaios, zero credenciais em log/URL, autorização por servidor não UI |
+
+Não divulgar APK/Windows oficial sem assinatura/versão e homologação. Confirmar download dos artefatos QA válidos até 11/01 e manter checkpoint de fonte; só Claude compila/publica. Registrar saúde, testes negativos, migrações e aceite por perfil, e somente depois solicitar aprovação da janela oficial.
+
+
 Fontes internas: `docs/REVISAO_PR115_E_HOMOLOGACAO_FLY_20261223.md`, `CONTINUACAO_GESTAO_MEDIA_QA_20261223.md`, `HOMOLOGACAO_REAL_SST_20261228.md`, `CONVITE_CLIENTE_20261228.md`, `R2_BACKFILL_PDF_PUBLICADO_20261228.md`, `R2_PRIMARY_INTERNAL_HOMOLOGACAO_REAL_20261228.md`, `PDF_SUBSTITUICAO_HOMOLOGACAO_REAL_20261228.md`, `PUBLICACAO_AUTOMATICA_WEB_CANDIDATA_20261228.md`, `GESTAO_PAINEL_20261228.md`, `DOCUMENTOS_TECNICOS_SYNC_20261228.md`, `CIPA_TECNICO_FLY_20261228.md`, `MINHA_CIPA_FLY_20261228.md`, documentos CHATGPT_* e `ROTEIRO_HOMOLOGACAO_USUARIO_20261228.md`.
+
