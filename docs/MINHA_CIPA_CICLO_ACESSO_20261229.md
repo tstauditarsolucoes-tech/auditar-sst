@@ -161,9 +161,13 @@ até ontem; mandato 1 do integrante 1 inativo.
 
 1. No Auditar SST (Web, Android ou Windows), como técnico da **QA FICTÍCIA A**:
    - cadastrar um trabalhador de teste e sincronizar. Na Central essa empresa ainda não
-     tem trabalhador nem mandato, e o convite só aceita trabalhador sincronizado;
+     tem trabalhador, e o convite só aceita trabalhador sincronizado;
    - abrir CIPA → *Consultar Minha CIPA*;
-   - criar um mandato em **Novo mandato**, começando hoje ou antes.
+   - selecionar o mandato que já existe, "CIPA 2026/2027 - teste de homologacao" (ativo
+     desde 01/12). Só pode haver um mandato ativo; para começar do zero, tocar em
+     **Encerrar mandato** nele e depois criar o novo em **Novo mandato**, começando hoje.
+     (Corrigido em 29/12: a versão anterior deste roteiro mandava criar um novo mandato
+     direto, o que a Central recusa.)
 2. **Convidar integrante**:
    - escolher um trabalhador;
    - usar um e-mail seu que não tenha conta;
