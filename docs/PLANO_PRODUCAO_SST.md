@@ -16,7 +16,7 @@ Diretório `central_neon/migrations/`. Esta é a ordem de dependências para **r
 
 **Estado da homologação, informações do Claude (29/12):** entrega painel publicada em release 8e539182 / Fly 2565916; Minha CIPA ciclo de acesso publicada em 5e81931f / Fly 2566283, compilação 52446513893; 261/261 testes do servidor e testes SQL de ciclo, convites de cliente nos dois estados de CIPA e concorrência real nos dois sentidos aprovados. Diretoria integrada em 7b7a0379; convite cliente integrado em 30c3662b, mensagem e testes aprimorados em b4eb68fb. As funções de diretoria, ciclo Minha CIPA e conflitos de convite cliente estão no banco QA com os hashes abaixo. Não extrapolar isso para a publicação de cada recurso na Web: confirmar o SHA da release Fly efetivamente ativa, saúde e percurso de usuário. Apps QA compilados (52446517817 técnico Android/Windows; 52425515385 integrante Android); instalação e uso em aparelhos ainda pendentes. Nenhum dos hashes é prova de publicação/aceite no alvo produção.
 
-**Bloqueio especial:** a migração `20261228-r2-primary-internal.sql` e seu retorno exigem fixture fixa e suas duas funções principais limitam escopo a uma empresa fictícia. Não executar esse SQL em produção, nem fabricar a fixture ou retirar a guarda para fazê-lo passar. Preparar uma variante de promoção por alvo/empresa autorizada com revisão de isolamento, quotas, objetos e retorno, ensaio descartável e novos hashes esperados. A migração da diretoria está expressamente marcada QA-only; revisar a promoção do conjunto. Preservar o comportamento atual até autorização.
+**R2 primário (bloqueio resolvido em 29/12):** a migração `20261228-r2-primary-internal.sql` e seu retorno continuam exclusivos da homologação (fixture fixa). Na produção, a etapa 7 usa `20261229-r2-primary-companies.sql`, gerada a partir dela por `tools/r2_primary_companies_v1/build.py`: lista de empresas liberadas (vazia ao aplicar, nada muda), limite por empresa e total, e as mesmas oito funções da 20261228. Decisões do Luan: piloto **Blocos**, 1 GiB por empresa, 9 GiB no total. Desenho e testes: `docs/R2_PRIMARIO_PRODUCAO_20261229.md`. A 20261228 segue exclusiva da homologação. Não executar esse SQL em produção, nem fabricar a fixture ou retirar a guarda. A migração da diretoria está expressamente marcada QA-only; revisar a promoção do conjunto. Preservar o comportamento atual até autorização.
 
 A etapa 0 é o esquema anterior, não nova migração. Se o inventário da produção indicar versão parcial, identificar hashes antes de qualquer decisão.
 | Ordem | Arquivo(s) | Evidência e dependência | Reversão / critério |
@@ -28,7 +28,7 @@ A etapa 0 é o esquema anterior, não nova migração. Se o inventário da produ
 | 4 | `20261228-original-client-invite.sql` | deploy QA 2562638 antes do SQL; convite e primeiro acesso | `...-rollback.sql`; desligar novos convites; preservar/examinar contas aceitas e convites pendentes antes do retorno |
 | 5 | `20261228-original-panel-session-sliding.sql` | sessão com renovação e teto absoluto, função presente QA | `...-rollback.sql`; forçar novo login, conferir expiração |
 | 6 | `20261228-r2-published-report-backfill.sql` | cópia de PDF externo publicado com recibo verificado; não reabre relatório | `...-rollback.sql`; manter objeto/recibo; não apagar blob existente |
-| 7 | `20261228-r2-primary-internal.sql` | migração QA depois de servidor compatível, upload primário R2, leitura com recibo | primeiro desligar escrita primária, restaurar bytea de todos os objetos primários por função autorizada e verificar SHA/tamanho; só então `...-rollback.sql`. Se não couber no Neon, interromper e manter serviço compatível; não perder mídia |
+| 7 | `20261229-r2-primary-companies.sql` | no lugar da 20261228 (exclusiva da homologação); servidor compatível antes; lista vazia ao aplicar; piloto liberado depois (seção 4.1) | primeiro desligar escrita primária, restaurar bytea de todos os objetos primários por função autorizada e verificar SHA/tamanho; só então `...-rollback.sql`. Se não couber no Neon, interromper e manter serviço compatível; não perder mídia |
 | 8 | `20261228-publication-pdf-replacement.sql` | após R2 primário; documento PDF_SUBSTITUICAO_HOMOLOGACAO_REAL | `...-rollback.sql`; manter originais e novas versões, conferir retirada e links |
 | 9 | `20261228-original-panel-management.sql` | deploy 2563122 antes do SQL; gerência e caixa de entrada | `...-rollback.sql` pode destruir registros; não executar se houver dados; exportar e validar recuperação, preferir desligar escrita |
 | 10 | `20261228-technical-documents.sql` | deploy 2563804 antes do SQL; documentos e imagens | `...-rollback.sql` apaga documentos; **não executar com dados reais sem backup/restauração validada**; desligar sync e preservar local e R2 |
@@ -57,7 +57,7 @@ Valores abaixo são calculados dos arquivos fixados em b4eb68fb; estados interme
 | `20261228-original-client-invite.sql` | `original_client_invite_v1` = `95caaaf962d07091ab28a9ad32bc6004` |
 | `20261228-original-panel-session-sliding.sql` | `original_panel_session_v1` = `426c12c9064d8650b4eee35cb3f5e232` |
 | `20261228-r2-published-report-backfill.sql` | `r2_shadow_receipt_v1` = `1794052a1dbbf6a253fe30de59523aa1` |
-| `20261228-r2-primary-internal.sql` | `r2_primary_internal_v1` = `2e59cac3cd9938e0dc02a071060e380f`; `r2_primary_internal_restore_v1` = `adcedc7d7718b6dfd48eae4199c8cc74`; `private_media_put_v1` = `e54227b5b6bc834a2fbf1f695fe1750b`; `ronda_photo_put_v1` = `0f893b19ae78dc6b54ceca49ea23a904`; `private_media_get_v1` = `0936e72de4d84088d1d7e3b30036da51`; `internal_media_object_v1` = `3bef09b132f2663f11e27d089a4a7f6b`; `r2_shadow_receipt_v1` = `91ddcda7fa19e43c5ba673a0571a6424`; `portal_media_v1` = `dc08024d9d09595d54df46cef51d7589`; `original_publication_media_v1` = `d804fbfedab9380e8c2211ec86ada7cf`; `original_client_pdfs_v1` = `54366a277a9a53855b75b1fc3c15fe46` |
+| `20261229-r2-primary-companies.sql` | `r2_primary_internal_v1` = `ea7811b8e156888f7a1f8d0b609e666c`; `r2_primary_internal_restore_v1` = `583534c3d945aa483e999692c546889f`; `r2_primary_enabled_v1` = `d125512ea4c15bd115937549bd981e92`; mesmas funções copiadas da 20261228 (homologação: `2e59cac3cd9938e0dc02a071060e380f` e `adcedc7d7718b6dfd48eae4199c8cc74` antes da promoção): `private_media_put_v1` = `e54227b5b6bc834a2fbf1f695fe1750b`; `ronda_photo_put_v1` = `0f893b19ae78dc6b54ceca49ea23a904`; `private_media_get_v1` = `0936e72de4d84088d1d7e3b30036da51`; `internal_media_object_v1` = `3bef09b132f2663f11e27d089a4a7f6b`; `r2_shadow_receipt_v1` = `91ddcda7fa19e43c5ba673a0571a6424`; `portal_media_v1` = `dc08024d9d09595d54df46cef51d7589`; `original_publication_media_v1` = `d804fbfedab9380e8c2211ec86ada7cf`; `original_client_pdfs_v1` = `54366a277a9a53855b75b1fc3c15fe46` |
 | `20261228-publication-pdf-replacement.sql` | `original_publication_media_v1` = `04b9a52c7a8268d3293a462b0d4f05de` |
 | `20261228-original-panel-management.sql` | `original_management_record_v1` = `17d5cecb4df72e59bec9ecf3b253de72`; `treatment_inbox_v1` = `c203f3e2630d23d673f686f7f334f2aa` |
 | `20261228-technical-documents.sql` | `technical_document_v1` = `ed39bbc81f31b6c4fbbe8a4201d398ec` |
@@ -85,7 +85,7 @@ Antes de cada retorno, parar as escritas da família afetada, preservar dados e 
 9. `20261228-technical-documents-rollback.sql`
 10. `20261228-original-panel-management-rollback.sql`
 11. `20261228-publication-pdf-replacement-rollback.sql`
-12. `20261228-r2-primary-internal-rollback.sql`
+12. `20261229-r2-primary-companies-rollback.sql` (antes: tirar todas as empresas da lista e restaurar cada foto só no R2)
 13. `20261228-r2-published-report-backfill-rollback.sql`
 14. `20261228-original-panel-session-sliding-rollback.sql`
 15. `20261228-original-client-invite-rollback.sql`
@@ -97,15 +97,17 @@ O último script retorna o conjunto 23/12 (não três retornos separados). Para 
 
 ### 2.3. Verificador de pré-produção (somente leitura)
 
-`tools/preproducao_v1/verificar.sql` retorna 47 linhas esperadas (27 funções, 14 tabelas, quatro colunas, um CHECK e um conjunto de papéis) com OK, FALTA ou DIFERENTE, valores de catálogo esperados/atuais, sem executar funções da aplicação. Compara assinatura, MD5, SECURITY DEFINER, owner, search_path, ACL direta, privilégios efetivos API/login, RLS conforme esquema real e ausência de acesso direto às tabelas. Auxiliares privadas (incluindo cipa_member_scope) não têm GRANT à API. O papel de login deve poder SET ROLE API, mas não herdar privilégios automaticamente. Administradores do banco têm poderes próprios; inventariar separadamente a associação de outros papéis privilegiados. Não é auditoria de todo o esquema de 91 tabelas base nem substitui a sonda ou testes de escopo.
+`tools/preproducao_v1/verificar.sql` retorna 50 linhas esperadas (28 funções, 16 tabelas, quatro colunas, um CHECK e um conjunto de papéis) com OK, FALTA ou DIFERENTE, valores de catálogo esperados/atuais, sem executar funções da aplicação. Compara assinatura, MD5, SECURITY DEFINER, owner, search_path, ACL direta, privilégios efetivos API/login, RLS conforme esquema real e ausência de acesso direto às tabelas. Auxiliares privadas (incluindo cipa_member_scope) não têm GRANT à API. O papel de login deve poder SET ROLE API, mas não herdar privilégios automaticamente. Administradores do banco têm poderes próprios; inventariar separadamente a associação de outros papéis privilegiados. Não é auditoria de todo o esquema de 91 tabelas base nem substitui a sonda ou testes de escopo.
 
 Claude executa, de conexão direta explicitamente verificada no QA, usando papel autorizado de leitura de catálogos:
 
 `psql -X -v ON_ERROR_STOP=1 -f tools/preproducao_v1/verificar.sql`
 
-Nenhuma credencial no argumento/log. SQL abre transação READ ONLY e finaliza ROLLBACK; resultados de divergência são linhas, não exit code de erro. Contar resultados, exigir 47 linhas, nenhuma FALTA/DIFERENTE para o estado QA fixado; qualquer alteração válida exige atualizar manifesto a partir dos SQL revisados e provas QA, nunca copiar o hash de um objeto inesperado. Antes da produção, com autorização, executar para inventário e comparar com baseline **apropriado à fase**: faltas pré-migração podem ser esperadas, diferenças não autorizadas bloqueiam. Após promoção R2/ciclo e novo ensaio, atualizar os hashes do candidato de produção antes da verificação final. Não aceitar 47 OK de um alvo que não foi verificado externamente. O verificador não conhece identificador Neon da conexão e não lê linhas de negócio. Não foi executado contra QA ou produção nesta entrega, apenas consultas de catálogo específicas separadas.
+Nenhuma credencial no argumento/log. SQL abre transação READ ONLY e finaliza ROLLBACK; resultados de divergência são linhas, não exit code de erro. Contar resultados, exigir 50 linhas, nenhuma FALTA/DIFERENTE para o estado QA fixado; qualquer alteração válida exige atualizar manifesto a partir dos SQL revisados e provas QA, nunca copiar o hash de um objeto inesperado. Antes da produção, com autorização, executar para inventário e comparar com baseline **apropriado à fase**: faltas pré-migração podem ser esperadas, diferenças não autorizadas bloqueiam. Após promoção R2/ciclo e novo ensaio, atualizar os hashes do candidato de produção antes da verificação final. Não aceitar 47 OK de um alvo que não foi verificado externamente. O verificador não conhece identificador Neon da conexão e não lê linhas de negócio. Não foi executado contra QA ou produção nesta entrega, apenas consultas de catálogo específicas separadas.
 
 **Ordem operacional futura:** preparar servidor compatível com esquema anterior e posterior, publicar com funcionalidades novas desligadas, verificar saúde; aplicar uma fase transacional, conferir saúde/ACL/fingerprint/tabelas e só então ativar etapas. Nunca ligar primeiro a escrita R2 ou convites antes do SQL. Não combinar scripts que contêm BEGIN/COMMIT em uma transação externa sem adaptar de forma revisada. Usar conexão direta do papel autorizado, guardas explícitas de ambiente, sem mostrar credenciais.
+
+**Ensaio em cópia descartável da produção (29/12):** ida 20/20, verificador 50/50, volta 18/18 com funções e políticas idênticas às da produção, ida de novo 20/20. Detalhes em `docs/ENSAIO_PRODUCAO_20261229.md`.
 
 ## 3. Ambientes e flags
 
@@ -139,7 +141,8 @@ Valores QA abaixo vêm do manifesto Fly e do build fixados na base; variável au
 | SST_CLIENT_INVITE_QA / SST_ORIGINAL_FULL_PANEL_QA | true | ausentes; promover juntos com 1º acesso e revisão do painel |
 | SST_FIRST_ACCESS_QA_BINDINGS | ausente no modo convite | ausente; não reutilizar allowlist QA nem configurações de administrador |
 | SST_TECH_DOCUMENTS_QA | true | ausente; promover sync técnico e revisar persistência/escopo |
-| SST_R2_PRIMARY_INTERNAL_QA | piloto por empresa; não consta como true no toml fixado | ausente; promoção requer novo SQL sem fixture e quotas aprovadas |
+| SST_R2_PRIMARY_INTERNAL_QA | true (empresa fictícia B) | ausente; nunca ligar junto com a chave por empresa |
+| SST_R2_PRIMARY_COMPANIES | ausente (pode ser ensaiada no lugar da chave QA) | `true` só no passo 4.1, depois da migração 7 e da prontidão |
 | SST_NEON_ORIGINAL_QA / SST_NEON_ORIGINAL_SAVE_QA | defines QA | ausentes; equivalente de produção depende da montagem original, não build QA |
 | SST_NEON_ORIGINAL_WEB_AUTO_PUBLICATION_QA | define Web QA | ausente; só publicação inicial Web com confirmação/opt-out e fila idempotente, não nativos nem republicação |
 | SST_NEON_ORIGINAL_SIGNATURE_QA / SST_NEON_ORIGINAL_SIGNATURE_UPLOAD_QA | defines Web QA | ausentes; assinatura somente após revisão dos gates e testes de upload |
@@ -159,6 +162,14 @@ Antes de abrir cadastros oficiais, conferir Neon Auth do alvo oficial, exigênci
 1. Verificar checkpoint original e patches exatos (cada âncora uma vez), paridade dos módulos, release anterior, SHA de origem. Reproduzir build QA comprovado por `.github/workflows/prepare-sst-fly-homologacao.yml` e `.github/workflows/build-sst-native-fly-qa.yml`, sem disparar novas execuções para este documento. Fazer pipeline de **produção separado**, revisar alvo/release e não usar branches de build QA. Compilar Web com o target de produção suportado pelo patch original, origem/epoch de produção e flags promovidas testadas; não reutilizar `main.dart.js` QA nem pacote com etiqueta fictícia. Verificar manifesto, hashes, navegação, modelos, fontes, PDF e investigação.
 2. Android: Flutter release assinado com **mesmo applicationId/certificado da versão de produção**, versionCode superior, sem sufixo flyqa. Windows: release completo com versão monotônica, instalação e atualização preservando SQLite e arquivos; checar assinatura/canal já utilizado. Testar atualização em cópia de dados locais fictícia e offline; não trocar o app do usuário sem autorização. O APK Minha CIPA integrante é uma entrega distinta e depende de homologação.
 3. Garantir produção rejeita pacote QA e QA rejeita pacote de produção; verificar destino, auth, epoch e banco/bucket antes do release. Revisar imagem/commit, backup anterior e estratégia de retorno. Usar uma janela e publicar por SHA autorizado, não por branch em movimento.
+
+### 4.1 Piloto do R2 primário (decisão do Luan, 29/12)
+
+1. Depois da migração 7 e do servidor com a prontidão `primary_media_companies`, conferir o cadastro da Blocos na produção (id e nome exatos) com o Luan. Em 29/12 o banco de produção estava limpo (0 empresas): a Blocos precisa ser cadastrada antes.
+2. Publicar o servidor com `SST_R2_PRIMARY_COMPANIES=true` (as fases de mídia `SST_MEDIA_STAGE`, `SST_TECH_PUBLICATION_MEDIA_STAGE` e `SST_CLIENT_MEDIA_STAGE` ligadas; sem `SST_R2_PRIMARY_INTERNAL_QA`).
+3. Como dono do banco, numa transação: limite total de 9 GiB (`r2_primary_settings_v1`) e a Blocos com 1 GiB (`r2_primary_companies_v1`). Conferir antes de confirmar.
+4. Acompanhar alguns dias: envios da Blocos só no R2, das outras empresas como hoje. Liberar as demais só com nova autorização.
+5. Voltar: tirar a empresa da lista (fotos já enviadas continuam legíveis). Retorno completo só pelo item 12 da seção de retorno.
 
 ## 5. Checklist de aceite e monitoramento
 
