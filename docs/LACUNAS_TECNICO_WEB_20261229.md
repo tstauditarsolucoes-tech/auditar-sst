@@ -74,7 +74,7 @@ Ligar cada função na Central nova, em ordem de uso, sem remover nenhuma. Para 
 
 - `tools/patch_express_round_web_v1.py`, só na cadeia Web: o rascunho da Ronda fica no banco local do navegador (mesmo documento e mesmas conferências de empresa e ronda) e as fotos no armazenamento local da Web desta conta e empresa (`SstFieldWebMedia`, tipo `ronda`, fotos reduzidas a até 512 KiB, limite de 30 MiB por empresa somando os relatórios de campo). O PDF (modelos comum e Padrão Auditar 3) lê as fotos de lá. Na Web não há cópia do rascunho na nuvem nem a fila antiga de mídia. O assistente offline usa os modelos embutidos, em memória.
 - No Android e no Windows os auxiliares mantêm as chamadas de arquivo originais (o patch não entra na compilação nativa).
-- Compilação 52576753298 (teste Flutter `sst_express_round_web_v1_test.dart` incluído), release `5b2b88dc`, junção `28cfeeef`.
+- Compilação 52576753298 (teste Flutter `sst_express_round_web_v1_test.dart` incluído), release `5b2b88dc`, junção `28cfeeef`. Implantação 2570489 na homologação: prontidão `ready`, rota da IA fechada (503), `main.dart.js` servido igual ao da junção (`bfb9347d…`).
 - Pendente: a Ronda ainda não sobe para a Central nova em nenhuma plataforma (`allowRonda` desligado no app; as migrações 064 e 065 de fotos da Ronda existem). Sem isso, a Ronda feita no navegador fica só naquele navegador.
 
 ## IA no app (rota pronta, desligada)
