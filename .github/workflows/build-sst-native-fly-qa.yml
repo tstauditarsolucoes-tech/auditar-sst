@@ -6,6 +6,7 @@ name: SST - homologacao nativa Android e Windows no Fly QA
 # installed production apps or the older Neon QA builds. Never distribute as
 # production. No production credentials, data imports or deployments.
 # 29/12: Minha CIPA — encerrar acesso de integrante e recondução no novo mandato (tela do técnico).
+# 29/12, 2ª compilação: Minha CIPA — encerrar mandato na tela do técnico.
 # Run 1 (28/12): first native build against the Fly homologation central.
 on:
   push:
