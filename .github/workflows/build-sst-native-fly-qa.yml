@@ -6,6 +6,7 @@ name: SST - homologacao nativa Android e Windows no Fly QA
 # installed production apps or the older Neon QA builds. Never distribute as
 # production. No production credentials, data imports or deployments.
 # 29/12: Minha CIPA — encerrar acesso de integrante e recondução no novo mandato (tela do técnico).
+# 29/12: agenda e tratativas do técnico pela Central nova e Ronda Expressa na Central (itens e fotos).
 # 29/12, 2ª compilação: Minha CIPA — encerrar mandato na tela do técnico.
 # 29/12, 3ª compilação: Minha CIPA — correções da revisão (data da Central, confirmação separada da lista, mandato ativo existente).
 # 29/12, 4ª compilação: layout da Rotina SST (refinamento do ChatGPT), aplicado por último, com teste de layout.
