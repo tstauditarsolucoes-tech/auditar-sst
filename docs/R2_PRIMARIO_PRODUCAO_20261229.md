@@ -52,3 +52,24 @@ Leva ao estado anterior à 20261228, em qualquer ambiente. Exige que nenhuma fot
 3. Publicar o servidor com `SST_R2_PRIMARY_COMPANIES=true`.
 4. Liberar a piloto: limite total 9 GiB e Blocos com 1 GiB.
 5. Acompanhar por alguns dias antes de liberar as outras empresas.
+
+## Feito em 29/12
+
+| Etapa | Resultado |
+|---|---|
+| Migração e voltas | `6548d6ca`, segurança por linha nas duas tabelas em `5f536985` |
+| Testes locais | `run.sh` 26/26 (duas baterias de comportamento, partida de produção e de homologação, reaplicação, travas, as duas voltas); mutantes 15/15; corrida em duas sessões 4/4; mutantes de trava 2/2 |
+| Servidor | `af8a99f6` (lista de empresas, bucket do alvo, prontidão própria); testes Node 590/590 |
+| Homologação: banco | Promoção aplicada no ramo `br-snowy-lab-besdjf1f`, sem o bloco só de produção (a 20261228 já estava aplicada). Hashes `ea7811b8…`, `583534c3…`, `d125512e…`; dono `neondb_owner`; API executa, público não; tabelas fechadas e com segurança por linha; lista com a empresa fictícia B (30 MiB); total 512 MiB; `original_publication_media_v1` posterior mantida |
+| Homologação: conferência viva (revertida) | Empresa listada reserva, repete e verifica; acima de 1 MiB recusa (54000); restauração com bytes errados recusa (23514); fora da lista, foto nova recusada (42501) e a reservada segue |
+| Homologação: servidor | Deploy 2568439 (`b4abb94f`): prontidão "ready" com a chave atual, "ready" com a chave por empresa e "blocked" com as duas |
+
+### Incidente corrigido
+
+Entre a promoção no banco (~12:58) e o deploy 2568439 (13:08), a prontidão da homologação ficou "blocked": ela confere um número fixo de tabelas (91) e de funções, e as duas tabelas e a função nova entraram na contagem. Correção em `247a5b8c`: as tabelas e as três funções opcionais do R2 primário ficam fora da contagem nos dois apps. Conferido na homologação: 91 tabelas e 151 funções. Na produção, a mesma regra vale antes e depois da promoção.
+
+### Pendente
+
+- Verificador de pré-produção completo na homologação, como dono (50 linhas).
+- Primeiro envio real pela chave por empresa: no piloto da produção, ou na homologação se o Luan quiser trocar a chave lá.
+- Passo 4.1 do plano de produção, só com autorização.
