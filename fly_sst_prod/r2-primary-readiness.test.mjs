@@ -22,7 +22,10 @@ test('primary R2 readiness requires the exact QA app, both functions and private
      }
      if(sql.includes('tables_ok')){
       assert.match(sql,/r2_primary_internal_v1/);assert.match(sql,/r2_primary_internal_restore_v1/);
-      assert.ok(sql.includes(APP==='auditar-sst-qa'?'CASE WHEN true':'CASE WHEN false'));
+      // Optional R2 primary objects are left out of the fixed schema count in both apps.
+      for(const name of ['r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)','r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)','r2_primary_enabled_v1(uuid)'])
+       assert.equal(sql.split("coalesce(to_regprocedure('auditar_sst."+name+"')::oid,0::oid)").length-1,4,name);
+      assert.match(sql,/'r2_primary_companies_v1','r2_primary_settings_v1'\)\)=91 AS tables_ok/);
       return {rows:[{database_ok:true,tables_ok:true,functions_ok:functionsOk,panel_config_ok:true,client_invite_ok:true,management_ok:true,technical_documents_ok:true,cipa_member_invite_ok:true,group_manual_ok:true,admin_published_media_ok:true,director_access_ok:true}]};
      }
      if(sql.includes('receipt_private'))return {rows:[{receipt_private:true}]};
