@@ -39,3 +39,9 @@ Sincronização de registros e fotos, documentos técnicos, Minha CIPA e login j
 ## Próximo passo
 
 Ligar cada função na Central nova, em ordem de uso, sem remover nenhuma. Para cada uma: rota no servidor do Fly com o mesmo isolamento por empresa, patch no app, teste. Ronda Expressa na Web: tirar o uso de `dart:io` no caminho da Web.
+
+## Prioridade do Luan (29/12)
+
+1. **Primeiro:** agenda, tratativas e Ronda Expressa (as três do vídeo) e a IA no app (checklist, fotos, textos, relatórios e Ronda).
+2. **Depois, também de uso frequente:** importações por IA (trabalhadores, treinamentos, exames, modelos), acompanhamento de obras e grupos de empresas, supervisão de técnicos e auditoria, lista de presença em papel e CIPA antiga.
+3. **Por último, sem remover:** PGR com IA (vira base do PGR vivo) e e-mail de relatório.
