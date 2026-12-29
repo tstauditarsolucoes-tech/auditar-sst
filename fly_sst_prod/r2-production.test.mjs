@@ -91,3 +91,37 @@ test('technical document images use their own key shape with the exact hash and 
   ['companies/'+company+'/technical-documents/not-an-owner/'+h+'.png','image/png'],[ok+'.png','image/png'],[ok.replace('.png','.pdf'),'application/pdf']])
   await assert.rejects(put(key,png,type),/invalid_media_write/,key);
 });
+
+test('manual group objects are never admitted by the production bucket binding',async()=>{
+ const f=fake(),r=createProductionR2({env,fetcher:f.fetcher});
+ const k='groups/'+company+'/units/'+asset+'/manual/'+company+'/report/'+digest+'.pdf';
+ const opts={onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}};
+ await assert.rejects(r.binding.put(k,bytes,opts),/invalid_media_write/);
+ await assert.rejects(r.binding.get(k),/invalid_media_key/);
+ assert.equal(f.calls,0);
+});
+test('manual group QA binding signs only exact private key, hash, MIME and immutable upload',async()=>{
+ const {spawnSync}=await import('node:child_process');
+ const script=`
+ import assert from 'node:assert/strict';
+ import {createHash} from 'node:crypto';
+ import {createProductionR2} from './fly_sst_prod/r2-production.mjs';
+ import {APP,AUTH_BASE,ORIGIN,BRANCH,EPOCH} from './fly_sst_prod/config.mjs';
+ assert.equal(APP,'auditar-sst-qa');
+ const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',data=Buffer.from('%PDF-1.4 synthetic QA only %%EOF'),hash=createHash('sha256').update(data).digest('hex');
+ const key='groups/'+id+'/units/'+id+'/manual/'+id+'/report/'+hash+'.pdf';
+ const env={FLY_APP_NAME:APP,SST_ENVIRONMENT:'homologacao',NEON_BRANCH_ID:BRANCH,SST_NATIVE_ENABLED:'false',SST_SYNC_EPOCH:EPOCH,SST_AUTH_BASE_URL:AUTH_BASE,SST_AUTH_JWKS_URL:AUTH_BASE+'/.well-known/jwks.json',SST_AUTH_ORIGIN:ORIGIN,SST_R2_QA_MEDIA_ACCESS_KEY_ID:'1'.repeat(32),SST_R2_QA_MEDIA_TOKEN:'synthetic-only-'+ 'x'.repeat(36)};
+ let n=0;
+ const r=createProductionR2({env,fetcher:async(url,opt)=>{n++;assert.ok(url.includes('/auditar-sst-qa-media/'+key));if(opt.method==='PUT'){assert.equal(opt.headers['if-none-match'],'*');assert.equal(opt.headers['cache-control'],'private, no-store');return new Response(null,{status:200});}return new Response(data,{headers:{'Content-Type':'application/pdf','Content-Length':String(data.length)}});}});
+ const opts={onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}};
+ await assert.rejects(r.binding.put(key.replace('report','evidence'),data,opts));
+ await assert.rejects(r.binding.put(key.replace(hash,'f'.repeat(64)),data,opts));
+ await assert.rejects(r.binding.put(key,data,{...opts,httpMetadata:{...opts.httpMetadata,contentType:'image/jpeg'}}));
+ await assert.rejects(r.binding.get(key.replace('.pdf','.jpg')));
+ assert.equal(n,0);
+ assert.deepEqual(await r.binding.put(key,data,opts),{key,size:data.length});
+ const obj=await r.binding.get(key);assert.deepEqual(Buffer.from(await obj.arrayBuffer()),data);assert.equal(n,2);
+ `;
+ const r=spawnSync(process.execPath,['--input-type=module','-e',script],{cwd:new URL('../',import.meta.url),env:{...process.env,FLY_APP_NAME:'auditar-sst-qa'},encoding:'utf8'});
+ assert.equal(r.status,0,r.stderr||r.stdout);
+});

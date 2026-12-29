@@ -21,7 +21,13 @@ void main(){
    return CentralResponse(200,jsonEncode({'ok':true,'item':{'id':mandate,'title':d['title'],'status':d['status'],'revision':1}}));
   }
   if(method=='GET'&&uri.path.endsWith('/member-invites'))return CentralResponse(200,jsonEncode({'ok':true,'companyId':company,'mandateId':mandate,'invites':[{'id':invite,'email':'maria@empresa.com','status':'pending'},{'id':'bad','email':'x'}]}));
-  if(method=='POST'&&uri.path.endsWith('/member-invites'))return CentralResponse(200,jsonEncode({'ok':true,'id':invite,'status':'pending','expiresAt':'2027-01-11T00:00:00Z'}));
+  if(method=='POST'&&uri.path.endsWith('/member-invites')){
+   final d=jsonDecode(body!);
+   if(d['email']=='ana@empresa.com')return CentralResponse(200,jsonEncode({'ok':true,'id':invite,'status':'accepted','renewed':true,'name':'Ana'}));
+   if(d['email']=='bia@empresa.com')return CentralResponse(200,jsonEncode({'ok':true,'id':invite,'status':'accepted'}));
+   return CentralResponse(200,jsonEncode({'ok':true,'id':invite,'status':'pending','expiresAt':'2027-01-11T00:00:00Z'}));
+  }
+  if(method=='POST'&&uri.path.endsWith('/members/'+invite+'/revoke'))return CentralResponse(200,jsonEncode({'ok':true,'id':invite,'status':'revoked'}));
   if(method=='POST'&&uri.path.endsWith('/cancel'))return CentralResponse(200,jsonEncode({'ok':true,'id':invite,'status':'cancelled'}));
   return const CentralResponse(409,'{}');
  }
@@ -58,6 +64,23 @@ void main(){
   await refused(()=>auth.cipaCancelMemberInvite('local-company',inviteId:'convite',confirmed:true));
   await refused(()=>auth.cipaCancelMemberInvite('local-company',inviteId:invite,confirmed:false));
   expect(sent.length,1);
+ });
+ test('a former member is reconducted at once and the technician ends a member access',()async{
+  final r=await auth.cipaInviteMember('local-company',mandateId:mandate,email:'ana@empresa.com',workerId:'w-2',role:'Suplente',representation:'Empregados',jobTitle:'',confirmed:true);
+  expect(r['renewed'],true);
+  await expectLater(auth.cipaInviteMember('local-company',mandateId:mandate,email:'bia@empresa.com',workerId:'w-3',role:'Titular',representation:'Empregados',jobTitle:'',confirmed:true),
+   throwsA(isA<CentralSyncException>().having((e)=>e.code,'code','invalid_response')));
+  await auth.cipaEndMemberAccess('local-company',mandateId:mandate,memberId:invite,confirmed:true);
+  const base='/api/v1/cipa/staff/companies/$company/';
+  expect(sent.last[0],'POST');
+  expect(sent.last[1],'${base}mandates/$mandate/members/$invite/revoke');
+  expect(sent.last[2],'{}');
+  final before=sent.length;
+  await expectLater(auth.cipaEndMemberAccess('local-company',mandateId:mandate,memberId:invite,confirmed:false),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMemberAccess('local-company',mandateId:'mandato',memberId:invite,confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMemberAccess('local-company',mandateId:mandate,memberId:'integrante',confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMemberAccess('outra-empresa',mandateId:mandate,memberId:invite,confirmed:true),throwsA(isA<CentralSyncException>()));
+  expect(sent.length,before);
  });
  test('a refused write keeps the server meaning',()async{
   await expectLater(auth.cipaCreateMandate('local-company',mandateId:invite,title:'CIPA',startsOn:'2027-01-01',endsOn:'2027-12-31',active:false,confirmed:true),

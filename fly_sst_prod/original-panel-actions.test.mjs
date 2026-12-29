@@ -301,3 +301,322 @@ test('management records, client requests and the treatment inbox call fixed fun
  fault=Object.assign(Error('forbidden'),{code:'42501'});
  await rejects(run(h,'clientPortalTreatmentInbox',[C]),403);
 });
+
+test('cancel invitation: only pending invitation ids, actor forwarded, accepted or stale invites rejected',async()=>{
+ let result={ok:true,id:K,status:'cancelled'},err=null;const calls=[];
+ const h={run:createPanelActions({transaction:async(subject,fn)=>fn(async(sql,args)=>{
+  calls.push({subject,sql,args});if(err)throw err;return {rows:[{result}]};
+ })})};
+ for(const args of [[K],['convite:x'],['convite:'+K,'extra'],[{'id':'convite:'+K}]])await rejects(run(h,'clientPortalAdminCancelClientInvite',args),400);
+ assert.equal(calls.length,0);
+ assert.deepEqual(await run(h,'clientPortalAdminCancelClientInvite',['convite:'+K]),{ok:true,id:'convite:'+K,message:'Convite cancelado.'});
+ assert.deepEqual(calls[0].args,['cancel',K,null]);assert.equal(calls[0].subject,SUB);assert.match(calls[0].sql,/original_client_invite_v1/);
+ err=Object.assign(Error('invitation unavailable'),{code:'23505'});await rejects(run(h,'clientPortalAdminCancelClientInvite',['convite:'+K]),409);
+ err=Object.assign(Error('forbidden'),{code:'42501'});await rejects(run(h,'clientPortalAdminCancelClientInvite',['convite:'+K]),403);
+ err=null;result={ok:true,id:K,status:'accepted'};await rejects(run(h,'clientPortalAdminCancelClientInvite',['convite:'+K]),503);
+});
+test('archive management record: explicit company, id, type and precise revision, no physical delete',async()=>{
+ let result={ok:true,id:K,archived:true,changed:true},err=null;const calls=[];
+ const h={run:createPanelActions({transaction:async(subject,fn)=>fn(async(sql,args)=>{
+  calls.push({subject,sql,args});if(err)throw err;return {rows:[{result}]};
+ })})};
+ const p={companyId:C,id:K,type:'document',updatedAt:'2026-12-28T12:00:00.123456+00:00'};
+ for(const bad of [{...p,companyId:'x'},{...p,type:'other'},{...p,updatedAt:'yesterday'},{...p,id:'x'},{...p,extra:'delete'},{...p,updatedAt:'2026-12-28T12:00:00'}])
+  await rejects(run(h,'clientPortalAdminDeleteManagementRecord',[bad]),400);
+ assert.equal(calls.length,0);
+ assert.equal((await run(h,'clientPortalAdminDeleteManagementRecord',[p])).ok,true);
+ assert.deepEqual(calls[0].args,['archive',C,JSON.stringify({id:K,type:'document',updatedAt:p.updatedAt})]);assert.equal(calls[0].subject,SUB);
+ for(const [code,status] of [['42501',403],['P0002',404],['23505',409],['22023',400]]){err=Object.assign(Error('record changed'),{code});await rejects(run(h,'clientPortalAdminDeleteManagementRecord',[p]),status);}
+ err=null;result={ok:true,id:K,archived:true,changed:false};assert.equal((await run(h,'clientPortalAdminDeleteManagementRecord',[p])).ok,true);
+ result={ok:true,id:K,archived:false,changed:true};await rejects(run(h,'clientPortalAdminDeleteManagementRecord',[p]),503);
+});
+
+const G='11110000-1111-4111-8111-111111111111',G2='22220000-2222-4222-8222-222222222222',U='33330000-3333-4333-8333-333333333333',U2='44440000-4444-4444-8444-444444444444',U3='55550000-5555-4555-8555-555555555555',CO2='66660000-6666-4666-8666-666666666666';
+const groupFixture=({role='admin',globalAdmin=true,companyRole=null,archived=false,badHash=false}={})=>{
+ const calls=[],data={groups:[{id:G,name:'QA Grupo A'},{id:G2,name:'QA Grupo B'}],units:[
+  {id:U,groupId:G,companyId:C,name:'QA Unidade A',cnpj:'11111111111111'},
+  {id:U2,groupId:G,companyId:'',name:'QA Sem vínculo',cnpj:'22222222222222'},
+  {id:U3,groupId:G2,companyId:CO2,name:'QA Unidade B',cnpj:'33333333333333'}]};
+ const co={id:C,inspections:[{id:I,title:'Vistoria QA',status:'published',date:'2026-12-25T12:00:00Z'},{id:K,status:'draft'}],permissions:{relatorios:true}};
+ const stats={ok:true,companyId:C,app:{workers:{count:4}},published:{awaiting:2,open:1,photoLinks:3,publishedInspections:1,publishedAppInspections:0},
+  recentInspections:[{id:I,source:'external',title:'Vistoria QA',inspected_at:'2026-12-25T12:00:00Z'}]};
+ const transaction=async(subject,fn)=>fn(async(sql,args=[])=>{
+  calls.push({subject,sql,args});const r=result=>({rows:[{result}]});
+  if(sql==='SET TRANSACTION READ ONLY')return {};
+  if(sql.includes('panel_session_v1()'))return r({ok:true,role,globalAdmin});
+  if(sql.includes('business_catalog()'))return r({ok:true,...data});
+  if(sql.includes('original_visible_catalog_v1(NULL,false)'))return r({ok:true,companies:[...(!archived?[{id:C}]:[]),{id:CO2}]});
+  if(sql.includes('original_visible_catalog_v1($1::uuid,$2::boolean)')){
+   if(archived||args[0]!==C)throw Object.assign(Error('forbidden'),{code:'42501'});return r({ok:true,company:co});
+  }
+  if(sql.includes('jsonb_object_agg(c.id')){
+   assert.deepEqual(JSON.parse(args[0]),[C]);return r({[C]:stats});
+  }
+  if(sql.includes('original_company_management_v1($1::uuid)'))return r(stats);
+  if(sql.includes('original_management_record_v1')){
+   assert.deepEqual(JSON.parse(args[2]),[C]);return r({ok:true,records:{[C]:{incidents:[{status:'aberto'}],requests:[{status:'concluído'}]}}});
+  }
+  if(sql.includes('save_business_group'))return r({ok:true,id:JSON.parse(args[0]).id||G});
+  if(sql.includes('save_business_unit'))return r({ok:true,id:JSON.parse(args[0]).id||U});
+  if(sql.includes('external_report_v1($1::uuid,NULL'))return r({ok:true,items:[{id:P,inspection_id:I,status:'published',filename:'relatorio-qa.pdf'},{id:K,inspection_id:K,status:'draft'}]});
+  if(sql.includes('company_role($1::uuid)'))return r(companyRole);
+  if(sql.includes('external_report_v1($1::uuid,$2::uuid')){assert.deepEqual(args,[C,P,'file']);return r({ok:true,id:P,base64:pdf.toString('base64'),sha256:badHash?'0'.repeat(64):createHash('sha256').update(pdf).digest('hex')});}
+  throw Error('unexpected SQL '+sql);
+ });
+ return {calls,data,stats,run:createPanelActions({transaction})};
+};
+test('groups: global admin only; group rollup includes scoped linked company, unlinked unit and unknown fields',async()=>{
+ const h=groupFixture(),r=await run(h,'agGroupRollup',[G]);
+ assert.equal(r.ok,true);assert.deepEqual(r.units.map(x=>x.unitId),[U,U2]);assert.equal(r.counts.workers,4);assert.equal(r.counts.photoEvidence,3);assert.equal(r.counts.pendingValidations,2);assert.equal(r.counts.incidentsOpen,1);assert.equal(r.counts.requestsOpen,0);
+ assert.equal(r.counts.trainingExpired,null);assert.equal(r.units[1].workers,null);assert.equal(r.units[0].openNcs,3);assert.equal(r.recentActivities[0].date,'2026-12-25T12:00:00Z');assert.equal(r.coverage.linked,1);
+ assert.equal(h.calls[0].sql,'SET TRANSACTION READ ONLY');assert.ok(h.calls.every(x=>x.subject===SUB));
+ await rejects(run(h,'agGroupRollup',[F]),404);
+ const archived=groupFixture({archived:true}),r2=await run(archived,'agGroupRollup',[G]);assert.equal(r2.coverage.linked,0);assert.equal(r2.counts.workers,null);
+ for(const profile of [{role:'cliente'},{role:'tecnico'},{role:'admin',globalAdmin:false}]){
+  const no=groupFixture(profile);for(const [m,args] of [['agGroupRollup',[G]],['agUnitPortalData',[U]],['agUnitCompanyLogo',[U]],['agGetFile',['report',P]],['agUnitPublishedPdfList',[U]],['agUnitPublishedPdfFile',[U,I,P]]])await rejects(run(no,m,args),403);
+  assert.ok(no.calls.every(x=>x.sql==='SET TRANSACTION READ ONLY'||x.sql.includes('panel_session_v1()')));
+ }
+});
+test('groups: unit scope, initial logo fallback and no bare-id manual-media access',async()=>{
+ const h=groupFixture();
+ const r=await run(h,'agUnitPortalData',[U]);assert.equal(r.linked,true);assert.equal(r.companies[0].id,C);assert.equal(r.companies[0].agUnitId,U);
+ assert.deepEqual(await run(h,'agUnitPortalData',[U2]),{ok:true,linked:false,companies:[]});
+ assert.deepEqual(await run(h,'agUnitCompanyLogo',[U]),{ok:true,available:false});
+ await rejects(run(h,'agUnitPortalData',[F]),404);await rejects(run(h,'agUnitPortalData',['x']),400);
+ await rejects(run(groupFixture({archived:true}),'agUnitPortalData',[U]),403);
+ await rejects(run(h,'agGetFile',['report',P]),404);await rejects(run(h,'agGetFile',['other',P]),400);
+});
+test('groups: save original group/unit forms, normalize boolean and CNPJ, reject arbitrary fields and other profiles',async()=>{
+ const h=groupFixture(),g={id:'',name:'Grupo QA',notes:'Teste',showCipa:'false'};
+ assert.deepEqual(await run(h,'agSaveGroup',[g]),{ok:true,id:G});assert.deepEqual(JSON.parse(h.calls.at(-1).args[0]),{...g,showCipa:false});
+ const u={id:'',groupId:G,companyId:C,name:'Unidade QA',legalName:'Unidade QA',cnpj:'11.111.111/1111-11',address:'',district:'',city:'Teresina',state:'PI',manager:'',segment:'outro',showCipa:'true'};
+ assert.deepEqual(await run(h,'agSaveUnit',[u]),{ok:true,id:U});assert.equal(JSON.parse(h.calls.at(-1).args[0]).cnpj,'11111111111111');
+ await rejects(run(h,'agSaveUnit',[{...u,cnpj:'x11111111111111'}]),400);
+ await rejects(run(h,'agSaveGroup',[{...g,extra:1}]),400);
+ await rejects(run(groupFixture({role:'cliente'}),'agSaveGroup',[g]),403);
+ await rejects(run(groupFixture({archived:true}),'agSaveUnit',[u]),403);
+});
+test('group PDFs: published external report only; exact unit and inspection, checksum, no implicit app media grant',async()=>{
+ const h=groupFixture(),list=await run(h,'agUnitPublishedPdfList',[U]);
+ assert.equal(list.appAvailable,false);assert.equal(list.limited,true);assert.deepEqual(list.items.map(f=>f.fileId),[P]);
+ const r=await run(h,'agUnitPublishedPdfFile',[U,I,P]);assert.equal(r.base64,pdf.toString('base64'));assert.equal(r.mime,'application/pdf');
+ assert.equal((await run(h,'agGetPanelPdf',[U,I])).fileId,P);
+ await rejects(run(h,'agUnitPublishedPdfFile',[U,I,K]),404);
+ await rejects(run(h,'agUnitPublishedPdfFile',[U,K,P]),404);
+ await rejects(run(h,'agUnitPublishedPdfFile',[U2,I,P]),404);
+ await rejects(run(groupFixture({badHash:true}),'agUnitPublishedPdfFile',[U,I,P]),404);
+ assert.equal(h.calls.some(x=>x.sql.includes('portal_media_v1')),false);
+});
+
+// Group manual media uses a synthetic private bucket and a manifest-aware
+// database double; no real customer files, credentials or database writes.
+const manualPdf=Buffer.from('%PDF-1.4\nsynthetic QA document\n%%EOF\n');
+const manualPhoto=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.alloc(40,5),Buffer.from([255,217])]);
+const manualRecord='88880000-8888-4888-8888-888888888888',manualReceipt='99990000-9999-4999-8999-999999999999';
+function manualHarness({role='admin',globalAdmin=true,missing=false,corrupt=false,deniedAfterRead=false,quota=false,wrongKey=false,writeFails=false}={}){
+ let manifest=null,status='draft',evidenceStatus='',readCalls=0;
+ const calls=[],objects=new Map(),io=[];
+ const result=x=>({rows:[{result:x}]});
+ const reject=code=>Object.assign(Error('fixture refusal'),{code});
+ const transaction=async(subject,fn)=>fn(async(sql,args=[])=>{
+  calls.push({subject,sql,args});
+  if(sql==='SET TRANSACTION READ ONLY')return {};
+  if(sql.includes('panel_session_v1()'))return result({ok:true,role,globalAdmin});
+  if(!sql.includes('original_group_manual_v1'))throw Error('unknown SQL');
+  if(missing)throw reject('42883');
+  const [mode,raw]=args,p=JSON.parse(raw);
+  if(mode==='list')return result({ok:true,visits:[],actions:[]});
+  if(p.unitId!==U||p.id!==manualRecord)throw reject('P0002');
+  if(mode==='save_visit'||mode==='save_action'){status=mode==='save_visit'?'draft':'em_aberto';return result({ok:true,id:p.id,unitId:p.unitId,status});}
+  if(mode==='reserve'){
+   if(quota)throw reject('54000');
+   if(manifest&&(manifest.sha256!==p.sha256||manifest.kind!==p.kind))throw reject('23505');
+   if(!manifest)manifest={ok:true,id:p.id,unitId:p.unitId,groupId:G,mediaId:manualReceipt,kind:p.kind,filename:p.filename,mime:p.mime,sha256:p.sha256,size:p.size,
+    objectKey:'groups/'+G+'/units/'+U+'/manual/'+manualRecord+'/'+p.kind+'/'+p.sha256+(p.kind==='report'?'.pdf':'.jpg'),verified:false};
+   return result({...manifest,...(wrongKey?{objectKey:'groups/'+G2+'/units/'+U+'/manual/'+manualRecord+'/report/'+p.sha256+'.pdf'}:{})});
+  }
+  if(!manifest)throw reject('P0002');
+  if(mode==='verify'){
+   if(p.mediaId!==manualReceipt||p.sha256!==manifest.sha256)throw reject('23505');
+   manifest.verified=true;
+   if(manifest.kind==='evidence'){status='aguardando_verificacao';evidenceStatus='pending';}
+   return result({...manifest});
+  }
+  if(mode==='metadata'||mode==='publish_metadata'){
+   if(!manifest.verified||mode==='metadata'&&p.kind!==manifest.kind||mode==='metadata'&&manifest.kind==='report'&&status!=='published')throw reject('P0002');
+   if(deniedAfterRead&&mode==='metadata'&&++readCalls>1)throw reject('42501');
+   return result({...manifest});
+  }
+  if(mode==='publish'){
+   if(p.mediaId!==manifest.mediaId||!manifest.verified||p.sha256!==manifest.sha256||manifest.kind!=='report')throw reject('23505');
+   status='published';return result({ok:true,id:p.id,unitId:p.unitId,status});
+  }
+  if(mode==='review'){
+   if(p.mediaId!==manifest.mediaId||p.sha256!==manifest.sha256||!manifest.verified)throw reject('23505');
+   evidenceStatus=p.verdict;return result({ok:true,id:p.id,unitId:p.unitId,evidenceStatus});
+  }
+  throw Error('unexpected mode '+mode);
+ });
+ const binding={
+  async put(key,bytes,opts){io.push(['put',key]);assert.equal(opts.onlyIf.get('if-none-match'),'*');assert.equal(opts.httpMetadata.cacheControl,'private, no-store');if(writeFails)throw Error('store offline');if(objects.has(key))return null;objects.set(key,{bytes:Buffer.from(bytes),mime:opts.httpMetadata.contentType});return {key,size:bytes.length};},
+  async get(key){io.push(['get',key]);const o=objects.get(key);if(!o)return null;const bytes=Buffer.from(o.bytes);if(corrupt)bytes[9]^=1;return {key,size:bytes.length,httpMetadata:{contentType:o.mime},arrayBuffer:async()=>Uint8Array.from(bytes).buffer};}
+ };
+ return {run:createPanelActions({transaction,groupManualBinding:binding}),transaction,binding,calls,io,objects,get manifest(){return manifest;},get status(){return status;},get evidenceStatus(){return evidenceStatus;}};
+}
+const manualVisit={id:manualRecord,unitId:U,date:'2026-12-28',type:'Vistoria QA',technician:'Técnico fictício',summary:'Teste sintético',publish:'yes'};
+const manualAction={id:manualRecord,unitId:U,title:'Correção QA',description:'Descrição',recommendation:'Corrigir',normative:'NR',priority:'media',responsible:'QA',due:'2027-01-01'};
+const manualUpload=(kind='report')=>({kind,entityId:manualRecord,unitId:U,fileName:kind==='report'?'vistoria-qa.pdf':'evidencia.jpg',mimeType:kind==='report'?'application/pdf':'image/jpeg',base64:(kind==='report'?manualPdf:manualPhoto).toString('base64'),reviewedForPrivacy:kind==='evidence'});
+test('manual visit: draft -> reserve -> immutable R2 -> readback -> receipt -> publish -> scoped download',async()=>{
+ const h=manualHarness();
+ const saved=await run(h,'agSaveVisit',[manualVisit]);assert.equal(saved.status,'draft');
+ assert.deepEqual(JSON.parse(h.calls.at(-1).args[1]),Object.fromEntries(Object.entries(manualVisit).filter(([k])=>k!=='publish')));
+ await rejects(run(h,'agPublishVisit',[U,manualRecord,manualReceipt,true]),404);
+ await rejects(run(h,'agGetFile',['report',U,manualRecord]),404);
+ const up=await run(h,'agUploadFile',[manualUpload()]);
+ assert.equal(up.verified,true);assert.equal(up.mediaId,manualReceipt);
+ assert.deepEqual(h.io.map(x=>x[0]),['put','get']);assert.equal(h.manifest.verified,true);assert.equal(h.status,'draft');
+ assert.equal(h.calls.filter(x=>x.sql.includes('original_group_manual_v1')).at(-2).args[0],'reserve');
+ assert.equal(h.calls.at(-1).args[0],'verify');
+ await rejects(run(h,'agGetFile',['report',U,manualRecord]),404);
+ await rejects(run(h,'agPublishVisit',[U,manualRecord,F,true]),409);
+ const published=await run(h,'agPublishVisit',[U,manualRecord,up.mediaId,true]);assert.equal(published.status,'published');
+ const file=await run(h,'agGetFile',['report',U,manualRecord]);assert.equal(file.base64,manualPdf.toString('base64'));assert.equal(file.mimeType,'application/pdf');
+ const last=h.calls.filter(x=>x.sql.includes('original_group_manual_v1')).slice(-2);assert.deepEqual(last.map(x=>x.args[0]),['metadata','metadata']);
+ const reads=h.io.length;
+ await rejects(run(h,'agGetFile',['report',U3,manualRecord]),404);
+ await rejects(run(h,'agGetFile',['report',U,F]),404);
+ await rejects(run(h,'agGetFile',['evidence',U,manualRecord]),404);
+ assert.equal(h.io.length,reads);
+ await run(h,'agUploadFile',[manualUpload()]);assert.equal(h.io.filter(x=>x[0]==='put').length,1);
+ assert.ok(h.calls.every(x=>x.subject===SUB));
+ assert.ok(h.calls.every(x=>!JSON.stringify(x.args).includes(manualUpload().base64)));
+});
+test('manual upload rejects invalid formats, missing privacy review, unauthenticated profiles, quota and scope before R2',async()=>{
+ for(const opts of [{role:'cliente'},{role:'tecnico'},{globalAdmin:false},{quota:true},{missing:true},{wrongKey:true}]){
+  const h=manualHarness(opts);await rejects(run(h,'agUploadFile',[manualUpload()]),opts.quota?409:opts.missing||opts.wrongKey?503:403);assert.equal(h.io.length,0);
+ }
+ const h=manualHarness();
+ for(const bad of [{...manualUpload(),base64:Buffer.from('%PDF-fake').toString('base64')},{...manualUpload(),fileName:'../x.pdf'},{...manualUpload(),mimeType:'text/html'},{...manualUpload('evidence'),reviewedForPrivacy:false},{...manualUpload(),base64:'==notbase64'},{...manualUpload(),objectKey:'groups/other'}])
+  await rejects(run(h,'agUploadFile',[bad]),400);
+ assert.equal(h.calls.length,0);assert.equal(h.io.length,0);
+ await rejects(run(h,'agUploadFile',[{...manualUpload(),unitId:U3}]),404);assert.equal(h.io.length,0);
+});
+test('manual R2 upload failure and corrupt readback do not verify or publish; revocation before return prevents download',async()=>{
+ for(const opts of [{writeFails:true},{corrupt:true}]){
+  const h=manualHarness(opts);
+  await rejects(run(h,'agUploadFile',[manualUpload()]),503);
+  assert.equal(h.manifest.verified,false);
+  assert.ok(!h.calls.some(x=>x.args?.[0]==='verify'));
+  await rejects(run(h,'agPublishVisit',[U,manualRecord,manualReceipt,true]),404);
+ }
+ const h=manualHarness({deniedAfterRead:true});await run(h,'agUploadFile',[manualUpload()]);await run(h,'agPublishVisit',[U,manualRecord,manualReceipt,true]);
+ await rejects(run(h,'agGetFile',['report',U,manualRecord]),403);
+});
+test('manual action evidence requires explicit privacy, verified JPEG and current revision before review',async()=>{
+ const h=manualHarness();assert.equal((await run(h,'agSaveAction',[manualAction])).status,'em_aberto');
+ const up=await run(h,'agUploadFile',[manualUpload('evidence')]);assert.equal(up.kind,'evidence');assert.equal(h.evidenceStatus,'pending');
+ assert.equal((await run(h,'agGetFile',['evidence',U,manualRecord])).base64,manualPhoto.toString('base64'));
+ await rejects(run(h,'agVerifyEvidence',[U,manualRecord,F,'approved']),409);
+ const reviewed=await run(h,'agVerifyEvidence',[U,manualRecord,up.mediaId,'approved']);assert.equal(reviewed.evidenceStatus,'approved');
+ await rejects(run(h,'agVerifyEvidence',[U,manualRecord,up.mediaId,'anything']),400);
+});
+test('manual catalog stays disabled before migration or without private binding',async()=>{
+ const {readGroupManualCatalog}=await import('./original-group-manual.mjs');
+ const h=manualHarness();assert.deepEqual(await readGroupManualCatalog({transaction:h.transaction,subject:SUB,binding:null}),{manualAvailable:false,visits:[],actions:[]});assert.equal(h.calls.length,0);
+ assert.deepEqual(await readGroupManualCatalog({transaction:h.transaction,subject:SUB,binding:h.binding}),{manualAvailable:true,visits:[],actions:[]});
+ const missing=manualHarness({missing:true});assert.equal((await readGroupManualCatalog({transaction:missing.transaction,subject:SUB,binding:missing.binding})).manualAvailable,false);
+ const no=manualHarness({role:'cliente'});await assert.rejects(readGroupManualCatalog({transaction:no.transaction,subject:SUB,binding:no.binding}),e=>e.code==='42501');
+});
+
+function adminPublishedFixture({role='admin',globalAdmin=true,migration=true,bindingReady=true,corrupt=false,badMime=false,badKey=false,wrongManifest=false,withdraw=false,relink=false,archived=false,duplicate=false}={}){
+ const queries=[],reads=[];
+ let visible=!archived,shared=true,coId=C;
+ const asset=(kind)=>{const raw=kind==='pdf'?pdf:jpeg,h=createHash('sha256').update(raw).digest('hex');return {inspectionId:I,fileId:A,kind,mime:kind==='pdf'?'application/pdf':'image/jpeg',size:raw.length,sha256:h,objectKey:'companies/'+(wrongManifest?CO2:C)+'/inspections/qa-legacy/'+kind+'/'+A+'/'+h,title:'Inspeção QA',date:'2026-12-28T10:00:00Z'};};
+ const transaction=async(subject,cb)=>cb(async(sql,args=[])=>{
+  queries.push({subject,sql,args});const r=result=>({rows:[{result}]});
+  if(sql==='SET TRANSACTION READ ONLY')return {};
+  if(sql.includes('panel_session_v1()'))return r({ok:true,role,globalAdmin});
+  if(sql.includes('business_catalog()'))return r({ok:true,groups:[{id:G}],units:[{id:U,groupId:G,companyId:coId}]});
+  if(sql.includes('original_visible_catalog_v1($1::uuid,$2::boolean)')){
+   if(!visible||![C,CO2].includes(args[0]))throw Object.assign(Error('forbidden'),{code:'42501'});
+   return r({ok:true,company:{id:args[0],inspections:[{id:I,status:'published'}]}});
+  }
+  if(sql.includes('external_report_v1($1::uuid,NULL'))return r({ok:true,items:[{id:duplicate?A:P,inspection_id:I,status:'published',filename:'externo.pdf'}]});
+  if(sql.includes('external_report_v1($1::uuid,$2::uuid'))return r({ok:true,id:args[1],base64:pdf.toString('base64'),sha256:createHash('sha256').update(pdf).digest('hex')});
+  if(sql.includes('to_regprocedure('))return r(migration);
+  if(sql.includes('original_admin_published_media_v1($1')){
+   const [company,i,mode,kind,u]=args;
+   assert.equal(subject,SUB);assert.equal(role,'admin');assert.equal(globalAdmin,true);
+   const items=company===C&&shared&&(mode==='list'||i===I&&u===A)?[asset(kind)]:[];
+   return r({ok:true,companyId:company,items,limited:false});
+  }
+  throw Error('unexpected '+sql);
+ });
+ const binding={async get(key){
+  reads.push(key);const kind=key.includes('/photo/')?'photo':'pdf',a=asset(kind),raw=kind==='pdf'?pdf:jpeg;
+  assert.equal(key,a.objectKey);
+  if(withdraw)shared=false;if(relink)coId=CO2;
+  return {key:badKey?key+'wrong':key,size:raw.length,httpMetadata:{contentType:badMime?'text/html':a.mime},arrayBuffer:async()=>Uint8Array.from(corrupt?Buffer.alloc(raw.length,0):raw).buffer};
+ }};
+ return {queries,reads,run:createPanelActions({transaction,groupManualBinding:bindingReady?binding:null})};
+}
+test('ADM published PDFs: individual and linked group, exact shared app id, external preserved, no storage manifest in response',async()=>{
+ const h=adminPublishedFixture();
+ for(const [list,read,id,legacy] of [['clientPortalAdminPublishedPdfList','clientPortalAdminPublishedPdfFile',C,'clientPortalAdminReportPdf'],['agUnitPublishedPdfList','agUnitPublishedPdfFile',U,'agGetPanelPdf']]){
+  const r=await run(h,list,[id]);
+  assert.equal(r.appAvailable,true);assert.deepEqual(r.items.map(x=>x.fileId),[A,P]);
+  assert.ok(!JSON.stringify(r).includes('objectKey')&&!JSON.stringify(r).includes('sha256'));
+  const a=await run(h,read,[id,I,A]);assert.equal(a.base64,pdf.toString('base64'));assert.equal(a.mime,'application/pdf');assert.equal(a.fileId,A);
+  assert.equal((await run(h,legacy,[id,I])).fileId,A);
+  assert.equal((await run(h,read,[id,I,P])).fileId,P);
+  await rejects(run(h,read,[id,K,A]),404);await rejects(run(h,read,[id,I,F]),404);
+ }
+ assert.ok(h.queries.every(x=>x.subject===SUB));
+ assert.ok(h.queries.every(x=>!x.sql.includes('original_client_pdfs_v1')&&!x.sql.includes('r2_shadow_receipt_v1')));
+});
+test('ADM photos: list and download only published linked photos; no key/hash exposed',async()=>{
+ const h=adminPublishedFixture();
+ for(const [l,f,id] of [['clientPortalAdminPhotoEvidenceList','clientPortalAdminPhotoEvidenceFile',C],['agPhotoEvidenceList','agPhotoEvidenceFile',U]]){
+  const r=await run(h,l,[id]);assert.deepEqual(r.items,[{id:I+':'+A,recordId:I,category:'Inspeção',title:'Inspeção QA',sector:'',date:'2026-12-28T10:00:00Z'}]);
+  assert.equal((await run(h,f,[id,I+':'+A])).base64,jpeg.toString('base64'));
+  await rejects(run(h,f,[id,I+':'+P]),404);
+  await rejects(run(h,f,[id,I+':'+A+':x']),400);
+ }
+});
+test('ADM media: rejects clients, technicians, non-global ADM, unknown and archived scopes before storage',async()=>{
+ for(const profile of [{role:'cliente'},{role:'tecnico'},{role:'admin',globalAdmin:false},{archived:true}]){
+  const h=adminPublishedFixture(profile);
+  for(const [m,args] of [['clientPortalAdminPublishedPdfList',[C]],['agUnitPublishedPdfFile',[U,I,A]],['agPhotoEvidenceList',[U]],['clientPortalAdminPhotoEvidenceFile',[C,I+':'+A]]])await rejects(run(h,m,args),403);
+  assert.equal(h.reads.length,0);
+ }
+ const h=adminPublishedFixture();await rejects(run(h,'agPhotoEvidenceList',[U2]),404);
+ await rejects(run(h,'clientPortalAdminPhotoEvidenceFile',[CO2,I+':'+A]),404);
+ assert.equal(h.reads.length,0);
+});
+test('ADM media remains closed before migration or private binding, and external PDF still works',async()=>{
+ for(const state of [{migration:false},{bindingReady:false}]){
+  const h=adminPublishedFixture(state),r=await run(h,'agUnitPublishedPdfList',[U]);
+  assert.equal(r.appAvailable,false);assert.deepEqual(r.items.map(x=>x.fileId),[P]);
+  assert.equal((await run(h,'agGetPanelPdf',[U,I])).fileId,P);
+  await rejects(run(h,'agUnitPublishedPdfFile',[U,I,A]),404);
+  await rejects(run(h,'agPhotoEvidenceList',[U]),503);
+  assert.equal(h.reads.length,0);
+ }
+});
+test('ADM media: corruption, substituted object key/MIME, cross-company manifest and conflicting ids fail closed',async()=>{
+ for(const state of [{corrupt:true},{badKey:true},{badMime:true},{wrongManifest:true}]){
+  const h=adminPublishedFixture(state);
+  await rejects(run(h,'agUnitPublishedPdfFile',[U,I,A]),503);
+  await rejects(run(h,'agPhotoEvidenceFile',[U,I+':'+A]),503);
+  if(state.wrongManifest)assert.equal(h.reads.length,0);
+ }
+ const h=adminPublishedFixture({duplicate:true});
+ assert.deepEqual((await run(h,'agUnitPublishedPdfList',[U])).items,[]);
+ await rejects(run(h,'agUnitPublishedPdfFile',[U,I,A]),404);assert.equal(h.reads.length,0);
+});
+test('ADM media: unshare or unit relink during R2 read prevents bytes leaving server',async()=>{
+ for(const state of [{withdraw:true},{relink:true}]){
+  const h=adminPublishedFixture(state);await rejects(run(h,'agUnitPublishedPdfFile',[U,I,A]),404);assert.equal(h.reads.length,1);
+  const photo=adminPublishedFixture(state);await rejects(run(photo,'agPhotoEvidenceFile',[U,I+':'+A]),404);assert.equal(photo.reads.length,1);
+ }
+});

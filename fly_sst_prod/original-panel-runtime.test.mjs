@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {Script} from 'node:vm';
 import {fullPanelEnabled,createFullPanelPage,createFullPanelApi,createLegacyHttp} from './original-panel-runtime.mjs';
 
 const origin='https://auditar-sst-qa.fly.dev';
@@ -49,6 +50,8 @@ test('page serves the verified original panel with theme, navigation fix and fir
   assert.ok(js.includes("username:username")===false&&js.includes("value.trim(),email:username,")&&js.includes("companyId:companyId,active:$('clientActive').checked")&&!js.includes('password:password')&&!js.includes('Defina uma senha de pelo menos 8'));
   assert.ok(js.includes("Informe um e-mail válido para o acesso do cliente.")&&js.includes('Convite pendente: aguardando o primeiro acesso')&&js.includes("text('div','E-mail: '+(user.email||'—'),'muted'),"));
   assert.ok(js.includes("$('clientEmail').readOnly=!!user&&!user.pending;"));
+  assert.doesNotThrow(()=>new Script(js));
+  for(const m of ['clientPortalAdminCancelClientInvite','clientPortalAdminDeleteManagementRecord','agUnitPublishedPdfList','agUnitPublishedPdfFile','clientPortalAdminPublishedPdfList','clientPortalAdminPublishedPdfFile','clientPortalAdminReportPdf','agPhotoEvidenceList','agPhotoEvidenceFile','clientPortalAdminPhotoEvidenceList','clientPortalAdminPhotoEvidenceFile','agGroupRollup','agSaveVisit','agSaveAction','agUploadFile','agPublishVisit','agVerifyEvidence','vGroupDraftList'])assert.ok(js.includes(m),m);
   const transport=Buffer.from(await (await fetch(b+'/auditar-transport.js')).arrayBuffer());
   assert.equal(createHash('sha1').update(transport).digest('hex'),'fc3d1ada58669e570a930956246eb38b5071d9e9');
   const css=await (await fetch(b+'/panel-professional-v15.css')).text();assert.ok(css.includes('--sst-navy'));
@@ -68,7 +71,7 @@ test('page serves the verified original panel with theme, navigation fix and fir
 
 const jwtFor=exp=>'h.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.s';
 const jose={decodeJwt:t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url').toString())};
-function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false,createMedia=null,legacySessions=false}={}){
+function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false,createMedia=null,legacySessions=false,groupManualBinding=null,manualMissing=false}={}){
  const log=[];const sessions=new Map();
  const transaction=async(sub,cb)=>cb(async(sql,args=[])=>{
   log.push({sub,sql,args});
@@ -83,6 +86,12 @@ function harness({clientProfile,device,limit=true,loginSubject=subject,configMis
   }
   if(sql==='SET TRANSACTION READ ONLY')return {rows:[]};
   if(sql.includes('panel_session_v1()'))return {rows:[{result:{ok:true,role:sub===admin?'admin':'cliente',globalAdmin:sub===admin}}]};
+  if(sql.includes('business_catalog()'))return {rows:[{result:{ok:true,user:{role:'admin'},groups:[],units:[],visits:[],actions:[]}}]};
+  if(sql.includes('original_group_manual_v1')){
+   if(manualMissing)throw Object.assign(Error('missing'),{code:'42883'});
+   assert.equal(sub,admin);assert.deepEqual(args,['list','{}']);
+   return {rows:[{result:{ok:true,visits:[{id:company,status:'draft'}],actions:[]}}]};
+  }
   if(sql.includes('original_alert_center_v1'))return {rows:[{result:{ok:true,alerts:[],companyId:args[0]}}]};
   if(sql.includes('original_client_pdfs_v1($1::uuid,NULL,NULL)'))return {rows:[{result:{ok:true,items:[{inspectionId:company,fileId:company,source:'app'}]}}]};
   if(sql.includes('original_global_agenda_v1'))return {rows:[{result:{ok:true,items:[]}}]};
@@ -94,7 +103,7 @@ function harness({clientProfile,device,limit=true,loginSubject=subject,configMis
  });
  const auth={login:async(email,password)=>password==='correct-password'?{subject:loginSubject,token:jwtFor(Math.floor(Date.now()/1000)+900)}:null,verify:async()=>loginSubject};
  const limits=[];
- const api=createFullPanelApi({origin,transaction,auth,jose,createMedia,limitLogin:async({request,email})=>{limits.push(email);return limit;}});
+ const api=createFullPanelApi({origin,transaction,auth,jose,createMedia,groupManualBinding,limitLogin:async({request,email})=>{limits.push(email);return limit;}});
  return {api,log,limits,sessions};
 }
 const call=(api,body,{token,origin:o=origin,method='POST',path='/api/legacy'}={})=>api(new Request(origin+path,{method,headers:{'Content-Type':'application/json',...(o?{Origin:o}:{}),...(token?{Authorization:'Bearer '+token}:{})},...(method==='POST'?{body:JSON.stringify(body)}:{})}));
@@ -137,7 +146,9 @@ test('client login issues an opaque session and reads only through the legacy re
  // A client cannot use an Auditar-admin read.
  assert.equal((await call(h.api,{method:'clientPortalGlobalAgenda',args:['2026-12-01','2026-12-31']},{token:d.token})).status,403);
  // Functions without a mapping stay closed.
- assert.equal((await call(h.api,{method:'agGroupRollup',args:[]},{token:d.token})).status,404);
+ assert.equal((await call(h.api,{method:'agGroupRollup',args:[]},{token:d.token})).status,400);
+ assert.equal((await call(h.api,{method:'agGroupRollup',args:[company]},{token:d.token})).status,403);
+ assert.equal((await call(h.api,{method:'agUnknown',args:[]},{token:d.token})).status,404);
  assert.equal((await call(h.api,{method:'clientPortalAdminSaveClient',args:[]},{token:d.token})).status,400);
  const out=await call(h.api,{method:'clientPortalLogout',args:[]},{token:d.token});assert.equal(out.status,200);
  assert.equal(h.sessions.size,0);
@@ -243,4 +254,108 @@ test('panel sessions last 30 minutes, with the 10-minute lifetime kept for a dat
  const issues=h.log.filter(x=>x.sql.includes('original_panel_session_v1')&&x.args[0]==='issue');
  assert.equal(issues.length,2);assert.equal(issues[0].args[2],1800);assert.ok(issues[1].args[2]>=1&&issues[1].args[2]<=600);
  assert.equal(issues[0].args[1],issues[1].args[1]);
+});
+
+test('group manual catalog uses opaque ADM session, feature stays closed before migration and for clients',async()=>{
+ const binding={get:async()=>{throw Error('unexpected R2');},put:async()=>{throw Error('unexpected R2');}};
+ const device={ok:true,account:admin,role:'admin',globalLegacyAccess:true,name:'QA ADM'};
+ for(const state of [{groupManualBinding:binding},{groupManualBinding:binding,manualMissing:true},{groupManualBinding:null}]){
+  const h=harness({loginSubject:admin,device,...state});
+  const login=await call(h.api,{method:'agUnifiedLogin',args:['fixture@example.invalid','correct-password']});assert.equal(login.status,200);
+  const {token}=await login.json(),r=await call(h.api,{method:'agBootstrap',args:[]},{token});
+  assert.equal(r.status,200);const data=await r.json();
+  assert.equal(data.manualAvailable,!!state.groupManualBinding&&!state.manualMissing);
+  assert.equal(data.visits.length,data.manualAvailable?1:0);
+  assert.ok(h.log.filter(x=>x.sql.includes('original_group_manual_v1')).every(x=>x.sub===admin));
+ }
+ const c=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'QA Cliente'},groupManualBinding:binding});
+ const l=await call(c.api,{method:'agUnifiedLogin',args:['fixture@example.invalid','correct-password']});const {token}=await l.json();
+ assert.equal((await call(c.api,{method:'agBootstrap',args:[]},{token})).status,403);
+ assert.equal((await call(c.api,{method:'agSaveVisit',args:[{id:company,unitId:company,date:'2026-12-28',type:'QA',technician:'',summary:'',publish:'no'}]},{token})).status,403);
+ assert.equal(c.log.some(x=>x.sql.includes('original_group_manual_v1')),false);
+});
+
+test('director opaque session: only scoped group read endpoints, never an original client/ADM action, logout and revocation',async()=>{
+ const director='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',g='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',u='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+ const calls=[],sessions=new Set();let enabled=true;
+ const transaction=async(s,fn)=>fn(async(sql,args=[])=>{
+  calls.push({s,sql,args});const r=result=>({rows:[{result}]});
+  if(sql.includes('original_client_login_profile_v1'))throw Object.assign(Error('denied'),{code:'42501'});
+  if(sql.includes('device_session()'))throw Object.assign(Error('denied'),{code:'42501'});
+  if(sql.includes('original_director_v1')){
+   const [mode,json]=args,p=JSON.parse(json);
+   if(mode==='profile')return r({ok:true,role:'grupo',name:'Diretoria QA',account:director});
+   if(mode==='issue'){assert.equal(s,director);sessions.add(p.hash);return r({ok:true});}
+   if(mode==='resolve')return r(enabled&&sessions.has(p.hash)?{ok:true,subject:director}:{ok:false});
+   if(mode==='revoke'){sessions.delete(p.hash);return r({ok:true});}
+   if(mode==='catalog'){assert.equal(s,director);assert.ok(sessions.has(p.sessionHash));return r({ok:true,user:{role:'grupo'},groups:[{id:g}],units:[{id:u}]});}
+   if(mode==='unit'||mode==='rollup'){assert.equal(s,director);assert.ok(sessions.has(p.sessionHash));if(p.id!==(mode==='unit'?u:g))throw Object.assign(Error('not found'),{code:'P0002'});return r({ok:true,linked:true,companies:[{id:company,agUnitId:u}]});}
+   throw Error('unexpected director '+mode);
+  }
+  if(sql.includes('original_panel_session_v1')){
+   if(args[0]==='revoke')return r({ok:true});
+   throw Object.assign(Error('denied'),{code:'42501'});
+  }
+  throw Error('unexpected legacy route: '+sql);
+ });
+ const api=createFullPanelApi({origin,transaction,auth:{login:async()=>({subject:director,token:jwtFor(Date.now()/1000+3600)}),verify:async()=>director},jose,limitLogin:async()=>true,directorEnabled:true});
+ const post=(method,args=[],bearer)=>api(new Request(origin+'/api/legacy',{method:'POST',headers:{origin,'Content-Type':'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{})},body:JSON.stringify({method,args})}));
+ const login=await (await post('agUnifiedLogin',['diretoria@example.invalid','fixture-password'])).json();
+ assert.equal(login.portalMode,'group');assert.equal(login.user.role,'grupo');assert.match(login.token,/^[0-9a-f]{64}$/);
+ assert.equal((await post('agBootstrap',[],login.token)).status,200);
+ assert.equal((await post('agUnitPortalData',[u],login.token)).status,200);
+ assert.equal((await post('agGroupRollup',[g],login.token)).status,200);
+ assert.equal((await post('agUnitPortalData',[g],login.token)).status,404);
+ for(const m of ['clientPortalData','clientPortalReportPdf','clientPortalAdminUsers','agSaveGroup','agDirectorList','agDirectorSave','clientPortalSubmitEvidence'])assert.equal((await post(m,[],login.token)).status,403,m);
+ assert.equal((await post('agGetFile',[],login.token)).status,400);
+ assert.equal(calls.some(x=>x.sql.includes('original_panel_session_v1')),false);
+ enabled=false;assert.equal((await post('agBootstrap',[],login.token)).status,401);
+ enabled=true;assert.equal((await post('agLogout',[],login.token)).status,200);
+ assert.equal((await post('agBootstrap',[],login.token)).status,401);
+});
+test('director R2 scoped list and file: exact unit, verified bytes, no storage key, recheck after read',async()=>{
+ const {createDirectorRuntime}=await import('./original-director-runtime.mjs');
+ const d='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',u='cccccccc-cccc-4ccc-8ccc-cccccccccccc',asset='dddddddd-dddd-4ddd-8ddd-dddddddddddd',i='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+ const raw=Buffer.from('%PDF-1.4 director test'),sha=createHash('sha256').update(raw).digest('hex'),key='companies/'+company+'/inspections/fixture/pdf/'+asset+'/'+sha;
+ const sessionHash='a'.repeat(64);
+ let revoke=false,withdraw=false,reads=0;
+ const tx=async(s,fn)=>fn(async(sql,args)=>{assert.equal(s,d);const [mode,json]=args,p=JSON.parse(json);
+  assert.equal(p.sessionHash,sessionHash);
+  if(p.id!==u||revoke)throw Object.assign(Error('not found'),{code:'P0002'});
+  const r=mode==='unit'?{ok:true,linked:true,companies:[{id:company,agUnitId:u}]}:{ok:true,companyId:company,limited:false,items:withdraw||mode==='media_file'&&(p.inspectionId!==i||p.fileId!==asset)?[]:[{inspectionId:i,fileId:asset,kind:'pdf',mime:'application/pdf',size:raw.length,sha256:sha,objectKey:key}]};
+  return {rows:[{result:r}]};
+ });
+ const binding={async get(k){assert.equal(k,key);reads++;return {key,size:raw.length,httpMetadata:{contentType:'application/pdf'},arrayBuffer:async()=>Uint8Array.from(raw).buffer};}};
+ const rt=createDirectorRuntime(tx,binding);
+ const l=await rt.read(d,'agUnitPublishedPdfList',[u],sessionHash);assert.equal(l.items[0].fileId,asset);assert.ok(!JSON.stringify(l).includes('objectKey'));
+ assert.equal((await rt.read(d,'agUnitPublishedPdfFile',[u,i,asset],sessionHash)).base64,raw.toString('base64'));
+ await assert.rejects(rt.read(d,'agUnitPublishedPdfFile',[i,i,asset],sessionHash),/not found/);
+ assert.equal(reads,1);
+ const race=createDirectorRuntime(tx,{async get(k){const b=await binding.get(k);withdraw=true;return b;}});
+ await assert.rejects(race.read(d,'agUnitPublishedPdfFile',[u,i,asset],sessionHash),e=>e.status===404);
+ withdraw=false;const relink=createDirectorRuntime(tx,{async get(k){const b=await binding.get(k);revoke=true;return b;}});
+ await assert.rejects(relink.read(d,'agUnitPublishedPdfFile',[u,i,asset],sessionHash),/not found/);
+});
+
+test('director manual file requires its own session, exact manifest, and rechecks after private read',async()=>{
+ const {createDirectorRuntime}=await import('./original-director-runtime.mjs');
+ const d='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',u='cccccccc-cccc-4ccc-8ccc-cccccccccccc',id='dddddddd-dddd-4ddd-8ddd-dddddddddddd',g='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',m='ffffffff-ffff-4fff-8fff-ffffffffffff',h='b'.repeat(64);
+ const raw=Buffer.from('%PDF-1.4 synthetic file\n%%EOF'),sha=createHash('sha256').update(raw).digest('hex'),key='groups/'+g+'/units/'+u+'/manual/'+id+'/report/'+sha+'.pdf';
+ let valid=true,reads=0,wrong=false;
+ const tx=async(sub,fn)=>fn(async(sql,args)=>{
+  assert.equal(sub,d);assert.equal(args[0],'manual_file');const p=JSON.parse(args[1]);
+  if(!valid||p.sessionHash!==h)throw Object.assign(Error('revoked'),{code:'42501'});
+  if(p.id!==u||p.kind!=='report'||p.recordId!==id)throw Object.assign(Error('hidden'),{code:'P0002'});
+  return {rows:[{result:{ok:true,id,unitId:u,groupId:g,mediaId:m,kind:'report',filename:'qa.pdf',mime:'application/pdf',size:raw.length,sha256:sha,objectKey:wrong?'wrong':key}}]};
+ });
+ const obj=()=>({key,size:raw.length,httpMetadata:{contentType:'application/pdf'},arrayBuffer:async()=>Uint8Array.from(raw).buffer});
+ const rt=createDirectorRuntime(tx,{get:async k=>{assert.equal(k,key);reads++;return obj();}});
+ await assert.rejects(rt.read(d,'agGetFile',['report',u,id]),e=>e.status===403);
+ await assert.rejects(rt.read(d,'agGetFile',['evidence',u,id],h),/hidden/);
+ await assert.rejects(rt.read(d,'agGetFile',['report',g,id],h),/hidden/);
+ assert.deepEqual(await rt.read(d,'agGetFile',['report',u,id],h),{ok:true,fileName:'qa.pdf',mimeType:'application/pdf',base64:raw.toString('base64')});
+ wrong=true;await assert.rejects(rt.read(d,'agGetFile',['report',u,id],h),e=>e.status===503);assert.equal(reads,1);
+ wrong=false;
+ const race=createDirectorRuntime(tx,{get:async()=>{valid=false;return obj();}});
+ await assert.rejects(race.read(d,'agGetFile',['report',u,id],h),/revoked/);
 });

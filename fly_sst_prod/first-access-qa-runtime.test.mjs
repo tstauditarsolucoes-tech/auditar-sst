@@ -86,3 +86,25 @@ test('QA page clearly says fictional homologation accounts, preserves production
  assert.equal(qa.headers['Content-Security-Policy'],prod.headers['Content-Security-Policy']);
  assert.ok(!qa.body.includes(emails[0]));assert.ok(!qa.body.includes(rows[0].emailDigest));
 });
+
+test('director first access only with QA gates; existing clients and CIPA retain priority; accept uses director-specific function',async()=>{
+ const flags={FLY_APP_NAME:app,SST_ENVIRONMENT:'homologacao',SST_FIRST_ACCESS_STAGE:'true',SST_CLIENT_INVITE_QA:'true',SST_CIPA_MEMBER_INVITE_QA:'true',SST_ORIGINAL_FULL_PANEL_QA:'true',SST_DIRECTOR_INVITE_QA:'true'};
+ assert.deepEqual(firstAccessConfiguration(flags,app),{clientInvites:true,cipaMemberInvites:true,directorInvites:true});
+ for(const bad of [{...flags,SST_CLIENT_INVITE_QA:'false'},{...flags,SST_ORIGINAL_FULL_PANEL_QA:'false'},{...flags,FLY_APP_NAME:'auditar-sst-prod'}])assert.throws(()=>firstAccessConfiguration(bad,app),/first_access_not_configured/);
+ const sub=rows[0].subject,seen=[];let client=false,cipa=false,missing=false;
+ const handle=createFirstAccessStage({baseUrl,origin,clientInvites:true,cipaMemberInvites:true,directorInvites:true,limitLogin:async()=>true,
+  transaction:async(s,fn)=>fn(async(sql,args)=>{seen.push({s,sql});let result;
+   if(sql.includes('account_status'))result={registered:false};
+   else if(sql.includes("'pending'")){
+    const available=sql.includes('original_client')?client:sql.includes('cipa_member')?cipa:!missing&&!client&&!cipa;
+    result={ok:true,available,name:'Diretor QA',subject:sub};
+   }else if(sql.includes("'accept'")){assert.equal(s,sub);result={ok:true,accepted:true};}
+   else throw Error('unexpected SQL');
+   return {rows:[{result}]};
+  }),fetcher:async()=>Response.json({success:true})});
+ const go=()=>handle(new Request(origin+'/api/v1/auth/first-access/set-password',{method:'POST',headers:{'content-type':'application/json',origin},body:JSON.stringify({email:emails[0],otp:'123456',password:'synthetic-pass-123'})}));
+ assert.deepEqual(await(await go()).json(),{ok:true,accepted:true});assert.ok(seen.at(-1).sql.includes('original_director_v1'));
+ client=true;assert.equal((await go()).status,200);assert.ok(seen.at(-1).sql.includes('original_client_invite_v1'));
+ client=false;cipa=true;assert.equal((await go()).status,200);assert.ok(seen.at(-1).sql.includes('cipa_member_invite_v1'));
+ cipa=false;missing=true;assert.equal((await go()).status,403);
+});

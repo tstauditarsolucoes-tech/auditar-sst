@@ -28,7 +28,7 @@ export async function productionDatabaseState(env,Pool){
   const {transaction}=createSstDatabase(pool);
   const result=await transaction('',async q=>(await q(`
    SELECT current_database()='neondb' AS database_ok,
-    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1','cipa_member_invites_v1'))=91 AS tables_ok,
+    (SELECT count(*) FROM pg_class WHERE relnamespace=to_regnamespace('auditar_sst') AND relkind IN ('r','p') AND relname NOT IN ('original_panel_config_v1','original_client_invites_v1','original_management_records_v1','technical_documents_v1','technical_document_media_v1','cipa_member_invites_v1','original_group_manual_records_v1','original_group_manual_media_v1','original_director_access_v1','original_director_sessions_v1'))=91 AS tables_ok,
     ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
       AND oid NOT IN (coalesce(to_regprocedure('auditar_sst.original_publication_time_v1(text)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.original_publication_projection_v1(uuid,text,bigint)')::oid,0::oid),
@@ -38,6 +38,9 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_group_manual_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_admin_published_media_v1(uuid,uuid,text,text,uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=149
      OR ((SELECT count(*) FROM pg_proc WHERE pronamespace=to_regnamespace('auditar_sst')
@@ -49,6 +52,9 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_group_manual_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_admin_published_media_v1(uuid,uuid,text,text,uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=150
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL)
@@ -61,6 +67,9 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_group_manual_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_admin_published_media_v1(uuid,uuid,text,text,uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=151
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
@@ -74,6 +83,9 @@ export async function productionDatabaseState(env,Pool){
        coalesce(to_regprocedure('auditar_sst.original_management_record_v1(text,uuid,jsonb)')::oid,0::oid),coalesce(to_regprocedure('auditar_sst.treatment_inbox_v1(uuid)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.technical_document_v1(text,uuid,jsonb)')::oid,0::oid),
        coalesce(to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_group_manual_v1(text,jsonb)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_admin_published_media_v1(uuid,uuid,text,text,uuid)')::oid,0::oid),
+       coalesce(to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')::oid,0::oid),
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_v1(uuid,text,text,uuid,text,text,integer,text)')::oid,0::oid) ELSE 0::oid END,
        CASE WHEN ${APP==='auditar-sst-qa'} THEN coalesce(to_regprocedure('auditar_sst.r2_primary_internal_restore_v1(uuid,text,text,uuid,bytea)')::oid,0::oid) ELSE 0::oid END))=152
          AND to_regprocedure('auditar_sst.original_client_permissions_edit_v1(uuid,jsonb)') IS NOT NULL
@@ -127,9 +139,39 @@ export async function productionDatabaseState(env,Pool){
        FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)')),false)
       AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.cipa_member_invites_v1'),'SELECT,INSERT,UPDATE,DELETE')
       AND NOT has_table_privilege('public',to_regclass('auditar_sst.cipa_member_invites_v1'),'SELECT,INSERT,UPDATE,DELETE')
-     ELSE false END) AS cipa_member_invite_ok
+     ELSE false END) AS cipa_member_invite_ok,
+    -- Optional group manual records (20261228): both tables private, the function absent
+    -- (never applied, or rolled back with the history kept) or present and API-only.
+    (CASE WHEN to_regclass('auditar_sst.original_group_manual_records_v1') IS NULL AND to_regclass('auditar_sst.original_group_manual_media_v1') IS NULL
+       AND to_regprocedure('auditar_sst.original_group_manual_v1(text,jsonb)') IS NULL THEN true
+     WHEN to_regclass('auditar_sst.original_group_manual_records_v1') IS NOT NULL AND to_regclass('auditar_sst.original_group_manual_media_v1') IS NOT NULL THEN
+      (to_regprocedure('auditar_sst.original_group_manual_v1(text,jsonb)') IS NULL OR
+       coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE')
+        FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.original_group_manual_v1(text,jsonb)')),false))
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_group_manual_records_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_group_manual_records_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_group_manual_media_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_group_manual_media_v1'),'SELECT,INSERT,UPDATE,DELETE')
+     ELSE false END) AS group_manual_ok,
+    -- Optional ADM read of published app media (20261228): absent, or present and API-only.
+    (CASE WHEN to_regprocedure('auditar_sst.original_admin_published_media_v1(uuid,uuid,text,text,uuid)') IS NULL THEN true
+     ELSE coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE')
+       FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.original_admin_published_media_v1(uuid,uuid,text,text,uuid)')),false) END) AS admin_published_media_ok,
+    -- Optional director access: both tables absent, or both private with
+    -- API-only SECURITY DEFINER function (rollback may retain history).
+    (CASE WHEN to_regclass('auditar_sst.original_director_access_v1') IS NULL AND to_regclass('auditar_sst.original_director_sessions_v1') IS NULL
+      AND to_regprocedure('auditar_sst.original_director_v1(text,jsonb)') IS NULL THEN true
+     WHEN to_regclass('auditar_sst.original_director_access_v1') IS NOT NULL AND to_regclass('auditar_sst.original_director_sessions_v1') IS NOT NULL THEN
+      (to_regprocedure('auditar_sst.original_director_v1(text,jsonb)') IS NULL OR
+       coalesce((SELECT prosecdef AND has_function_privilege(current_user,oid,'EXECUTE') AND NOT has_function_privilege('public',oid,'EXECUTE')
+        FROM pg_proc WHERE oid=to_regprocedure('auditar_sst.original_director_v1(text,jsonb)')),false))
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_director_access_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_director_access_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege(current_user,to_regclass('auditar_sst.original_director_sessions_v1'),'SELECT,INSERT,UPDATE,DELETE')
+      AND NOT has_table_privilege('public',to_regclass('auditar_sst.original_director_sessions_v1'),'SELECT,INSERT,UPDATE,DELETE')
+     ELSE false END) AS director_access_ok
   `)).rows[0]);
-  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok','cipa_member_invite_ok'].every(k=>result?.[k]===true))return 'blocked';
+  if(!['database_ok','tables_ok','functions_ok','panel_config_ok','client_invite_ok','management_ok','technical_documents_ok','cipa_member_invite_ok','group_manual_ok','admin_published_media_ok','director_access_ok'].every(k=>result?.[k]===true))return 'blocked';
   if(env.SST_TECH_WEB_ENROLL_STAGE==='true'){
    const grant=await transaction('',async q=>(await q(`
     SELECT coalesce((SELECT prosecdef

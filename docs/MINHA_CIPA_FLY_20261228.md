@@ -138,6 +138,27 @@ Interruptores de homologação: `SST_CIPA_MEMBER_QA`, `SST_CIPA_MEMBER_WRITE_QA`
   - o endereço do Fly e a página de primeiro acesso estão no binário.
   - Artefato: `android-minha-cipa-flyqa-assinado` (14 dias).
 
+## Gestão pelo técnico nos apps Android e Windows
+
+- Os apps nativos de homologação do técnico já tinham a tela *Consultar Minha CIPA*. Ela
+  entra pela mesma integração QA (`patch_neon_original_entry_qa_v1`).
+- O patch agora roda também com `--staff-only`: só a sessão do técnico, a tela de
+  consulta e o teste.
+  - Com isso entram Novo mandato, Convidar integrante e a lista de convites, como na
+    Web.
+  - A entrada e o login nativos não mudam.
+- `build-sst-native-fly-qa.yml`:
+  - aplica o patch depois dos documentos técnicos;
+  - roda `sst_minha_cipa_fly_v1_test.dart`;
+  - liga `SST_CIPA_MEMBER_INVITE_QA=true` nas compilações Android e Windows (debug e
+    release).
+- Execução 52430011414 (branch `qa/sst-native-fly-20261228`, commit `8d658add`): sucesso.
+  - O patch aplicou nos dois apps, sem erro de análise.
+  - O teste da Minha CIPA passou no Android e no Windows (3 de 3 em cada).
+  - APK release assinado, com a impressão digital conferida.
+  - Artefatos: `android-flyqa-release-assinado` e `windows-flyqa-release-completo` (mais as
+    versões de depuração).
+
 ## Roteiro de teste (homologação)
 
 1. Entrar no Auditar SST Web com o técnico, na empresa **QA FICTÍCIA A**:

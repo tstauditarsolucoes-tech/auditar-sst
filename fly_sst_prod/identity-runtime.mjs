@@ -119,7 +119,8 @@ export function createProductionIdentityCandidate({env,Pool,jose,trustedClientIp
   const firstAccess=firstAccessConfig?createFirstAccessStage({baseUrl:AUTH_BASE,origin:ORIGIN,...firstAccessConfig,transaction,limitLogin,fetcher}):null;
   // QA only: the complete original panel uses the same pool, Neon Auth adapter and login limiter.
   const fullPanelApi=fullPanelEnabled(env,APP)?createFullPanelApi({origin:ORIGIN,transaction,auth,jose,limitLogin,
-   createMedia:allowClientMedia?options=>createClientPanelStage({...options,mediaOptions:{env,binding:mediaBinding}}):null}):null;
+   createMedia:allowClientMedia?options=>createClientPanelStage({...options,mediaOptions:{env,binding:mediaBinding}}):null,
+   groupManualBinding:allowClientMedia&&env.SST_MEDIA_STAGE==='true'?mediaBinding:null,directorEnabled:firstAccessConfig?.directorInvites===true}):null;
   const cipaStaffConfig=cipaStaffConfiguration(env,APP);
   const cipaStaff=cipaStaffConfig?createFlyCipaStaff({verify:auth.verify,transaction,origin:ORIGIN,...cipaStaffConfig}):null;
   const technicalDocumentsConfig=technicalDocumentsConfiguration(env,APP);

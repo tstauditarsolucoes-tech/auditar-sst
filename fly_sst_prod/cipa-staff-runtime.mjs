@@ -20,6 +20,8 @@ const UUID='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const mandateSave=new RegExp('^('+UUID+')/mandates/('+UUID+')$');
 const inviteList=new RegExp('^('+UUID+')/mandates/('+UUID+')/member-invites$');
 const inviteCancel=new RegExp('^('+UUID+')/member-invites/('+UUID+')/cancel$');
+// 20261229: the technician ends the access of a member of that mandate.
+const memberRevoke=new RegExp('^('+UUID+')/mandates/('+UUID+')/members/('+UUID+')/revoke$');
 function localRoute(path){
  let m=mandateSave.exec(path);
  if(m)return {company:m[1],mandate:m[2],local:'mandate',method:'PUT',tail:'mandates/'+m[2]};
@@ -27,6 +29,8 @@ function localRoute(path){
  if(m)return {company:m[1],mandate:m[2],local:'invites',method:'GET',alternate:'POST'};
  m=inviteCancel.exec(path);
  if(m)return {company:m[1],invite:m[2],local:'cancel',method:'POST'};
+ m=memberRevoke.exec(path);
+ if(m)return {company:m[1],mandate:m[2],member:m[3],local:'revoke',method:'POST'};
  return null;
 }
 const route=path=>localRoute(path)??cipaStaffHostedRoute(path);
@@ -92,20 +96,20 @@ export function createFlyCipaStaff({verify,transaction,origin,allowWrite=false,a
    else{
     const read=await readJson(request,INVITE_BODY);
     if(read.error)return fail(read.error,read.error===413?'payload_too_large':'invalid_invitation');
-    if(r.local==='cancel'){
+    if(r.local==='cancel'||r.local==='revoke'){
      if(!read.value||typeof read.value!=='object'||Array.isArray(read.value)||Object.keys(read.value).length)return fail(400,'invalid_invitation');
-     payload={id:r.invite};
+     payload=r.local==='cancel'?{id:r.invite}:{mandateId:r.mandate,id:r.member};
     }else{
      if(!validInvite(read.value))return fail(400,'invalid_invitation');
      payload={mandateId:r.mandate,...Object.fromEntries(INVITE_FIELDS.map(k=>[k,read.value[k]]))};
     }
    }
-   const mode=request.method==='GET'?'list':r.local==='cancel'?'cancel':'save';
+   const mode=request.method==='GET'?'list':r.local==='cancel'||r.local==='revoke'?r.local:'save';
    try{
     const result=await staffScoped(subject,async q=>(await q('SELECT auditar_sst.cipa_member_invite_v1($2,$1::uuid,$3::jsonb) AS result',[r.company,mode,JSON.stringify(payload)])).rows[0]?.result);
     return result?.ok===true?Response.json(result,{status:200,headers}):fail(503,'central_unavailable');
    }catch(e){
-    return e?.code==='42501'?fail(403,'forbidden'):e?.code==='23505'?fail(409,'invitation_conflict'):e?.code==='22023'?fail(400,'invalid_invitation'):fail(503,'central_unavailable');
+    return e?.code==='42501'?fail(403,'forbidden'):e?.code==='23505'?fail(409,r.local==='revoke'?'member_unavailable':'invitation_conflict'):e?.code==='22023'?fail(400,'invalid_invitation'):fail(503,'central_unavailable');
    }
   }
   try{

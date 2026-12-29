@@ -28,13 +28,14 @@ function validatedBindings(rows){
 export function firstAccessConfiguration(env,app){
  // QA client invitations (20261228): the allowlist is the pending invitation
  // registered by a global admin in the database, never a request field.
- const invites=env.SST_CLIENT_INVITE_QA,members=env.SST_CIPA_MEMBER_INVITE_QA;
+ const invites=env.SST_CLIENT_INVITE_QA,members=env.SST_CIPA_MEMBER_INVITE_QA,directors=env.SST_DIRECTOR_INVITE_QA;
  // Minha CIPA invitations (20261228) only extend the client invitation mode.
+ if(directors!==undefined&&(directors!=='true'||invites!=='true'||env.SST_ORIGINAL_FULL_PANEL_QA!=='true'))throw Error('first_access_not_configured');
  if(members!==undefined&&(members!=='true'||invites!=='true'))throw Error('first_access_not_configured');
  if(invites!==undefined){
   if(invites!=='true'||app!==QA_APP||env.FLY_APP_NAME!==QA_APP||env.SST_ENVIRONMENT!=='homologacao'||env.SST_FIRST_ACCESS_STAGE!=='true'||
      env.SST_FIRST_ACCESS_QA_BINDINGS!==undefined||env.SST_FIRST_ACCESS_EMAIL_SHA256!==undefined||env.SST_FIRST_ACCESS_SUBJECT!==undefined)throw Error('first_access_not_configured');
-  return members==='true'?{clientInvites:true,cipaMemberInvites:true}:{clientInvites:true};
+  return {clientInvites:true,...(members==='true'?{cipaMemberInvites:true}:{}),...(directors==='true'?{directorInvites:true}:{})};
  }
  const qa=env.SST_FIRST_ACCESS_QA_BINDINGS;
  if(qa!==undefined){
@@ -46,13 +47,14 @@ export function firstAccessConfiguration(env,app){
  }
  return env.SST_FIRST_ACCESS_STAGE==='true'?{emailDigest:env.SST_FIRST_ACCESS_EMAIL_SHA256,subject:env.SST_FIRST_ACCESS_SUBJECT}:null;
 }
-export function createFirstAccessStage({baseUrl,origin,emailDigest,subject,qaBindings,clientInvites=false,cipaMemberInvites=false,transaction,limitLogin,fetcher=fetch}){
+export function createFirstAccessStage({baseUrl,origin,emailDigest,subject,qaBindings,clientInvites=false,cipaMemberInvites=false,directorInvites=false,transaction,limitLogin,fetcher=fetch}){
  const base=new URL(baseUrl);
  if(base.protocol!=='https:'||base.username||base.password||base.search||base.hash||
     typeof transaction!=='function'||typeof limitLogin!=='function')throw Error('first_access_not_configured');
  if(qaBindings!==undefined&&(origin!==QA_ORIGIN||emailDigest!==undefined||subject!==undefined))throw Error('first_access_not_configured');
  if(clientInvites!==false&&(clientInvites!==true||origin!==QA_ORIGIN||qaBindings!==undefined||emailDigest!==undefined||subject!==undefined))throw Error('first_access_not_configured');
  if(cipaMemberInvites!==false&&(cipaMemberInvites!==true||clientInvites!==true))throw Error('first_access_not_configured');
+ if(directorInvites!==false&&(directorInvites!==true||clientInvites!==true))throw Error('first_access_not_configured');
  const expected=clientInvites?[]:validatedBindings(qaBindings??[{emailDigest,subject}]).map(row=>({digest:Buffer.from(row.emailDigest,'hex'),subject:row.subject}));
  // One provider call: fixed path, our origin, bounded response, nothing forwarded.
  const provider=async(path,payload)=>{
@@ -68,14 +70,24 @@ export function createFirstAccessStage({baseUrl,origin,emailDigest,subject,qaBin
  // A pending client invitation comes first; a Minha CIPA invitation only
  // when that flag is on. The kind decides which function accepts it.
  const pendingInvite=async email=>{
+  const candidates=[];
   const client=await lookup("SELECT auditar_sst.original_client_invite_v1('pending',NULL,$1::jsonb) AS result",email);
-  if(client?.ok===true&&client.available===true||!cipaMemberInvites)return client&&typeof client==='object'?{...client,kind:'client'}:client;
-  const member=await lookup("SELECT auditar_sst.cipa_member_invite_v1('pending',NULL,$1::jsonb) AS result",email);
-  return member?.ok===true&&member.available===true?{...member,kind:'cipa'}:client;
+  if(client?.ok===true&&client.available===true)candidates.push({...client,kind:'client'});
+  if(cipaMemberInvites){
+   const member=await lookup("SELECT auditar_sst.cipa_member_invite_v1('pending',NULL,$1::jsonb) AS result",email);
+   if(member?.ok===true&&member.available===true)candidates.push({...member,kind:'cipa'});
+  }
+  if(directorInvites){
+   let director;try{director=await lookup("SELECT auditar_sst.original_director_v1('pending',$1::jsonb) AS result",email);}catch(e){if(e?.code!=='42883')throw e;}
+   if(director?.ok===true&&director.available===true)candidates.push({...director,kind:'director'});
+  }
+  return candidates.length===1?candidates[0]:{ok:true,available:false};
  };
+
  const acceptInvite={
   client:"SELECT auditar_sst.original_client_invite_v1('accept',NULL,NULL) AS result",
-  cipa:"SELECT auditar_sst.cipa_member_invite_v1('accept',NULL,NULL) AS result"
+  cipa:"SELECT auditar_sst.cipa_member_invite_v1('accept',NULL,NULL) AS result",
+  director:"SELECT auditar_sst.original_director_v1('accept','{}'::jsonb) AS result"
  };
  const payloadFor=(op,email,body)=>({email,...(op.provider==='email-otp/send-verification-otp'?{type:'email-verification'}:{}),...(op.fields.includes('otp')?{otp:body.otp}:{}),...(op.fields.includes('password')?{password:body.password}:{})});
  const formatError=(op,body)=>op.fields.includes('otp')&&!/^\d{6,10}$/.test(body.otp)?fail(400,'invalid_code'):
@@ -84,7 +96,7 @@ export function createFirstAccessStage({baseUrl,origin,emailDigest,subject,qaBin
  // account is created on step 1 with a random password the client replaces.
  const inviteFlow=async(req,op,body,email)=>{
   let found;
-  try{found=await pendingInvite(email);}catch{return fail(503,'provider_unavailable');}
+  try{if(await limitLogin({request:req,email})!==true)return fail(429,'too_many_attempts');found=await pendingInvite(email);}catch{return fail(503,'provider_unavailable');}
   if(found?.ok!==true||found.available!==true||!Object.hasOwn(acceptInvite,found.kind))return fail(403,'first_access_unavailable');
   const kind=found.kind;
   const bad=formatError(op,body);if(bad)return bad;
@@ -95,7 +107,6 @@ export function createFirstAccessStage({baseUrl,origin,emailDigest,subject,qaBin
     if(!SUBJECT.test(subject))return fail(503,'provider_unavailable');
     if((await accountStatus(subject))?.registered!==false)return fail(403,'first_access_unavailable');
    }
-   if(await limitLogin({request:req,email})!==true)return fail(429,'too_many_attempts');
    if(subject===null){
     const created=await provider('sign-up/email',{email,name:typeof found.name==='string'?found.name:email,password:randomBytes(32).toString('base64url')});
     if(!created.data||String(created.data.user?.email??'').toLowerCase()!==email)return fail(503,'provider_unavailable');
