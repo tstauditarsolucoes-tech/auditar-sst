@@ -8,11 +8,13 @@ const env={FLY_APP_NAME:'auditar-sst-qa',SST_ENVIRONMENT:'homologacao',SST_CIPA_
 const req=(tail,{method='GET',data,raw,token='qa.qa.qa',headers={}}={})=>new Request(origin+CIPA_STAFF_PREFIX+c+'/'+tail,
  {method,headers:{authorization:'Bearer '+token,...(data||raw?{'content-type':'application/json'}:{}),...headers},...(data?{body:JSON.stringify(data)}:raw?{body:raw}:{})});
 const body={email:'maria@empresa.com',workerId:'w-1',role:'Titular',representation:'Empregados',jobTitle:'Operadora'};
-function setup({allowWrite=true,allowInvites=true,denied=false,error=null}={}){
+function setup({allowWrite=true,allowInvites=true,denied=false,error=null,syncError=null}={}){
  const calls=[];
  const transaction=async(subject,fn)=>fn(async(sql,args)=>{
   calls.push({subject,sql,args});
+  if(/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) cipa_member_link_sync$/.test(sql))return {rows:[]};
   assert.equal(subject,'qa-staff');assert.equal(args[0],c);
+  if(sql.includes('cipa_member_invite_v1')&&args[1]==='sync'){if(syncError)throw Object.assign(Error('x'),{code:syncError});return {rows:[{result:{ok:true,mandateId:m,status:'active'}}]};}
   if(sql.includes('cipa_staff_overview_v1')){if(denied)throw Object.assign(Error('forbidden'),{code:'42501'});return {rows:[{result:{ok:true,elections:[],mandateLinks:[]}}]};}
   if(sql.includes('cipa_member_invite_v1')){
    if(error)throw Object.assign(Error('x'),{code:error});
@@ -117,4 +119,21 @@ test('the technician ends a member access: closed empty body, mandate and member
  assert.equal((await setup({denied:true}).h(req(path,{method:'POST',data:{}}))).status,403);
  assert.equal((await setup({allowInvites:false}).h(req(path,{method:'POST',data:{}}))).status,503);
  assert.equal((await setup({allowInvites:true,allowWrite:false}).h(req(path,{method:'POST',data:{}}))).status,503);
+});
+
+test('a saved mandate brings the member links along in the same transaction; an older central keeps the save',async()=>{
+ const data={baseVersion:1,establishmentKey:'matriz',title:'CIPA 2027',startsOn:'2027-01-01',endsOn:'2027-06-30',status:'ended',notes:''};
+ let a=setup();
+ assert.equal((await a.h(req('mandates/'+m,{method:'PUT',data}))).status,200);
+ const order=a.calls.map(x=>x.sql.includes('cipa_staff_overview_v1')?'scope':x.sql.includes('cipa_mandates_v1')?'save':x.sql.includes('cipa_member_invite_v1')?'sync:'+x.args[1]:x.sql);
+ assert.deepEqual(order,['scope','save','SAVEPOINT cipa_member_link_sync','sync:sync','RELEASE SAVEPOINT cipa_member_link_sync']);
+ assert.deepEqual(JSON.parse(a.calls[3].args[2]),{mandateId:m});
+ a=setup({syncError:'22023'});
+ assert.equal((await a.h(req('mandates/'+m,{method:'PUT',data}))).status,200);
+ assert.ok(a.calls.some(x=>x.sql==='ROLLBACK TO SAVEPOINT cipa_member_link_sync'));
+ a=setup({syncError:'42501'});
+ assert.equal((await a.h(req('mandates/'+m,{method:'PUT',data}))).status,403);
+ a=setup({allowInvites:false});
+ assert.equal((await a.h(req('mandates/'+m,{method:'PUT',data}))).status,200);
+ assert.equal(a.calls.some(x=>x.sql.includes('cipa_member_invite_v1')||x.sql.includes('SAVEPOINT')),false);
 });

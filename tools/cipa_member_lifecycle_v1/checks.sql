@@ -172,6 +172,34 @@ INSERT INTO auditar_sst.device_records(company_id,table_name,record_id,deleted,p
 SELECT pg_temp.as_(:'ADM');
 SELECT pg_temp.expect(format($$SELECT pg_temp.ci('save',%L,pg_temp.inv('maria@qa.test','w-1','Titular','Empregados',%L))$$,:'B',:'MB'),'23505');
 
+-- 8. The member links follow a saved mandate (the server calls sync right after
+-- saving it): shorter period, extension in force, ended mandate.
+SELECT pg_temp.as_('');
+SELECT pg_temp.expect(format($$SELECT pg_temp.ci('sync',%L,%L)$$,:'A',jsonb_build_object('mandateId',:'MA2')),'42501');
+SELECT pg_temp.as_(:'T1');
+SELECT pg_temp.expect(format($$SELECT pg_temp.ci('sync',%L,%L)$$,:'A',jsonb_build_object('mandateId',:'MA2','x',1)),'22023');
+SELECT pg_temp.ok(pg_temp.ci('sync',:'A',jsonb_build_object('mandateId','5a000000-0000-4000-8000-0000000000ff'))->>'ok'='true','unknown mandate is a no-op');
+UPDATE auditar_sst.cipa_mandates_v1 SET ends_on=(now() AT TIME ZONE 'America/Fortaleza')::date+100 WHERE company_id=:'A' AND id=:'MA2';
+SELECT pg_temp.ci('sync',:'A',jsonb_build_object('mandateId',:'MA2'));
+SELECT pg_temp.ok((SELECT l.ends_on=(now() AT TIME ZONE 'America/Fortaleza')::date+100 FROM auditar_sst.cipa_member_links l JOIN auditar_sst.identities i ON i.id=l.identity_id
+ WHERE i.auth_subject=:'U3' AND l.mandate_id=:'MA2'),'link shrinks with the mandate');
+UPDATE auditar_sst.cipa_mandates_v1 SET ends_on=(now() AT TIME ZONE 'America/Fortaleza')::date+400 WHERE company_id=:'A' AND id=:'MA2';
+SELECT pg_temp.ci('sync',:'A',jsonb_build_object('mandateId',:'MA2'));
+SELECT pg_temp.ok((SELECT l.ends_on=(now() AT TIME ZONE 'America/Fortaleza')::date+400 AND l.active FROM auditar_sst.cipa_member_links l JOIN auditar_sst.identities i ON i.id=l.identity_id
+ WHERE i.auth_subject=:'U3' AND l.mandate_id=:'MA2'),'link follows the extension');
+SELECT pg_temp.ok(pg_temp.access(:'A',:'MA2','maria@qa.test')='revoked','revoked link stays closed');
+-- A link followed by a later link of the same person (renewal) is never extended.
+UPDATE auditar_sst.cipa_mandates_v1 SET ends_on=(now() AT TIME ZONE 'America/Fortaleza')::date+400 WHERE company_id=:'A' AND id=:'MA';
+SELECT pg_temp.ci('sync',:'A',jsonb_build_object('mandateId',:'MA'));
+SELECT pg_temp.ok((SELECT l.ends_on=(SELECT starts_on-1 FROM auditar_sst.cipa_mandates_v1 WHERE company_id=:'A' AND id=:'MA2')
+ FROM auditar_sst.cipa_member_links l JOIN auditar_sst.identities i ON i.id=l.identity_id WHERE i.auth_subject=:'U3' AND l.mandate_id=:'MA'),'superseded link not extended');
+-- An ended mandate closes the remaining links now.
+UPDATE auditar_sst.cipa_mandates_v1 SET status='ended',ends_on=(now() AT TIME ZONE 'America/Fortaleza')::date WHERE company_id=:'A' AND id=:'MA2';
+SELECT pg_temp.ci('sync',:'A',jsonb_build_object('mandateId',:'MA2'));
+SELECT pg_temp.ok(pg_temp.access(:'A',:'MA2','ana@qa.test')='ended','ended mandate closes the link');
+SELECT pg_temp.as_(:'U3');
+SELECT pg_temp.expect('SELECT auditar_sst.cipa_member_scope()','42501');
+
 -- 7. Rollback restores the previous function and keeps every record; reapply works.
 \ir ../../central_neon/migrations/20261229-cipa-member-access-lifecycle-rollback.sql
 SELECT pg_temp.as_(:'T1');
@@ -183,5 +211,5 @@ SELECT pg_temp.ok(has_function_privilege('auditar_sst_api','auditar_sst.cipa_mem
 SELECT pg_temp.ok(has_function_privilege('auditar_sst_api','auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)','EXECUTE')
  AND NOT has_function_privilege('public','auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)','EXECUTE')
  AND (SELECT prosecdef FROM pg_proc WHERE oid='auditar_sst.cipa_member_invite_v1(text,uuid,jsonb)'::regprocedure),'grants after reapply');
-SELECT pg_temp.ok(pg_temp.access(:'A',:'MA2','ana@qa.test')='active' AND pg_temp.access(:'A',:'MA2','maria@qa.test')='revoked','reapplied');
+SELECT pg_temp.ok(pg_temp.access(:'A',:'MA2','ana@qa.test')='ended' AND pg_temp.access(:'A',:'MA2','maria@qa.test')='revoked','reapplied');
 SELECT 'lifecycle checks ok' AS result;

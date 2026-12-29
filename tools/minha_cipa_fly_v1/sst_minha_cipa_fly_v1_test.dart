@@ -82,6 +82,23 @@ void main(){
   await expectLater(auth.cipaEndMemberAccess('outra-empresa',mandateId:mandate,memberId:invite,confirmed:true),throwsA(isA<CentralSyncException>()));
   expect(sent.length,before);
  });
+ test('the technician ends the active mandate with its own data, never later than today',()async{
+  final row=<String,dynamic>{'id':mandate,'title':'CIPA 2027','starts_on':'2027-01-01','ends_on':'2027-12-31','status':'active','revision':3,'establishment_key':'matriz','notes':'Posse em janeiro','election_id':null};
+  final m=await auth.cipaEndMandate('local-company',mandate:row,today:'2027-06-30',confirmed:true);
+  expect(m['status'],'ended');
+  expect(sent.last[1],'/api/v1/cipa/staff/companies/$company/mandates/$mandate');
+  expect(jsonDecode(sent.last[2]!),{'baseVersion':3,'establishmentKey':'matriz','title':'CIPA 2027','startsOn':'2027-01-01','endsOn':'2027-06-30','status':'ended','notes':'Posse em janeiro'});
+  await auth.cipaEndMandate('local-company',mandate:{...row,'ends_on':'2027-03-31','election_id':invite},today:'2027-06-30',confirmed:true);
+  expect(jsonDecode(sent.last[2]!)['endsOn'],'2027-03-31');
+  expect(jsonDecode(sent.last[2]!)['electionId'],invite);
+  final before=sent.length;
+  await expectLater(auth.cipaEndMandate('local-company',mandate:row,today:'2027-06-30',confirmed:false),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMandate('local-company',mandate:{...row,'status':'ended'},today:'2027-06-30',confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMandate('local-company',mandate:row,today:'2026-12-31',confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMandate('local-company',mandate:{...row,'revision':'3'},today:'2027-06-30',confirmed:true),throwsA(isA<CentralSyncException>()));
+  await expectLater(auth.cipaEndMandate('outra-empresa',mandate:row,today:'2027-06-30',confirmed:true),throwsA(isA<CentralSyncException>()));
+  expect(sent.length,before);
+ });
  test('a refused write keeps the server meaning',()async{
   await expectLater(auth.cipaCreateMandate('local-company',mandateId:invite,title:'CIPA',startsOn:'2027-01-01',endsOn:'2027-12-31',active:false,confirmed:true),
    throwsA(isA<CentralSyncException>().having((e)=>e.code,'code','operation_conflict')));

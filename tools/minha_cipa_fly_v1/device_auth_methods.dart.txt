@@ -56,3 +56,17 @@
     final r=await _cipaStaffCall(originalCompany,'POST','mandates/'+mandateId+'/members/'+memberId+'/revoke',const {});
     if(r['id']!=memberId||r['status']!='revoked')_denied('invalid_response');
   }
+  // 20261229: the technician ends the active mandate (ended, end date no later
+  // than today); the server brings the member links along in the same transaction.
+  Future<Map<String,dynamic>> cipaEndMandate(String originalCompany,{required Map<String,dynamic> mandate,required String today,required bool confirmed})async{
+    final id=mandate['id'],title=mandate['title'],start=mandate['starts_on'],end=mandate['ends_on'],revision=mandate['revision'],est=mandate['establishment_key'],notes=mandate['notes'],election=mandate['election_id'];
+    if(!confirmed||id is! String||!_companyUuid.hasMatch(id)||title is! String||title.trim().isEmpty||start is! String||end is! String||!_cipaDay(start)||!_cipaDay(end)||!_cipaDay(today)||
+       revision is! int||revision<1||est is! String||est.isEmpty||mandate['status']!='active'||DateTime.parse(today).isBefore(DateTime.parse(start)))_denied('invalid_request');
+    final last=DateTime.parse(end).isBefore(DateTime.parse(today))?end:today;
+    final data=<String,dynamic>{'baseVersion':revision,'establishmentKey':est,'title':title,'startsOn':start,'endsOn':last,'status':'ended','notes':notes is String?notes:''};
+    if(election is String&&election.isNotEmpty)data['electionId']=election;
+    final r=await _cipaStaffCall(originalCompany,'PUT','mandates/'+id,data);
+    final item=r['item'];
+    if(item is! Map<String,dynamic>||item['id']!=id||item['status']!='ended')_denied('invalid_response');
+    return Map.unmodifiable(item);
+  }
