@@ -94,7 +94,7 @@ export function createPanelActions({transaction,createMedia=null,groupManualBind
    catch(e){const m=['23505','22023','42501'].includes(e?.code)?inviteMessages[e?.message]:null;if(m)throw fail(m[0],m[1]);throw e?.code==='42883'?e:sqlFailure(e);}
   };
   if(manualGroupMethods.includes(method)&&(method!=='agGetFile'||groupManualBinding!==null||args.length===3))return createGroupManualActions({transaction,binding:groupManualBinding,fail,mapError:sqlFailure})({method,args,subject});
-  if(groupActionMethods.includes(method))return createGroupActions({transaction,fail,mapError:sqlFailure})({method,args,subject});
+  if(groupActionMethods.includes(method))return createGroupActions({transaction,fail,mapError:sqlFailure,binding:groupManualBinding})({method,args,subject});
   const [a,b,c3,d]=args;
   switch(method){
    case 'clientPortalAdminUsers':{
@@ -338,9 +338,17 @@ const GROUP_UI_JS=[
  ["res.counts.incidentsOpen||0","res.counts.incidentsOpen==null?'—':res.counts.incidentsOpen"],
  ["res.counts.requestsOpen||0","res.counts.requestsOpen==null?'—':res.counts.requestsOpen"],
  ["c[1]==='periodDone'?done:c[1]==='periodActs'?acts:u[c[1]]","c[1]==='periodDone'?null:c[1]==='periodActs'?(u.linked?acts:null):u[c[1]]"],
- ["call('clientPortalPublishedPdfList',[session,c.id],r=>{","call(c.agUnitId?'agUnitPublishedPdfList':'clientPortalPublishedPdfList',[session,c.agUnitId||c.id],r=>{"],
- ["note.textContent=r.items.length+' PDF(s) disponível(is)'+(r.limited?' • limite da consulta atingido':'');","note.textContent=r.items.length+' PDF(s) disponível(is)'+(r.limited?' • consulta parcial':'')+(r.appAvailable===false?' • PDFs do aplicativo continuam disponíveis no acesso do cliente autorizado; leitura pelo ADM do grupo ainda não integrada.':'');"],
- ["call('clientPortalPublishedPdfFile',[session,c.id,x.inspectionId,x.fileId],r=>{","call(c.agUnitId?'agUnitPublishedPdfFile':'clientPortalPublishedPdfFile',[session,c.agUnitId||c.id,x.inspectionId,x.fileId],r=>{"],
+ ["call('clientPortalPublishedPdfList',[session,c.id],r=>{","call(c.agUnitId?'agUnitPublishedPdfList':current?.user?.role==='admin'?'clientPortalAdminPublishedPdfList':'clientPortalPublishedPdfList',[session,c.agUnitId||c.id],r=>{"],
+ ["note.textContent=r.items.length+' PDF(s) disponível(is)'+(r.limited?' • limite da consulta atingido':'');","note.textContent=r.items.length+' PDF(s) disponível(is)'+(r.limited?' • consulta parcial':'')+(r.appAvailable===false?' • Consulta administrativa dos PDFs do aplicativo ainda indisponível neste ambiente.':'');"],
+ ["call('clientPortalPublishedPdfFile',[session,c.id,x.inspectionId,x.fileId],r=>{","call(c.agUnitId?'agUnitPublishedPdfFile':current?.user?.role==='admin'?'clientPortalAdminPublishedPdfFile':'clientPortalPublishedPdfFile',[session,c.agUnitId||c.id,x.inspectionId,x.fileId],r=>{"],
+ ["call('clientPortalReportPdf',[token,company.id,report.id],res=>{","call(company.agUnitId?'agGetPanelPdf':current?.user?.role==='admin'?'clientPortalAdminReportPdf':'clientPortalReportPdf',[token,company.agUnitId||company.id,report.id],res=>{"],
+ ["else{method='clientPortalReportPdf';args=[token,company.id,r.id];}","else{method=current?.user?.role==='admin'?'clientPortalAdminReportPdf':'clientPortalReportPdf';args=[token,company.id,r.id];}"],
+ ["if(v55EvidenceCache[key])return done(v55EvidenceCache[key]);const method=c&&c.agUnitId?'agPhotoEvidenceList':'clientPortalPhotoEvidenceList'","const admin=!!c?.agUnitId||current?.user?.role==='admin',session=token;if(!admin&&v55EvidenceCache[key])return done(v55EvidenceCache[key]);const method=c&&c.agUnitId?'agPhotoEvidenceList':admin?'clientPortalAdminPhotoEvidenceList':'clientPortalPhotoEvidenceList'"],
+ ["call(method,args,res=>{if(!res||!res.ok){setMessage(res&&res.message||'Não foi possível consultar as evidências.'","call(method,args,res=>{if(session!==token)return;if(!res||!res.ok){setMessage(res&&res.message||'Não foi possível consultar as evidências.'"],
+ ["v55EvidenceCache[key]=res.items||[];done(v55EvidenceCache[key]);","if(admin){if(res.limited)setMessage('Consulta parcial: até 120 fotografias publicadas por empresa.');return done(res.items||[]);}v55EvidenceCache[key]=res.items||[];done(v55EvidenceCache[key]);"],
+ ["const method=c&&c.agUnitId?'agPhotoEvidenceFile':'clientPortalPhotoEvidenceFile',args=","const session=token,method=c&&c.agUnitId?'agPhotoEvidenceFile':current?.user?.role==='admin'?'clientPortalAdminPhotoEvidenceFile':'clientPortalPhotoEvidenceFile',args="],
+ ["call(method,args,res=>{button.disabled=false;button.textContent='Abrir foto';","call(method,args,res=>{if(session!==token||!holder.isConnected)return;button.disabled=false;button.textContent='Abrir foto';"],
+ ["if(total){box.append(vButton('📷 Abrir Central de Evidências'","if(total||c.agUnitId||current?.user?.role==='admin'){box.append(vButton('📷 Abrir Central de Evidências'"],
  ["base.concat(scoped).forEach(([label,kind])=>toolbar.append(vButton(label,()=>{","base.concat(scoped).forEach(([label,kind])=>toolbar.append(vButton(label,()=>{if(!['central','group','editGroup','unit'].includes(kind))return setMessage('Esta função de cadastro manual, importação ou configuração de grupo ainda não está integrada à central.',true);"],
  ["Crie o primeiro grupo empresarial ou sincronize os grupos que já chegam do aplicativo.","Crie o primeiro grupo empresarial. A sincronização automática de grupos ainda não está integrada à central."]
 ];

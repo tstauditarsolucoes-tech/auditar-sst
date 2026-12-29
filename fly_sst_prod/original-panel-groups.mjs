@@ -1,8 +1,9 @@
 // Original group UI, against the existing Neon business catalog. No Apps Script
 // fallback, no change to the client-only PDF permission or to group login.
 import {createHash} from 'node:crypto';
+import {createAdminPublishedMedia} from './original-admin-published-media.mjs';
 
-export const groupActionMethods=Object.freeze(['agGroupRollup','agUnitPortalData','agUnitCompanyLogo','agGetFile','agSaveGroup','agSaveUnit','agGetPanelPdf','agUnitPublishedPdfList','agUnitPublishedPdfFile']);
+export const groupActionMethods=Object.freeze(['agGroupRollup','agUnitPortalData','agUnitCompanyLogo','agGetFile','agSaveGroup','agSaveUnit','agGetPanelPdf','agUnitPublishedPdfList','agUnitPublishedPdfFile','agPhotoEvidenceList','agPhotoEvidenceFile','clientPortalAdminPublishedPdfList','clientPortalAdminPublishedPdfFile','clientPortalAdminReportPdf','clientPortalAdminPhotoEvidenceList','clientPortalAdminPhotoEvidenceFile']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isId=v=>typeof v==='string'&&uuid.test(v);
 const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -15,7 +16,8 @@ const row=async(q,s,p=[]) => (await q(s,p)).rows[0]?.result;
 const en=(v)=>v===true||v==='true';
 const validBool=v=>typeof v==='boolean'||v==='true'||v==='false';
 
-export function createGroupActions({transaction,fail,mapError}){
+export function createGroupActions({transaction,fail,mapError,binding=null}){
+ const media=createAdminPublishedMedia({binding,fail});
  const need=(ok)=>{if(!ok)throw fail(400,'Confira os dados do grupo ou da unidade.');};
  const unavailable=()=>fail(404,'Unidade ou arquivo indisponível.');
  const invalid=()=>fail(503,'Central indisponível.');
@@ -86,31 +88,57 @@ export function createGroupActions({transaction,fail,mapError}){
   if(r?.ok!==true||!Array.isArray(r.items))throw invalid();
   return r;
  };
- const pdfList=async(q,co)=>{
+ const externalPdfs=async(q,co)=>{
   const inspections=arr(co.inspections).filter(i=>isId(i.id)&&i.status==='published');
   const ex=await externalList(q,co),ids=new Set(inspections.map(i=>i.id));
-  const items=ex.items.filter(x=>x.status==='published'&&ids.has(x.inspection_id)&&isId(x.id)).map(x=>({inspectionId:x.inspection_id,fileId:x.id,filename:x.filename,source:'external'}));
-  // The currently deployed R2 bridge is client-only. Do not list app
-  // files here that the ADM cannot download, or widen that bridge implicitly.
-  // External PDF reads use their existing independent staff authority.
-  return {ok:true,items,limited:true,appAvailable:false};
+  return ex.items.filter(x=>x.status==='published'&&ids.has(x.inspection_id)&&isId(x.id)).map(x=>({inspectionId:x.inspection_id,fileId:x.id,filename:x.filename,source:'external'}));
  };
- const getPdf=async(subject,uid,i,fileId)=>{
+ const scope=async(q,id,individual)=>{
+  const co=await linkedCompany(q,individual?{companyId:id}:await unit(q,id));
+  if(!co)throw unavailable();return co;
+ };
+ const pdfList=async(q,co)=>{
+  const external=await externalPdfs(q,co),app=await media.list(q,co.id,'pdf');
+  const all=[...app.items,...external],keys=new Map();
+  for(const f of all){const k=f.inspectionId+':'+f.fileId;keys.set(k,(keys.get(k)??0)+1);}
+  return {ok:true,items:all.filter(f=>keys.get(f.inspectionId+':'+f.fileId)===1),limited:true,appAvailable:app.appAvailable};
+ };
+ const getPdf=async(subject,id,individual,i,fileId)=>{
   const result=await run(subject,false,async q=>{
-   const u=await unit(q,uid),co=await linkedCompany(q,u);
-   if(!co||!arr(co.inspections).some(x=>x.id===i&&x.status==='published'))throw unavailable();
-   const list=await pdfList(q,co),files=list.items.filter(f=>f.inspectionId===i&&(!fileId||f.fileId===fileId));
-   const f=files[0];
-   if(!f||files.filter(x=>x.fileId===f.fileId).length!==1)throw unavailable();
+   const co=await scope(q,id,individual);
+   const external=(await externalPdfs(q,co)).filter(f=>f.inspectionId===i&&(!fileId||f.fileId===fileId));
+   const appId=fileId??(await media.list(q,co.id,'pdf')).items.find(f=>f.inspectionId===i)?.fileId;
+   const app=appId?await media.manifest(q,co.id,'pdf',i,appId):null;
+   if(app){
+    if(external.some(f=>f.fileId===app.fileId))throw unavailable();
+    return {co:co.id,app};
+   }
+   const f=external[0];
+   if(!f||external.filter(x=>x.fileId===f.fileId).length!==1)throw unavailable();
    const r=await row(q,'SELECT auditar_sst.external_report_v1($1::uuid,$2::uuid,$3,NULL) AS result',[co.id,f.fileId,'file']);
    if(r?.ok!==true||r.id!==f.fileId||typeof r.base64!=='string'||r.base64.length>2796204||typeof r.sha256!=='string')throw unavailable();
    const bytes=Buffer.from(r.base64,'base64');
    if(bytes.length<16||bytes.length>2097152||bytes.toString('base64')!==r.base64||bytes.subarray(0,5).toString()!=='%PDF-'||createHash('sha256').update(bytes).digest('hex')!==r.sha256)throw unavailable();
    return {co:co.id,file:f,base64:r.base64};
   });
+  if(result.app)return media.download(result.app,()=>run(subject,false,async q=>{
+   const co=await scope(q,id,individual);
+   if(co.id!==result.co)throw unavailable();
+   return media.manifest(q,co.id,'pdf',i,result.app.fileId);
+  }));
   const f=result.file;
-  const base64=result.base64;
-  return {ok:true,inspectionId:i,fileId:f.fileId,filename:f.filename,fileName:f.filename,base64,mime:'application/pdf',mimeType:'application/pdf'};
+  return {ok:true,inspectionId:i,fileId:f.fileId,filename:f.filename,fileName:f.filename,base64:result.base64,mime:'application/pdf',mimeType:'application/pdf'};
+ };
+ const getPhoto=async(subject,id,individual,i,asset)=>{
+  const r=await run(subject,false,async q=>{
+   const co=await scope(q,id,individual);
+   return {co:co.id,app:await media.manifest(q,co.id,'photo',i,asset)};
+  });
+  return media.download(r.app,()=>run(subject,false,async q=>{
+   const co=await scope(q,id,individual);
+   if(co.id!==r.co)throw unavailable();
+   return media.manifest(q,co.id,'photo',i,asset);
+  }));
  };
  return async({method,args,subject})=>{
   const [a,b,c]=args;
@@ -151,14 +179,29 @@ export function createGroupActions({transaction,fail,mapError}){
      await catalog(q);throw fail(404,'Arquivo manual do grupo indisponível neste ambiente.');
     });
    case 'agUnitPublishedPdfList':
-    need(args.length===1&&isId(a));return run(subject,false,async q=>{
-     const co=await linkedCompany(q,await unit(q,a));if(!co)throw unavailable();
-     return pdfList(q,co);
-    });
+   case 'clientPortalAdminPublishedPdfList':
+    need(args.length===1&&isId(a));return run(subject,false,async q=>pdfList(q,await scope(q,a,method.startsWith('clientPortalAdmin'))));
    case 'agGetPanelPdf':
    case 'agUnitPublishedPdfFile':
-    need(args.length===(method==='agGetPanelPdf'?2:3)&&isId(a)&&isId(b)&&(method==='agGetPanelPdf'||isId(c)));
-    return getPdf(subject,a,b,c);
+   case 'clientPortalAdminReportPdf':
+   case 'clientPortalAdminPublishedPdfFile':{
+    const explicit=method.endsWith('PdfFile');
+    need(args.length===(explicit?3:2)&&isId(a)&&isId(b)&&(!explicit||isId(c)));
+    return getPdf(subject,a,method.startsWith('clientPortalAdmin'),b,c);
+   }
+   case 'agPhotoEvidenceList':
+   case 'clientPortalAdminPhotoEvidenceList':
+    need(args.length===1&&isId(a));return run(subject,false,async q=>{
+     const co=await scope(q,a,method.startsWith('clientPortalAdmin')),r=await media.list(q,co.id,'photo');
+     if(!r.appAvailable)throw fail(503,'Consulta das fotos do aplicativo ainda indisponível.');
+     return r;
+    });
+   case 'agPhotoEvidenceFile':
+   case 'clientPortalAdminPhotoEvidenceFile':{
+    need(args.length===2&&isId(a)&&typeof b==='string');
+    const [i,u,...extra]=b.split(':');need(extra.length===0&&isId(i)&&isId(u));
+    return getPhoto(subject,a,method.startsWith('clientPortalAdmin'),i,u);
+   }
    default:throw fail(404,'Função indisponível.');
   }
  };

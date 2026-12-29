@@ -51,7 +51,7 @@ test('page serves the verified original panel with theme, navigation fix and fir
   assert.ok(js.includes("Informe um e-mail válido para o acesso do cliente.")&&js.includes('Convite pendente: aguardando o primeiro acesso')&&js.includes("text('div','E-mail: '+(user.email||'—'),'muted'),"));
   assert.ok(js.includes("$('clientEmail').readOnly=!!user&&!user.pending;"));
   assert.doesNotThrow(()=>new Script(js));
-  for(const m of ['clientPortalAdminCancelClientInvite','clientPortalAdminDeleteManagementRecord','agUnitPublishedPdfList','agUnitPublishedPdfFile','agGroupRollup','agSaveVisit','agSaveAction','agUploadFile','agPublishVisit','agVerifyEvidence','vGroupDraftList'])assert.ok(js.includes(m),m);
+  for(const m of ['clientPortalAdminCancelClientInvite','clientPortalAdminDeleteManagementRecord','agUnitPublishedPdfList','agUnitPublishedPdfFile','clientPortalAdminPublishedPdfList','clientPortalAdminPublishedPdfFile','clientPortalAdminReportPdf','agPhotoEvidenceList','agPhotoEvidenceFile','clientPortalAdminPhotoEvidenceList','clientPortalAdminPhotoEvidenceFile','agGroupRollup','agSaveVisit','agSaveAction','agUploadFile','agPublishVisit','agVerifyEvidence','vGroupDraftList'])assert.ok(js.includes(m),m);
   const transport=Buffer.from(await (await fetch(b+'/auditar-transport.js')).arrayBuffer());
   assert.equal(createHash('sha1').update(transport).digest('hex'),'fc3d1ada58669e570a930956246eb38b5071d9e9');
   const css=await (await fetch(b+'/panel-professional-v15.css')).text();assert.ok(css.includes('--sst-navy'));

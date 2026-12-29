@@ -527,3 +527,96 @@ test('manual catalog stays disabled before migration or without private binding'
  const missing=manualHarness({missing:true});assert.equal((await readGroupManualCatalog({transaction:missing.transaction,subject:SUB,binding:missing.binding})).manualAvailable,false);
  const no=manualHarness({role:'cliente'});await assert.rejects(readGroupManualCatalog({transaction:no.transaction,subject:SUB,binding:no.binding}),e=>e.code==='42501');
 });
+
+function adminPublishedFixture({role='admin',globalAdmin=true,migration=true,bindingReady=true,corrupt=false,badMime=false,badKey=false,wrongManifest=false,withdraw=false,relink=false,archived=false,duplicate=false}={}){
+ const queries=[],reads=[];
+ let visible=!archived,shared=true,coId=C;
+ const asset=(kind)=>{const raw=kind==='pdf'?pdf:jpeg,h=createHash('sha256').update(raw).digest('hex');return {inspectionId:I,fileId:A,kind,mime:kind==='pdf'?'application/pdf':'image/jpeg',size:raw.length,sha256:h,objectKey:'companies/'+(wrongManifest?CO2:C)+'/inspections/qa-legacy/'+kind+'/'+A+'/'+h,title:'Inspeção QA',date:'2026-12-28T10:00:00Z'};};
+ const transaction=async(subject,cb)=>cb(async(sql,args=[])=>{
+  queries.push({subject,sql,args});const r=result=>({rows:[{result}]});
+  if(sql==='SET TRANSACTION READ ONLY')return {};
+  if(sql.includes('panel_session_v1()'))return r({ok:true,role,globalAdmin});
+  if(sql.includes('business_catalog()'))return r({ok:true,groups:[{id:G}],units:[{id:U,groupId:G,companyId:coId}]});
+  if(sql.includes('original_visible_catalog_v1($1::uuid,$2::boolean)')){
+   if(!visible||![C,CO2].includes(args[0]))throw Object.assign(Error('forbidden'),{code:'42501'});
+   return r({ok:true,company:{id:args[0],inspections:[{id:I,status:'published'}]}});
+  }
+  if(sql.includes('external_report_v1($1::uuid,NULL'))return r({ok:true,items:[{id:duplicate?A:P,inspection_id:I,status:'published',filename:'externo.pdf'}]});
+  if(sql.includes('external_report_v1($1::uuid,$2::uuid'))return r({ok:true,id:args[1],base64:pdf.toString('base64'),sha256:createHash('sha256').update(pdf).digest('hex')});
+  if(sql.includes('to_regprocedure('))return r(migration);
+  if(sql.includes('original_admin_published_media_v1($1')){
+   const [company,i,mode,kind,u]=args;
+   assert.equal(subject,SUB);assert.equal(role,'admin');assert.equal(globalAdmin,true);
+   const items=company===C&&shared&&(mode==='list'||i===I&&u===A)?[asset(kind)]:[];
+   return r({ok:true,companyId:company,items,limited:false});
+  }
+  throw Error('unexpected '+sql);
+ });
+ const binding={async get(key){
+  reads.push(key);const kind=key.includes('/photo/')?'photo':'pdf',a=asset(kind),raw=kind==='pdf'?pdf:jpeg;
+  assert.equal(key,a.objectKey);
+  if(withdraw)shared=false;if(relink)coId=CO2;
+  return {key:badKey?key+'wrong':key,size:raw.length,httpMetadata:{contentType:badMime?'text/html':a.mime},arrayBuffer:async()=>Uint8Array.from(corrupt?Buffer.alloc(raw.length,0):raw).buffer};
+ }};
+ return {queries,reads,run:createPanelActions({transaction,groupManualBinding:bindingReady?binding:null})};
+}
+test('ADM published PDFs: individual and linked group, exact shared app id, external preserved, no storage manifest in response',async()=>{
+ const h=adminPublishedFixture();
+ for(const [list,read,id,legacy] of [['clientPortalAdminPublishedPdfList','clientPortalAdminPublishedPdfFile',C,'clientPortalAdminReportPdf'],['agUnitPublishedPdfList','agUnitPublishedPdfFile',U,'agGetPanelPdf']]){
+  const r=await run(h,list,[id]);
+  assert.equal(r.appAvailable,true);assert.deepEqual(r.items.map(x=>x.fileId),[A,P]);
+  assert.ok(!JSON.stringify(r).includes('objectKey')&&!JSON.stringify(r).includes('sha256'));
+  const a=await run(h,read,[id,I,A]);assert.equal(a.base64,pdf.toString('base64'));assert.equal(a.mime,'application/pdf');assert.equal(a.fileId,A);
+  assert.equal((await run(h,legacy,[id,I])).fileId,A);
+  assert.equal((await run(h,read,[id,I,P])).fileId,P);
+  await rejects(run(h,read,[id,K,A]),404);await rejects(run(h,read,[id,I,F]),404);
+ }
+ assert.ok(h.queries.every(x=>x.subject===SUB));
+ assert.ok(h.queries.every(x=>!x.sql.includes('original_client_pdfs_v1')&&!x.sql.includes('r2_shadow_receipt_v1')));
+});
+test('ADM photos: list and download only published linked photos; no key/hash exposed',async()=>{
+ const h=adminPublishedFixture();
+ for(const [l,f,id] of [['clientPortalAdminPhotoEvidenceList','clientPortalAdminPhotoEvidenceFile',C],['agPhotoEvidenceList','agPhotoEvidenceFile',U]]){
+  const r=await run(h,l,[id]);assert.deepEqual(r.items,[{id:I+':'+A,recordId:I,category:'Inspeção',title:'Inspeção QA',sector:'',date:'2026-12-28T10:00:00Z'}]);
+  assert.equal((await run(h,f,[id,I+':'+A])).base64,jpeg.toString('base64'));
+  await rejects(run(h,f,[id,I+':'+P]),404);
+  await rejects(run(h,f,[id,I+':'+A+':x']),400);
+ }
+});
+test('ADM media: rejects clients, technicians, non-global ADM, unknown and archived scopes before storage',async()=>{
+ for(const profile of [{role:'cliente'},{role:'tecnico'},{role:'admin',globalAdmin:false},{archived:true}]){
+  const h=adminPublishedFixture(profile);
+  for(const [m,args] of [['clientPortalAdminPublishedPdfList',[C]],['agUnitPublishedPdfFile',[U,I,A]],['agPhotoEvidenceList',[U]],['clientPortalAdminPhotoEvidenceFile',[C,I+':'+A]]])await rejects(run(h,m,args),403);
+  assert.equal(h.reads.length,0);
+ }
+ const h=adminPublishedFixture();await rejects(run(h,'agPhotoEvidenceList',[U2]),404);
+ await rejects(run(h,'clientPortalAdminPhotoEvidenceFile',[CO2,I+':'+A]),404);
+ assert.equal(h.reads.length,0);
+});
+test('ADM media remains closed before migration or private binding, and external PDF still works',async()=>{
+ for(const state of [{migration:false},{bindingReady:false}]){
+  const h=adminPublishedFixture(state),r=await run(h,'agUnitPublishedPdfList',[U]);
+  assert.equal(r.appAvailable,false);assert.deepEqual(r.items.map(x=>x.fileId),[P]);
+  assert.equal((await run(h,'agGetPanelPdf',[U,I])).fileId,P);
+  await rejects(run(h,'agUnitPublishedPdfFile',[U,I,A]),404);
+  await rejects(run(h,'agPhotoEvidenceList',[U]),503);
+  assert.equal(h.reads.length,0);
+ }
+});
+test('ADM media: corruption, substituted object key/MIME, cross-company manifest and conflicting ids fail closed',async()=>{
+ for(const state of [{corrupt:true},{badKey:true},{badMime:true},{wrongManifest:true}]){
+  const h=adminPublishedFixture(state);
+  await rejects(run(h,'agUnitPublishedPdfFile',[U,I,A]),503);
+  await rejects(run(h,'agPhotoEvidenceFile',[U,I+':'+A]),503);
+  if(state.wrongManifest)assert.equal(h.reads.length,0);
+ }
+ const h=adminPublishedFixture({duplicate:true});
+ assert.deepEqual((await run(h,'agUnitPublishedPdfList',[U])).items,[]);
+ await rejects(run(h,'agUnitPublishedPdfFile',[U,I,A]),404);assert.equal(h.reads.length,0);
+});
+test('ADM media: unshare or unit relink during R2 read prevents bytes leaving server',async()=>{
+ for(const state of [{withdraw:true},{relink:true}]){
+  const h=adminPublishedFixture(state);await rejects(run(h,'agUnitPublishedPdfFile',[U,I,A]),404);assert.equal(h.reads.length,1);
+  const photo=adminPublishedFixture(state);await rejects(run(photo,'agPhotoEvidenceFile',[U,I+':'+A]),404);assert.equal(photo.reads.length,1);
+ }
+});
