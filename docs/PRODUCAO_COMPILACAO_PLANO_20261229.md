@@ -14,6 +14,14 @@ Decisão do Luan (29/12): **preparar sem liberar**. Montar a compilação de pro
 - **Alvo de produção no servidor** (`fly_sst_prod/config.mjs`): app `auditar-sst-prod`, ramo Neon `br-solitary-poetry-be269aeb`, época `sst-producao-limpa-20261222`, bucket `auditar-sst-prod-media`.
 - **Produção no Fly hoje:** release v20 (23/12), duas máquinas paradas, banco vazio (0 empresas). Ensaio do banco feito: `docs/ENSAIO_PRODUCAO_20261229.md`.
 
+## Respostas do Luan (29/12)
+
+- Android: os técnicos e clientes instalam por **APK enviado por link ou WhatsApp** (sem Play Store).
+- Windows: **instalador enviado por link**.
+- Versão instalada hoje: não informada.
+
+Para o APK novo instalar por cima sem perder dados, ele precisa do mesmo `applicationId`, da mesma assinatura e de um `versionCode` maior. O jeito mais seguro de saber esses três valores é ler o próprio APK distribuído hoje (com `aapt` e `apksigner`).
+
 ## A levantar antes de montar
 
 1. **Identidade do app que os clientes usam hoje** (depende do Luan):
