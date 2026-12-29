@@ -134,7 +134,7 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
    const verify=async t=>{if(t!==token)throw Error('invalid token');const s=await session('','resolve',sha256(t));if(s?.ok!==true||typeof s.subject!=='string'||!s.subject)throw Error('invalid session');return s.subject;};
    if(isPanelAction(p.method)){
     let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}
-    try{return reply(200,await actions({method:p.method,args:p.args,subject}));}catch(e){if(e instanceof PanelActionError)return fail(e.status,e.message);throw e;}
+    try{const response=reply(200,await actions({method:p.method,args:p.args,subject}));return p.method==='agUnitPortalData'?await withPanelConfig(response,subject):response;}catch(e){if(e instanceof PanelActionError)return fail(e.status,e.message);throw e;}
    }
    if(isReportExtension(p.method)){let subject;try{subject=await verify(token);}catch{return fail(401,'Sessão inválida.');}return await runReportExtension({payload:p,subject,transaction});}
    const catalog=catalogMethods.includes(p.method);let subject=null;

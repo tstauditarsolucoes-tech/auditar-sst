@@ -6,12 +6,13 @@ import {createTreatmentRouter} from '../central_neon/treatment-router.mjs';
 import {createCorrectionEvidenceRouter} from '../central_neon/correction-evidence-router.mjs';
 import {createNotificationsRouter} from '../central_neon/notifications-router.mjs';
 import {createPortalMediaRouter} from '../central_neon/portal-media-router.mjs';
+import {createGroupActions,groupActionMethods} from './original-panel-groups.mjs';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE='https://panel.internal';
 const MAX_PHOTO_INSPECTIONS=60,MAX_REVIEW_COMPANIES=200;
-export const panelActionMethods=Object.freeze(['clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig','clientPortalAdminUsers','clientPortalAdminSaveClient',
- 'clientPortalAdminSaveManagementRecord','clientPortalSubmitRequest','clientPortalTreatmentInbox']);
+export const panelActionMethods=Object.freeze([...groupActionMethods,'clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig','clientPortalAdminUsers','clientPortalAdminSaveClient',
+ 'clientPortalAdminCancelClientInvite','clientPortalAdminDeleteManagementRecord','clientPortalAdminSaveManagementRecord','clientPortalSubmitRequest','clientPortalTreatmentInbox']);
 export const isPanelAction=method=>panelActionMethods.includes(method);
 // Only the evidence upload carries a photo; every other action stays small.
 export const panelActionMaxBytes=method=>method==='clientPortalSubmitEvidence'?1000000:4096;
@@ -84,12 +85,13 @@ export function createPanelActions({transaction,createMedia=null,firstAccessUrl=
   const need=(ok)=>{if(!ok)throw fail(400,'Solicitação inválida.');};
   const mgmt=async(mode,companyId,payload)=>{
    try{return await transaction(subject,async q=>(await q('SELECT auditar_sst.original_management_record_v1($1,$2::uuid,$3::jsonb) AS result',[mode,companyId,JSON.stringify(payload)])).rows[0]?.result);}
-   catch(e){if(e?.code==='22023')throw fail(400,'Confira os campos do registro.');if(e?.code==='23514')throw fail(429,'Limite diário de solicitações atingido.');throw sqlFailure(e);}
+   catch(e){if(e?.code==='22023')throw fail(400,'Confira os campos do registro.');if(e?.code==='23514'&&mode==='request')throw fail(429,'Limite diário de solicitações atingido.');if(e?.code==='23505'&&mode==='archive')throw fail(409,'O registro foi alterado. Atualize a lista antes de excluir.');throw sqlFailure(e);}
   };
   const invite=async(mode,id,payload)=>{
    try{return await transaction(subject,async q=>(await q('SELECT auditar_sst.original_client_invite_v1($1,$2::uuid,$3::jsonb) AS result',[mode,id,payload===null?null:JSON.stringify(payload)])).rows[0]?.result);}
    catch(e){const m=['23505','22023','42501'].includes(e?.code)?inviteMessages[e?.message]:null;if(m)throw fail(m[0],m[1]);throw e?.code==='42883'?e:sqlFailure(e);}
   };
+  if(groupActionMethods.includes(method))return createGroupActions({transaction,fail,mapError:sqlFailure})({method,args,subject});
   const [a,b,c3,d]=args;
   switch(method){
    case 'clientPortalAdminUsers':{
@@ -121,6 +123,21 @@ export function createPanelActions({transaction,createMedia=null,firstAccessUrl=
     const r=await invite('edit_user',p.id,{name,companyId:p.companyId,active:p.active,permissions});
     if(r?.ok!==true)throw fail(503,'Central indisponível.');
     return {ok:true,id:p.id,message:'Acesso atualizado.'};
+   }
+   case 'clientPortalAdminCancelClientInvite':{
+    need(args.length===1&&typeof a==='string'&&a.startsWith('convite:')&&uuid.test(a.slice(8)));
+    const id=a.slice(8),r=await invite('cancel',id,null);
+    if(r?.ok!==true||r.id!==id||r.status!=='cancelled')throw fail(503,'Central indisponível.');
+    return {ok:true,id:a,message:'Convite cancelado.'};
+   }
+   case 'clientPortalAdminDeleteManagementRecord':{
+    const p=a&&typeof a==='object'&&!Array.isArray(a)?a:{};
+    need(args.length===1&&Object.keys(p).sort().join()==='companyId,id,type,updatedAt'&&Object.values(p).every(v=>typeof v==='string')
+     &&uuid.test(p.companyId)&&uuid.test(p.id)&&['agenda','document','incident','request'].includes(p.type)
+     &&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(p.updatedAt));
+    const {companyId,...record}=p,r=await mgmt('archive',companyId,record);
+    if(r?.ok!==true||r.id!==p.id||r.archived!==true||typeof r.changed!=='boolean')throw fail(503,'Central indisponível.');
+    return {ok:true,id:r.id,message:'Registro excluído da lista. Histórico preservado.'};
    }
    // Management records (agenda, documents, incidents, requests) and the treatment inbox (20261228).
    case 'clientPortalAdminSaveManagementRecord':{
@@ -293,6 +310,37 @@ const CLIENT_FORM_JS=[
  ["text('div',(user.active?'Ativo':'Inativo')+' • Empresa vinculada: '+",
   "text('div',(user.pending?(user.expired?'Convite vencido: salve de novo para renovar':'Convite pendente: aguardando o primeiro acesso'):user.active?'Ativo':'Inativo')+' • Empresa vinculada: '+"]
 ];
+const MANAGEMENT_UI_JS=[
+ ["edit.onclick=()=>adminForm(user);head.append(label,edit);line.append(head);holder.append(line);",
+  "edit.onclick=()=>adminForm(user);head.append(label,edit);if(user.pending===true){const cancel=text('button','Cancelar convite','secondary');cancel.type='button';cancel.onclick=()=>{if(!confirm('Cancelar este convite? O cliente não poderá concluir o primeiro acesso com ele.'))return;cancel.disabled=true;const session=token;call('clientPortalAdminCancelClientInvite',[session,user.id],r=>{if(session!==token)return;cancel.disabled=false;if(r&&r.ok){adminForm(null);adminLoadUsers();adminNotice(r.message);}else adminNotice(r&&r.message||'Não foi possível cancelar.',true);},err=>{if(session===token){cancel.disabled=false;adminNotice(err,true);}});};head.append(cancel);}line.append(head);holder.append(line);"],
+ ["if(current&&current.user&&current.user.role==='admin')r.append(vButton('Editar',()=>v54AdminRecordForm(box,c,type,title,x),'secondary'));",
+  "if(current&&current.user&&current.user.role==='admin'){r.append(vButton('Editar',()=>v54AdminRecordForm(box,c,type,title,x),'secondary'));if(x.id&&x.updatedAt){const del=vButton('Excluir',()=>{if(!confirm('Excluir este registro da lista? O histórico será preservado.'))return;del.disabled=true;const session=token;call('clientPortalAdminDeleteManagementRecord',[session,{companyId:c.id,id:x.id,type,updatedAt:x.updatedAt}],res=>{if(session!==token)return;del.disabled=false;if(res&&res.ok){setMessage(res.message);load();}else setMessage(res&&res.message||'Não foi possível excluir.',true);},err=>{if(session===token){del.disabled=false;setMessage(err,true);}});},'secondary');r.append(del);}}"]
+];
+const GROUP_UI_JS=[
+ ["form.onsubmit=e=>{e.preventDefault();save.disabled=true;vRequest('agSaveGroup',[token,{...vFormValues(form),id:existing&&existing.id||''}],res=>{selectedGroupId=res.id;loadGroup();});save.disabled=false;};",
+  "form.onsubmit=e=>{e.preventDefault();if(save.disabled)return;save.disabled=true;const session=token;call('agSaveGroup',[session,{...vFormValues(form),id:existing&&existing.id||''}],res=>{if(session!==token||!form.isConnected)return;save.disabled=false;if(!res||!res.ok)return setMessage(res&&res.message||'Não foi possível salvar o grupo.',true);selectedGroupId=res.id;if(portalMode==='individual'&&v53AdminView==='groups')v53AdminGroups();else loadGroup();},err=>{if(session===token&&form.isConnected){save.disabled=false;setMessage(err,true);}});};"],
+ ["form.onsubmit=e=>{e.preventDefault();save.disabled=true;vRequest('agSaveUnit',[token,{...vFormValues(form),id:existing&&existing.id||'',groupId:groupId}],()=>loadGroup());save.disabled=false;};",
+  "form.onsubmit=e=>{e.preventDefault();if(save.disabled)return;save.disabled=true;const session=token;call('agSaveUnit',[session,{...vFormValues(form),id:existing&&existing.id||'',groupId:groupId}],res=>{if(session!==token||!form.isConnected)return;save.disabled=false;if(!res||!res.ok)return setMessage(res&&res.message||'Não foi possível salvar a unidade.',true);if(portalMode==='individual'&&v53AdminView==='groups')v53AdminGroups();else loadGroup();},err=>{if(session===token&&form.isConnected){save.disabled=false;setMessage(err,true);}});};"],
+ ["call('agUnitPortalData',[token,unitId],res=>{if(!res||!res.ok)",
+  "const requested=token,groupId=selectedGroupId;call('agUnitPortalData',[token,unitId],res=>{if(token!==requested||selectedGroupId!==groupId||selectedUnitId!==unitId||portalMode!=='group-unit')return;if(!res||!res.ok)"],
+ ["call('agGroupRollup',[token,g.id],res=>{if(!res||!res.ok||selectedGroupId!==g.id||selectedUnitId)return;",
+  "const rollupToken=token;call('agGroupRollup',[token,g.id],res=>{if(rollupToken!==token||(portalMode!=='group'&&!(portalMode==='individual'&&v53AdminView==='groups'))||selectedGroupId!==g.id||selectedUnitId||!host.contains(summary))return;if(!res||!res.ok){host.append(vEmpty(res&&res.message||'Não foi possível carregar os indicadores das unidades.'));return;}summary.append(vNode('p','small-note','Indicadores dos painéis vinculados e visíveis. — significa dado não disponível; atividades exibem até 12 vistorias recentes por unidade. Registros manuais do grupo ainda não têm armazenamento nesta central.'));"],
+ ["['Melhorias executadas',(res.units||[]).reduce((t,u)=>t+(u.improvements||[]).filter(x=>x.kind==='EXECUTADA'&&v51InPeriod(x.completedDate||x.date)).length,0),'good']","['Melhorias executadas',null,'good']"],
+ ["['Atividades no período',filteredActivities.length,'good']","['Vistorias recentes no período',filteredActivities.length,'good']"],
+ ["['Melhorias período',periodDone.length],['Atividades período',periodActs.length]","['Melhorias período',null],['Vistorias recentes no período',u.linked?periodActs.length:null]"],
+ ["vNode('b','',n||0),vNode('span','',l)","vNode('b','',n==null?'—':n),vNode('span','',l)"],
+ ["res.counts.photoEvidence||0","res.counts.photoEvidence==null?'—':res.counts.photoEvidence"],
+ ["'fotografia(s) disponíveis nas unidades com painel publicado'","'vínculo(s) de fotografia em vistorias publicadas nas unidades com painel'"],
+ ["(res.counts.pendingValidations||0)?vNode('div','v54-top-alert','Há '+res.counts.pendingValidations+' correção(ões) aguardando validação nas unidades.'):v54Empty('Nenhuma correção aguardando validação.')","res.counts.pendingValidations==null?v54Empty('Dados de correções indisponíveis.'):res.counts.pendingValidations?vNode('div','v54-top-alert','Há '+res.counts.pendingValidations+' não conformidade(s) aguardando validação nas unidades.'):v54Empty('Nenhuma não conformidade aguardando validação nas unidades vinculadas.')"],
+ ["res.counts.incidentsOpen||0","res.counts.incidentsOpen==null?'—':res.counts.incidentsOpen"],
+ ["res.counts.requestsOpen||0","res.counts.requestsOpen==null?'—':res.counts.requestsOpen"],
+ ["c[1]==='periodDone'?done:c[1]==='periodActs'?acts:u[c[1]]","c[1]==='periodDone'?null:c[1]==='periodActs'?(u.linked?acts:null):u[c[1]]"],
+ ["call('clientPortalPublishedPdfList',[session,c.id],r=>{","call(c.agUnitId?'agUnitPublishedPdfList':'clientPortalPublishedPdfList',[session,c.agUnitId||c.id],r=>{"],
+ ["note.textContent=r.items.length+' PDF(s) disponível(is)'+(r.limited?' • limite da consulta atingido':'');","note.textContent=r.items.length+' PDF(s) disponível(is)'+(r.limited?' • consulta parcial':'')+(r.appAvailable===false?' • PDFs do aplicativo continuam disponíveis no acesso do cliente autorizado; leitura pelo ADM do grupo ainda não integrada.':'');"],
+ ["call('clientPortalPublishedPdfFile',[session,c.id,x.inspectionId,x.fileId],r=>{","call(c.agUnitId?'agUnitPublishedPdfFile':'clientPortalPublishedPdfFile',[session,c.agUnitId||c.id,x.inspectionId,x.fileId],r=>{"],
+ ["base.concat(scoped).forEach(([label,kind])=>toolbar.append(vButton(label,()=>{","base.concat(scoped).forEach(([label,kind])=>toolbar.append(vButton(label,()=>{if(!['central','group','editGroup','unit'].includes(kind))return setMessage('Esta função de cadastro manual, importação ou configuração de grupo ainda não está integrada à central.',true);"],
+ ["Crie o primeiro grupo empresarial ou sincronize os grupos que já chegam do aplicativo.","Crie o primeiro grupo empresarial. A sincronização automática de grupos ainda não está integrada à central."]
+];
 const CLIENT_FORM_HTML=[
  ['<label for="clientEmail">Usuário de acesso</label><input id="clientEmail" type="text" required minlength="3" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ex.: grupoideal">',
   '<label for="clientEmail">E-mail de acesso do cliente</label><input id="clientEmail" type="email" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ex.: gestor@empresa.com.br">'],
@@ -302,5 +350,5 @@ const CLIENT_FORM_HTML=[
 ];
 const replaceOnce=(source,pairs)=>pairs.reduce((out,[from,to])=>{const parts=out.split(from);if(parts.length!==2)throw Error('client_form_patch_failed');return parts.join(to);},source);
 export const patchClientAccessHtml=html=>replaceOnce(html,CLIENT_FORM_HTML);
-export const patchClientAccessJs=js=>replaceOnce(js,CLIENT_FORM_JS);
+export const patchClientAccessJs=js=>replaceOnce(replaceOnce(replaceOnce(js,CLIENT_FORM_JS),MANAGEMENT_UI_JS),GROUP_UI_JS);
 export function patchClientAccessForm({html,js}){return {html:patchClientAccessHtml(html),js:patchClientAccessJs(js)};}

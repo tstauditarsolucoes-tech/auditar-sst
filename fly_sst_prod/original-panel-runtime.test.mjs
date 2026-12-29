@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {Script} from 'node:vm';
 import {fullPanelEnabled,createFullPanelPage,createFullPanelApi,createLegacyHttp} from './original-panel-runtime.mjs';
 
 const origin='https://auditar-sst-qa.fly.dev';
@@ -49,6 +50,8 @@ test('page serves the verified original panel with theme, navigation fix and fir
   assert.ok(js.includes("username:username")===false&&js.includes("value.trim(),email:username,")&&js.includes("companyId:companyId,active:$('clientActive').checked")&&!js.includes('password:password')&&!js.includes('Defina uma senha de pelo menos 8'));
   assert.ok(js.includes("Informe um e-mail válido para o acesso do cliente.")&&js.includes('Convite pendente: aguardando o primeiro acesso')&&js.includes("text('div','E-mail: '+(user.email||'—'),'muted'),"));
   assert.ok(js.includes("$('clientEmail').readOnly=!!user&&!user.pending;"));
+  assert.doesNotThrow(()=>new Script(js));
+  for(const m of ['clientPortalAdminCancelClientInvite','clientPortalAdminDeleteManagementRecord','agUnitPublishedPdfList','agUnitPublishedPdfFile','agGroupRollup'])assert.ok(js.includes(m),m);
   const transport=Buffer.from(await (await fetch(b+'/auditar-transport.js')).arrayBuffer());
   assert.equal(createHash('sha1').update(transport).digest('hex'),'fc3d1ada58669e570a930956246eb38b5071d9e9');
   const css=await (await fetch(b+'/panel-professional-v15.css')).text();assert.ok(css.includes('--sst-navy'));
@@ -137,7 +140,9 @@ test('client login issues an opaque session and reads only through the legacy re
  // A client cannot use an Auditar-admin read.
  assert.equal((await call(h.api,{method:'clientPortalGlobalAgenda',args:['2026-12-01','2026-12-31']},{token:d.token})).status,403);
  // Functions without a mapping stay closed.
- assert.equal((await call(h.api,{method:'agGroupRollup',args:[]},{token:d.token})).status,404);
+ assert.equal((await call(h.api,{method:'agGroupRollup',args:[]},{token:d.token})).status,400);
+ assert.equal((await call(h.api,{method:'agGroupRollup',args:[company]},{token:d.token})).status,403);
+ assert.equal((await call(h.api,{method:'agUnknown',args:[]},{token:d.token})).status,404);
  assert.equal((await call(h.api,{method:'clientPortalAdminSaveClient',args:[]},{token:d.token})).status,400);
  const out=await call(h.api,{method:'clientPortalLogout',args:[]},{token:d.token});assert.equal(out.status,200);
  assert.equal(h.sessions.size,0);
