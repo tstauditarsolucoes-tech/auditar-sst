@@ -45,3 +45,14 @@ Ligar cada função na Central nova, em ordem de uso, sem remover nenhuma. Para 
 1. **Primeiro:** agenda, tratativas e Ronda Expressa (as três do vídeo) e a IA no app (checklist, fotos, textos, relatórios e Ronda).
 2. **Depois, também de uso frequente:** importações por IA (trabalhadores, treinamentos, exames, modelos), acompanhamento de obras e grupos de empresas, supervisão de técnicos e auditoria, lista de presença em papel e CIPA antiga.
 3. **Por último, sem remover:** PGR com IA (vira base do PGR vivo) e e-mail de relatório.
+
+## Notas de implementação: agenda (primeira da fila)
+
+- Contrato antigo: `feature_sources/OperationalAgendaV1.gs`, ação `agenda_tecnicos_v1`, operações `list`, `create` e `status`.
+  - `list`: o ADM vê todas as tarefas das empresas que acessa; o técnico vê só as dele. Filtro opcional por empresa; até 300 tarefas, ordenadas por `scheduledAt`, com `truncated`.
+  - `create`: só ADM. Pede empresa, técnico ativo com acesso à empresa, título de 4 a 140 caracteres, descrição até 1.800, `scheduledAt`, `dueAt` opcional e não anterior, e `requestId` para repetição segura (dados diferentes no mesmo `requestId` dão conflito).
+  - `status`: planned → in_progress, blocked, done ou cancelled; in_progress → blocked, done ou cancelled; blocked → in_progress, done ou cancelled. Só o ADM cancela. Bloqueio e conclusão pedem motivo de 5 a 500 caracteres. O técnico só mexe nas próprias tarefas.
+  - Resposta em camelCase: `id`, `companyId`, `technicianId`, `title`, `description`, `scheduledAt`, `dueAt`, `status`, `createdBy`, `createdAt`, `updatedAt`, `lastReason`. Cada mudança grava um evento no histórico.
+- A agenda geral da Central (`original_management_records_v1`, tipo `agenda`) é por empresa, sem técnico nem estados. É outro conceito; a agenda do técnico precisa de tabela própria.
+- O app chama a Central nova pela classe de sessão do dispositivo: `_request(method, path, token, body, external:true)`, `_profile` (papel, empresas com `id`, `legacyId` e `role`) e `_generation`. É o mesmo caminho que a Minha CIPA injeta em `tools/minha_cipa_fly_v1/device_auth_methods.dart.txt`.
+- Lição da prontidão: tabela ou função nova no esquema precisa entrar na lista de opcionais da contagem fixa do `fly_sst_prod/server.mjs`, e no verificador e no plano de produção.
