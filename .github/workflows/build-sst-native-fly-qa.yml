@@ -1430,11 +1430,14 @@ jobs:
           python3 tools/patch_neon_original_entry_qa_v1.py "$APP_DIR"
           python3 tools/patch_original_technical_documents_sync_v1.py "$APP_DIR"
           python3 tools/patch_original_minha_cipa_fly_v1.py "$APP_DIR" --staff-only
+          # Refinamento visual do ChatGPT: sempre o ultimo patch (Rotina SST).
+          python3 tools/patch_original_layout_v1.py "$APP_DIR"
           cd "$APP_DIR"
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test test/neon_original_qa_db_test.dart
           flutter test test/sst_document_sync_v1_test.dart
           flutter test test/sst_minha_cipa_fly_v1_test.dart
+          flutter test test/auditar_routine_layout_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
 
       - name: Isolar identidade Android Fly QA da produção e da homologação anterior
@@ -3379,6 +3382,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Sincronizacao dos documentos recusada' }
           python tools/patch_original_minha_cipa_fly_v1.py "$env:APP_DIR" --staff-only
           if ($LASTEXITCODE -ne 0) { throw 'Gestao da Minha CIPA recusada' }
+          python tools/patch_original_layout_v1.py "$env:APP_DIR"
+          if ($LASTEXITCODE -ne 0) { throw 'Layout da Rotina SST recusado' }
           Push-Location "$env:APP_DIR"
           flutter analyze --no-fatal-infos --no-fatal-warnings
           if ($LASTEXITCODE -ne 0) { throw 'Analise da integracao original falhou' }
@@ -3388,6 +3393,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Sincronizacao dos documentos falhou' }
           flutter test test/sst_minha_cipa_fly_v1_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Gestao da Minha CIPA falhou' }
+          flutter test test/auditar_routine_layout_v1_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Layout da Rotina SST falhou' }
           flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Esquema original QA falhou' }
           Pop-Location
