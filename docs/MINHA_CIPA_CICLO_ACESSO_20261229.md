@@ -151,8 +151,9 @@ até ontem; mandato 1 do integrante 1 inativo.
 
 - Teste do usuário pelo roteiro abaixo, na Web e nos apps (Android e Windows do técnico e
   Minha CIPA do integrante).
-- Lado do cliente da regra entre tipos de convite (tarefa do ChatGPT, CIPA-01/05 em
-  `original_client_invite_v1`).
+- ~~Lado do cliente da regra entre tipos de convite~~: feito pelo ChatGPT (`f873e2c9`),
+  integrado e publicado na homologação em 29/12. Ver
+  `INTEGRACAO_CHATGPT_CONVITE_CLIENTE_20261229.md`.
 - Produção: nada foi publicado. A Minha CIPA continua só na homologação até a homologação
   completa e a autorização.
 
