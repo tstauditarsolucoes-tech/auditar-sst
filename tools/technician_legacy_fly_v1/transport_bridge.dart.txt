@@ -1,0 +1,22 @@
+
+/// Fly QA (20261229): resposta no formato do transporte antigo para uma ação
+/// que já tem rota na Central nova. Códigos da Central viram mensagens em
+/// português; o corpo vai em UTF-8 para manter os acentos.
+Future<http.Response> legacyCentralResponse(Future<Map<String, dynamic>> Function() call) async {
+  Map<String, dynamic> result;
+  try {
+    result = await call();
+  } on CentralSyncException catch (e) {
+    result = {'ok': false, 'code': e.code, 'message': legacyCentralMessage(e.code)};
+  }
+  return http.Response.bytes(utf8.encode(jsonEncode(result)), 200,
+      headers: const {'content-type': 'application/json; charset=utf-8'});
+}
+
+String legacyCentralMessage(String code) => switch (code) {
+      'authentication_required' || 'session_closed' => 'Sessão encerrada. Entre novamente.',
+      'forbidden' => 'Sem permissão para esta ação.',
+      'connection_unavailable' => 'Sem conexão com a Central. Verifique a internet e tente de novo.',
+      'central_not_ready' => 'Central indisponível no momento. Tente de novo em instantes.',
+      _ => 'Não foi possível concluir na Central. Tente de novo.',
+    };

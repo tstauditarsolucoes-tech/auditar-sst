@@ -1430,6 +1430,7 @@ jobs:
           python3 tools/patch_neon_original_entry_qa_v1.py "$APP_DIR"
           python3 tools/patch_original_technical_documents_sync_v1.py "$APP_DIR"
           python3 tools/patch_original_minha_cipa_fly_v1.py "$APP_DIR" --staff-only
+          python3 tools/patch_technician_legacy_fly_v1.py "$APP_DIR"
           # Refinamento visual do ChatGPT: sempre o ultimo patch (Rotina SST).
           python3 tools/patch_original_layout_v1.py "$APP_DIR"
           cd "$APP_DIR"
@@ -1437,6 +1438,7 @@ jobs:
           flutter test test/neon_original_qa_db_test.dart
           flutter test test/sst_document_sync_v1_test.dart
           flutter test test/sst_minha_cipa_fly_v1_test.dart
+          flutter test test/sst_technician_legacy_fly_v1_test.dart
           flutter test test/auditar_routine_layout_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
 
@@ -3382,6 +3384,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Sincronizacao dos documentos recusada' }
           python tools/patch_original_minha_cipa_fly_v1.py "$env:APP_DIR" --staff-only
           if ($LASTEXITCODE -ne 0) { throw 'Gestao da Minha CIPA recusada' }
+          python tools/patch_technician_legacy_fly_v1.py "$env:APP_DIR"
+          if ($LASTEXITCODE -ne 0) { throw 'Acoes antigas do tecnico recusadas' }
           python tools/patch_original_layout_v1.py "$env:APP_DIR"
           if ($LASTEXITCODE -ne 0) { throw 'Layout da Rotina SST recusado' }
           Push-Location "$env:APP_DIR"
@@ -3393,6 +3397,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Sincronizacao dos documentos falhou' }
           flutter test test/sst_minha_cipa_fly_v1_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Gestao da Minha CIPA falhou' }
+          flutter test test/sst_technician_legacy_fly_v1_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Acoes antigas do tecnico falharam' }
           flutter test test/auditar_routine_layout_v1_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Layout da Rotina SST falhou' }
           flutter test --dart-define=SST_NEON_ORIGINAL_QA=true test/neon_original_qa_schema_test.dart
