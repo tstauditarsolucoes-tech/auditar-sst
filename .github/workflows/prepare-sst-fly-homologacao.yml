@@ -16,6 +16,7 @@ name: SST - prepare original candidate for Fly homologation
 # 29/12, 4ª compilação: Minha CIPA — correções da revisão (data da Central, confirmação separada da lista, mandato ativo existente).
 # 29/12, 5ª compilação: refinamento visual do ChatGPT (Rotina SST; navegação dos painéis no servidor).
 # 29/12, 6ª compilação: agenda e tratativas do técnico na Central nova (ações antigas por rota própria, SST_TECH_LEGACY_QA).
+# 29/12, 7ª compilação: Ronda Expressa na Web (rascunho e fotos guardados no navegador, PDF com as fotos).
 on:
   push:
     branches: ['qa/sst-fly-homologacao-build-20261223']
@@ -70,6 +71,7 @@ jobs:
           python3 tools/patch_original_technical_documents_sync_v1.py original-app
           python3 tools/patch_original_minha_cipa_fly_v1.py original-app
           python3 tools/patch_technician_legacy_fly_v1.py original-app
+          python3 tools/patch_express_round_web_v1.py original-app
           # Refinamento visual do ChatGPT: sempre o último patch (Rotina SST; instala o teste de layout).
           python3 tools/patch_original_layout_v1.py original-app
           python3 tools/test_original_web_field_reports_navigation_v1.py pre-field-reports-home.dart original-app/lib/screens/home_screen.dart
@@ -87,6 +89,7 @@ jobs:
           flutter test test/sst_document_sync_v1_test.dart
           flutter test test/sst_minha_cipa_fly_v1_test.dart
           flutter test test/sst_technician_legacy_fly_v1_test.dart
+          flutter test test/sst_express_round_web_v1_test.dart
           flutter test test/auditar_routine_layout_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true test/neon_original_web_target_v1_test.dart
           flutter test --dart-define=SST_NEON_ORIGINAL_WEB_PRODUCTION=true --dart-define=SST_NEON_WEB_TARGET=homologacao test/neon_original_web_target_v1_test.dart
@@ -100,6 +103,7 @@ jobs:
           grep -q "minha-cipa/primeiro-acesso" build/web/main.dart.js
           grep -q "member-invites" build/web/main.dart.js
           grep -q "technician/legacy/" build/web/main.dart.js
+          grep -q "Rascunho salvo neste navegador" build/web/main.dart.js
           test -s build/web/assets/assets/web_fonts/Roboto-Regular.ttf
           test -s build/web/assets/assets/web_fonts/Roboto-Bold.ttf
           test -s build/web/assets/NOTICES
