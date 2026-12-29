@@ -9,6 +9,10 @@ const ACTIONS=new Map([
  // Agenda (feature_sources/OperationalAgendaV1.gs): list, create, status, technicians.
  ['agenda_tecnicos_v1',{limit:16384,sql:'SELECT auditar_sst.technician_agenda_v1($1,$2::jsonb) AS result',
   args:({operation,...rest})=>typeof operation==='string'&&operation.length>0&&operation.length<=40?[operation,JSON.stringify(rest)]:null}],
+ // Tratativas (feature_sources/ClientPortalTreatments_v1.gs): inbox, topics, list, post,
+ // over the central's own treatment_events (the same the client panel uses).
+ ['client_treatment_v2',{limit:16384,sql:'SELECT auditar_sst.technician_treatment_v1($1,$2::jsonb) AS result',
+  args:({mode,...rest})=>typeof mode==='string'&&mode.length>0&&mode.length<=20?[mode,JSON.stringify(rest)]:null}],
 ]);
 // A token or the old action field inside the body is a client bug: never stored.
 const FORBIDDEN=new Set(['action','authToken','sessionToken','accessToken','syncKey','apiKey','password','authorization','token']);

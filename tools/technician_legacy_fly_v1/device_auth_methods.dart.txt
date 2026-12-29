@@ -2,7 +2,7 @@
   // carga do transporte antigo, sem a ação e sem token, na rota da própria ação.
   // Só as ações desta lista têm rota; a resposta {ok,...} volta como veio, e as
   // recusas da Central trazem código e mensagem para a tela.
-  static const technicianLegacyActions={'agenda_tecnicos_v1'};
+  static const technicianLegacyActions={'agenda_tecnicos_v1','client_treatment_v2'};
   Future<Map<String,dynamic>> technicianLegacyAction(String action,Map<String,Object?> payload)async{
     final t=_token,p=_profile,g=_generation;
     if(t==null||p==null||!const ['admin','tecnico'].contains(p.role))_denied('authentication_required');

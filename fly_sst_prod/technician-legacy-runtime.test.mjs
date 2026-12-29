@@ -49,6 +49,19 @@ test('agenda: the operation goes apart, the rest as JSON, for the verified subje
  assert.deepEqual(calls,[{subject:'qa-tech',sql:'SELECT auditar_sst.technician_agenda_v1($1,$2::jsonb) AS result',args:['list','{"companyId":"qa-a"}']}]);
 });
 
+test('treatments: the mode goes apart, the rest as JSON, same route rules', async()=>{
+ const {h,calls}=setup({ok:true,threads:[],summary:{}});
+ const record={type:'mensagem',message:'Bom dia',responsible:'',dueDate:'',actionId:'',requestId:'req-00000001'};
+ const r=await h(post({mode:'post',companyId:'qa-a',topicId:'GERAL',record},{action:'client_treatment_v2'}));
+ assert.equal(r.status,200);
+ assert.deepEqual(calls,[{subject:'qa-tech',sql:'SELECT auditar_sst.technician_treatment_v1($1,$2::jsonb) AS result',
+  args:['post',JSON.stringify({companyId:'qa-a',topicId:'GERAL',record})]}]);
+ assert.equal(technicianLegacyBodyLimit(TECHNICIAN_LEGACY_PREFIX+'client_treatment_v2'),16384);
+ for(const raw of ['{}','{"mode":2}','{"mode":"inbox","authToken":"x"}',JSON.stringify({mode:'x'.repeat(21)})])
+  assert.equal((await h(post(null,{action:'client_treatment_v2',raw}))).status,400,raw);
+ assert.equal(calls.length,1);
+});
+
 test('a refusal from the central keeps its code and message for the screen', async()=>{
  const {h}=setup({ok:false,code:'REASON_REQUIRED',message:'Informe o motivo ou o resumo do serviço, de 5 a 500 caracteres.'});
  const r=await h(post({operation:'status',taskId:'x',status:'done'}));

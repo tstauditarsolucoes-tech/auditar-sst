@@ -196,7 +196,7 @@ test('readiness leaves the optional technician agenda out of the fixed schema co
  const src=readFileSync(new URL('./server.mjs',import.meta.url),'utf8');
  const main=src.slice(src.indexOf("const result=await transaction('',async q=>(await q(`"),src.indexOf("AS technical_documents_ok")+25);
  assert.ok(main.includes("'r2_primary_companies_v1','r2_primary_settings_v1','technician_agenda_v1','technician_agenda_events_v1')"));
- for(const f of ['technician_agenda_v1(text,jsonb)','technician_agenda_public_v1(uuid)'])
+ for(const f of ['technician_agenda_v1(text,jsonb)','technician_agenda_public_v1(uuid)','technician_treatment_v1(text,jsonb)'])
   assert.equal(main.split("coalesce(to_regprocedure('auditar_sst."+f+"')::oid,0::oid)").length-1,4,f);
 });
 

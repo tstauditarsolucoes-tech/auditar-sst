@@ -1,13 +1,15 @@
 
 /// Fly QA (20261229): resposta no formato do transporte antigo para uma ação
-/// que já tem rota na Central nova. Códigos da Central viram mensagens em
-/// português; o corpo vai em UTF-8 para manter os acentos.
+/// que já tem rota na Central nova; o corpo vai em UTF-8 para manter os
+/// acentos. Recusa da própria ação volta como {ok:false, message}. Falha de
+/// conexão ou de sessão continua sendo erro, como no transporte antigo: assim
+/// as filas do aparelho guardam o envio para tentar de novo.
 Future<http.Response> legacyCentralResponse(Future<Map<String, dynamic>> Function() call) async {
   Map<String, dynamic> result;
   try {
     result = await call();
   } on CentralSyncException catch (e) {
-    result = {'ok': false, 'code': e.code, 'message': legacyCentralMessage(e.code)};
+    throw StateError(legacyCentralMessage(e.code));
   }
   return http.Response.bytes(utf8.encode(jsonEncode(result)), 200,
       headers: const {'content-type': 'application/json; charset=utf-8'});

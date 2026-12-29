@@ -7,7 +7,9 @@ before the layout patch). In the new central mode the old transport
 already have a route on the new central go there, as the same JSON, signed by
 the device session; every other action stays refused. First action: the
 technician agenda (agenda_tecnicos_v1), whose ADM form also lists the
-technicians from that route. Every anchor must match once.
+technicians from that route; then the treatments (client_treatment_v2), with
+the central's address taken from the signed-in session. Every anchor must
+match once.
 """
 import sys
 from pathlib import Path
@@ -95,6 +97,22 @@ def main(root: Path) -> None:
                  "    return raw.whereType<Map>().map((e) => AuditarUser.fromMap(Map<String, dynamic>.from(e))).toList();\n"
                  "  }\n\n"
                  "  Future<void> _load() async {\n")
+
+    inbox = lib / 'screens' / 'client_treatment_inbox_screen.dart'
+    replace_once(inbox, "import '../services/apps_script_http.dart';\n",
+                 "import '../services/apps_script_http.dart';\n"
+                 "import '../neon_pilot/neon_original_session_v1.dart' show neonOriginalQa, NeonOriginalSession;\n")
+    # Fly QA (20261229): the central's address is the signed-in session's; it also
+    # keeps this device's pending messages apart per central and account.
+    replace_once(inbox, "  final endpoint =\n      (await AppDatabase.instance.getSetting(\n        'management_panel_endpoint',\n      )).trim();\n",
+                 "  final endpoint =\n      neonOriginalQa\n          ? (NeonOriginalSession.auth?.origin.toString() ?? '')\n"
+                 "          : (await AppDatabase.instance.getSetting(\n        'management_panel_endpoint',\n      )).trim();\n")
+    replace_once(inbox, "    final endpoint =\n        (await AppDatabase.instance.getSetting(\n          'management_panel_endpoint',\n        )).trim();\n",
+                 "    final endpoint =\n        neonOriginalQa\n            ? (NeonOriginalSession.auth?.origin.toString() ?? '')\n"
+                 "            : (await AppDatabase.instance.getSetting(\n          'management_panel_endpoint',\n        )).trim();\n")
+    # The new central has no legacy session token; the device session signs instead.
+    replace_once(inbox, "        token.isEmpty)\n      throw StateError('Acesso reservado à equipe Auditar.');\n",
+                 "        (token.isEmpty && !neonOriginalQa))\n      throw StateError('Acesso reservado à equipe Auditar.');\n")
 
     test_dir = root / 'test'
     test_dir.mkdir(exist_ok=True)

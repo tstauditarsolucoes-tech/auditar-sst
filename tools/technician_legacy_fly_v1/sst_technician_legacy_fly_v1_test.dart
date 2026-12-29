@@ -29,7 +29,7 @@ void main(){
  });
 
  test('only actions with a route on the central are allowed',(){
-  expect(NeonDeviceAuth.technicianLegacyActions,{'agenda_tecnicos_v1'});
+  expect(NeonDeviceAuth.technicianLegacyActions,{'agenda_tecnicos_v1','client_treatment_v2'});
  });
 
  test('the agenda goes to its own route as the same JSON, without the action or any token',()async{
@@ -37,6 +37,16 @@ void main(){
    {'action':'agenda_tecnicos_v1','authToken':'','sessionToken':'','operation':'list','companyId':'local-company'});
   expect(r,{'ok':true,'tasks':[],'truncated':false});
   expect(sent,[['POST',route,token,'{"operation":"list","companyId":"local-company"}']]);
+ });
+
+ test('treatments go to their own route with the mode and record as sent',()async{
+  answer=(_)=>CentralResponse(200,jsonEncode({'ok':true,'id':'treat_req-00000001','at':'2026-12-29T18:00:00Z'}));
+  final record={'type':'mensagem','message':'Bom dia','responsible':'','dueDate':'','actionId':'','requestId':'req-00000001'};
+  final r=await auth.technicianLegacyAction('client_treatment_v2',
+   {'action':'client_treatment_v2','authToken':'','mode':'post','companyId':'local-company','topicId':'GERAL','record':record});
+  expect(r['id'],'treat_req-00000001');
+  expect(sent.single[1],'https://auditar-sst-qa.fly.dev/api/v1/technician/legacy/client_treatment_v2');
+  expect(jsonDecode(sent.single[3]!),{'mode':'post','companyId':'local-company','topicId':'GERAL','record':record});
  });
 
  test('a refusal from the central comes back with its code and message',()async{
@@ -69,14 +79,18 @@ void main(){
   expect(auth.profile,isNull);
  });
 
- test('the old transport answer keeps accents and turns central codes into Portuguese messages',()async{
+ test('the old transport answer keeps accents; central failures become Portuguese errors',()async{
   final ok=await legacyCentralResponse(()async=>{'ok':true,'message':'Serviço concluído'});
   expect(ok.statusCode,200);
   expect(jsonDecode(ok.body),{'ok':true,'message':'Serviço concluído'});
-  final denied=await legacyCentralResponse(()async=>throw const CentralSyncException('forbidden'));
-  expect(jsonDecode(denied.body),{'ok':false,'code':'forbidden','message':'Sem permissão para esta ação.'});
-  final offline=await legacyCentralResponse(()async=>throw const CentralSyncException('connection_unavailable'));
-  expect(jsonDecode(offline.body)['message'],'Sem conexão com a Central. Verifique a internet e tente de novo.');
+  final refused=await legacyCentralResponse(()async=>{'ok':false,'code':'TOPIC_UNAVAILABLE','message':'Ocorrência não está publicada para esta empresa.'});
+  expect(refused.statusCode,200);
+  expect(jsonDecode(refused.body)['message'],'Ocorrência não está publicada para esta empresa.');
+  // Connection and session failures stay errors, so device queues keep the send.
+  await expectLater(legacyCentralResponse(()async=>throw const CentralSyncException('forbidden')),
+   throwsA(isA<StateError>().having((e)=>e.message,'message','Sem permissão para esta ação.')));
+  await expectLater(legacyCentralResponse(()async=>throw const CentralSyncException('connection_unavailable')),
+   throwsA(isA<StateError>().having((e)=>e.message,'message','Sem conexão com a Central. Verifique a internet e tente de novo.')));
   expect(legacyCentralMessage('session_closed'),'Sessão encerrada. Entre novamente.');
   expect(legacyCentralMessage('anything'),'Não foi possível concluir na Central. Tente de novo.');
  });
