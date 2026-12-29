@@ -288,8 +288,8 @@ test('director opaque session: only scoped group read endpoints, never an origin
    if(mode==='issue'){assert.equal(s,director);sessions.add(p.hash);return r({ok:true});}
    if(mode==='resolve')return r(enabled&&sessions.has(p.hash)?{ok:true,subject:director}:{ok:false});
    if(mode==='revoke'){sessions.delete(p.hash);return r({ok:true});}
-   if(mode==='catalog'){assert.equal(s,director);return r({ok:true,user:{role:'grupo'},groups:[{id:g}],units:[{id:u}]});}
-   if(mode==='unit'||mode==='rollup'){assert.equal(s,director);if(p.id!==(mode==='unit'?u:g))throw Object.assign(Error('not found'),{code:'P0002'});return r({ok:true,linked:true,companies:[{id:company,agUnitId:u}]});}
+   if(mode==='catalog'){assert.equal(s,director);assert.ok(sessions.has(p.sessionHash));return r({ok:true,user:{role:'grupo'},groups:[{id:g}],units:[{id:u}]});}
+   if(mode==='unit'||mode==='rollup'){assert.equal(s,director);assert.ok(sessions.has(p.sessionHash));if(p.id!==(mode==='unit'?u:g))throw Object.assign(Error('not found'),{code:'P0002'});return r({ok:true,linked:true,companies:[{id:company,agUnitId:u}]});}
    throw Error('unexpected director '+mode);
   }
   if(sql.includes('original_panel_session_v1')){
@@ -306,7 +306,8 @@ test('director opaque session: only scoped group read endpoints, never an origin
  assert.equal((await post('agUnitPortalData',[u],login.token)).status,200);
  assert.equal((await post('agGroupRollup',[g],login.token)).status,200);
  assert.equal((await post('agUnitPortalData',[g],login.token)).status,404);
- for(const m of ['clientPortalData','clientPortalReportPdf','clientPortalAdminUsers','agSaveGroup','agDirectorList','agDirectorSave','agGetFile','clientPortalSubmitEvidence'])assert.equal((await post(m,[],login.token)).status,403,m);
+ for(const m of ['clientPortalData','clientPortalReportPdf','clientPortalAdminUsers','agSaveGroup','agDirectorList','agDirectorSave','clientPortalSubmitEvidence'])assert.equal((await post(m,[],login.token)).status,403,m);
+ assert.equal((await post('agGetFile',[],login.token)).status,400);
  assert.equal(calls.some(x=>x.sql.includes('original_panel_session_v1')),false);
  enabled=false;assert.equal((await post('agBootstrap',[],login.token)).status,401);
  enabled=true;assert.equal((await post('agLogout',[],login.token)).status,200);
@@ -316,20 +317,45 @@ test('director R2 scoped list and file: exact unit, verified bytes, no storage k
  const {createDirectorRuntime}=await import('./original-director-runtime.mjs');
  const d='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',u='cccccccc-cccc-4ccc-8ccc-cccccccccccc',asset='dddddddd-dddd-4ddd-8ddd-dddddddddddd',i='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
  const raw=Buffer.from('%PDF-1.4 director test'),sha=createHash('sha256').update(raw).digest('hex'),key='companies/'+company+'/inspections/fixture/pdf/'+asset+'/'+sha;
+ const sessionHash='a'.repeat(64);
  let revoke=false,withdraw=false,reads=0;
  const tx=async(s,fn)=>fn(async(sql,args)=>{assert.equal(s,d);const [mode,json]=args,p=JSON.parse(json);
+  assert.equal(p.sessionHash,sessionHash);
   if(p.id!==u||revoke)throw Object.assign(Error('not found'),{code:'P0002'});
   const r=mode==='unit'?{ok:true,linked:true,companies:[{id:company,agUnitId:u}]}:{ok:true,companyId:company,limited:false,items:withdraw||mode==='media_file'&&(p.inspectionId!==i||p.fileId!==asset)?[]:[{inspectionId:i,fileId:asset,kind:'pdf',mime:'application/pdf',size:raw.length,sha256:sha,objectKey:key}]};
   return {rows:[{result:r}]};
  });
  const binding={async get(k){assert.equal(k,key);reads++;return {key,size:raw.length,httpMetadata:{contentType:'application/pdf'},arrayBuffer:async()=>Uint8Array.from(raw).buffer};}};
  const rt=createDirectorRuntime(tx,binding);
- const l=await rt.read(d,'agUnitPublishedPdfList',[u]);assert.equal(l.items[0].fileId,asset);assert.ok(!JSON.stringify(l).includes('objectKey'));
- assert.equal((await rt.read(d,'agUnitPublishedPdfFile',[u,i,asset])).base64,raw.toString('base64'));
- await assert.rejects(rt.read(d,'agUnitPublishedPdfFile',[i,i,asset]),/not found/);
+ const l=await rt.read(d,'agUnitPublishedPdfList',[u],sessionHash);assert.equal(l.items[0].fileId,asset);assert.ok(!JSON.stringify(l).includes('objectKey'));
+ assert.equal((await rt.read(d,'agUnitPublishedPdfFile',[u,i,asset],sessionHash)).base64,raw.toString('base64'));
+ await assert.rejects(rt.read(d,'agUnitPublishedPdfFile',[i,i,asset],sessionHash),/not found/);
  assert.equal(reads,1);
  const race=createDirectorRuntime(tx,{async get(k){const b=await binding.get(k);withdraw=true;return b;}});
- await assert.rejects(race.read(d,'agUnitPublishedPdfFile',[u,i,asset]),e=>e.status===404);
+ await assert.rejects(race.read(d,'agUnitPublishedPdfFile',[u,i,asset],sessionHash),e=>e.status===404);
  withdraw=false;const relink=createDirectorRuntime(tx,{async get(k){const b=await binding.get(k);revoke=true;return b;}});
- await assert.rejects(relink.read(d,'agUnitPublishedPdfFile',[u,i,asset]),/not found/);
+ await assert.rejects(relink.read(d,'agUnitPublishedPdfFile',[u,i,asset],sessionHash),/not found/);
+});
+
+test('director manual file requires its own session, exact manifest, and rechecks after private read',async()=>{
+ const {createDirectorRuntime}=await import('./original-director-runtime.mjs');
+ const d='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',u='cccccccc-cccc-4ccc-8ccc-cccccccccccc',id='dddddddd-dddd-4ddd-8ddd-dddddddddddd',g='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',m='ffffffff-ffff-4fff-8fff-ffffffffffff',h='b'.repeat(64);
+ const raw=Buffer.from('%PDF-1.4 synthetic file\n%%EOF'),sha=createHash('sha256').update(raw).digest('hex'),key='groups/'+g+'/units/'+u+'/manual/'+id+'/report/'+sha+'.pdf';
+ let valid=true,reads=0,wrong=false;
+ const tx=async(sub,fn)=>fn(async(sql,args)=>{
+  assert.equal(sub,d);assert.equal(args[0],'manual_file');const p=JSON.parse(args[1]);
+  if(!valid||p.sessionHash!==h)throw Object.assign(Error('revoked'),{code:'42501'});
+  if(p.id!==u||p.kind!=='report'||p.recordId!==id)throw Object.assign(Error('hidden'),{code:'P0002'});
+  return {rows:[{result:{ok:true,id,unitId:u,groupId:g,mediaId:m,kind:'report',filename:'qa.pdf',mime:'application/pdf',size:raw.length,sha256:sha,objectKey:wrong?'wrong':key}}]};
+ });
+ const obj=()=>({key,size:raw.length,httpMetadata:{contentType:'application/pdf'},arrayBuffer:async()=>Uint8Array.from(raw).buffer});
+ const rt=createDirectorRuntime(tx,{get:async k=>{assert.equal(k,key);reads++;return obj();}});
+ await assert.rejects(rt.read(d,'agGetFile',['report',u,id]),e=>e.status===403);
+ await assert.rejects(rt.read(d,'agGetFile',['evidence',u,id],h),/hidden/);
+ await assert.rejects(rt.read(d,'agGetFile',['report',g,id],h),/hidden/);
+ assert.deepEqual(await rt.read(d,'agGetFile',['report',u,id],h),{ok:true,fileName:'qa.pdf',mimeType:'application/pdf',base64:raw.toString('base64')});
+ wrong=true;await assert.rejects(rt.read(d,'agGetFile',['report',u,id],h),e=>e.status===503);assert.equal(reads,1);
+ wrong=false;
+ const race=createDirectorRuntime(tx,{get:async()=>{valid=false;return obj();}});
+ await assert.rejects(race.read(d,'agGetFile',['report',u,id],h),/revoked/);
 });

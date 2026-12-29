@@ -141,7 +141,7 @@ export function createFullPanelApi({origin=QA_ORIGIN,transaction,auth,jose,limit
    if(directors){
     const d=await directors.resolve(sha256(token));
     if(d?.ok===true&&typeof d.subject==='string'&&d.subject){
-     try{return reply(200,await directors.read(d.subject,p.method,p.args));}
+     try{return reply(200,await directors.read(d.subject,p.method,p.args,sha256(token)));}
      catch(e){return fail(e.status??(e.code==='P0002'?404:e.code==='42501'?403:e.code==='22023'?400:503),e.status?e.message:'Consulta indisponível para este perfil.');}
     }
    }

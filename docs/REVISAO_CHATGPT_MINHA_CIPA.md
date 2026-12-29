@@ -1,6 +1,6 @@
 # Revisão de segurança Minha CIPA — ChatGPT, 29/12/2026
 
-**Base:** b2dcd2af5bfabe87d6768c6bcd172c9ee0f9159f. Revisão estática do servidor e da migração, sem alterações de segurança nos arquivos do Claude, sem teste com conta real, publicação ou migração. O pequeno acréscimo à função de primeiro acesso na branch de diretoria é integração do novo perfil, não aplicação das sugestões abaixo. As sugestões implementáveis estão no patch isolado `docs/patches/minha-cipa-first-access-review.patch`, para Claude revisar, não aplicar automaticamente.
+**Base da revisão:** b2dcd2af5bfabe87d6768c6bcd172c9ee0f9159f. Em seguida, foi incorporado 40c7b86e61042b631404e7f03ff20447477adbd4; a diferença do Claude não contém arquivos da revisão CIPA, portanto os achados permanecem. Revisão estática do servidor e da migração, sem alterações de segurança nos arquivos do Claude, sem teste com conta real, publicação ou migração. O pequeno acréscimo à função de primeiro acesso na branch de diretoria é integração do novo perfil, não aplicação das sugestões abaixo. As sugestões implementáveis estão no patch isolado `docs/patches/minha-cipa-first-access-review.patch`, para Claude revisar, não aplicar automaticamente.
 
 ## Pontos positivos
 

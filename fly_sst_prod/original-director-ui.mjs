@@ -1,7 +1,9 @@
 // Only exact patches of the existing original group view. No new SPA.
 const configured=[
+ ["shell.append(extra);if(groupState.manualAvailable&&groupState.user.role==='admin'){const published=", "shell.append(extra);if(groupState.directorReadOnly||groupState.manualAvailable&&groupState.user.role==='admin'){const published="],
+ ["shell.append(published,vGroupDraftList(u.groupId,u.id));", "shell.append(published);if(!groupState.directorReadOnly)shell.append(vGroupDraftList(u.groupId,u.id));"],
  ["host.append(toolbar);}", "if(groupState.directorAvailable&&gs.length)toolbar.append(vButton('Acessos da diretoria',()=>vDirectorAdmin(),'secondary'));host.append(toolbar);}"],
- ["const g=gs.find(v=>v.id===selectedGroupId);if(!g)return;v51GroupBrand(g);","const g=gs.find(v=>v.id===selectedGroupId);if(!g)return;v51GroupBrand(g);if(groupState.directorReadOnly)host.append(vNode('p','small-note','Acesso de consulta: somente estabelecimentos autorizados. Dados manuais e PDFs externos ainda não são consultados neste perfil; fotos e PDFs compartilhados pelo aplicativo são consultados nas unidades.'));"],
+ ["const g=gs.find(v=>v.id===selectedGroupId);if(!g)return;v51GroupBrand(g);","const g=gs.find(v=>v.id===selectedGroupId);if(!g)return;v51GroupBrand(g);if(groupState.directorReadOnly)host.append(vNode('p','small-note','Acesso de consulta: somente estabelecimentos autorizados. Consulte vistorias publicadas, registros manuais e evidências aprovadas das unidades liberadas. PDFs externos e outros indicadores ainda dependem de integração.'));"],
  ["'GRUPO: '+g.name+' — Todas as unidades'","'GRUPO: '+g.name+(groupState.directorReadOnly?' — Unidades autorizadas':' — Todas as unidades')"],
  ["vHeaderContext(g.name+' — Todas as unidades',groupState.serverDate)","vHeaderContext(g.name+(groupState.directorReadOnly?' — Unidades autorizadas':' — Todas as unidades'),groupState.serverDate)"],
  ["if(!res||!res.ok){if(res&&res.code==='SESSION_INVALID')showLogin(res.message);","if(!res||!res.ok){if(groupState?.directorReadOnly||res&&res.code==='SESSION_INVALID')showLogin(res?.message||'Acesso indisponível.');"],

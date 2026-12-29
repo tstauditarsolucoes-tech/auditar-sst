@@ -24,13 +24,13 @@ CREATE OR REPLACE FUNCTION auditar_sst.original_director_v1(mode text,p jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog','auditar_sst'
 AS $function$
 DECLARE
- a uuid; r auditar_sst.original_director_access_v1%ROWTYPE; u auditar_sst.business_units%ROWTYPE;
+ a uuid; r auditar_sst.original_director_access_v1%ROWTYPE;
  e text; n text; sub text; h text; id_ uuid; ident uuid; provider uuid;
  kind_ text; inspection_ uuid; file_ uuid; lim integer; company_ uuid;
- ids uuid[]; valid_scope jsonb; allowed jsonb; groups_ jsonb; units_ jsonb; result jsonb; co jsonb; stats jsonb;
+ ids uuid[]; valid_scope jsonb; allowed jsonb; groups_ jsonb; units_ jsonb; result jsonb; co jsonb; stats jsonb; visits jsonb; actions jsonb;
  re constant text:='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 BEGIN
- IF mode IS NULL OR mode NOT IN ('save','list','cancel','pending','accept','profile','issue','resolve','revoke','catalog','unit','rollup','media_list','media_file')
+ IF mode IS NULL OR mode NOT IN ('save','list','cancel','pending','accept','profile','issue','resolve','revoke','catalog','unit','rollup','media_list','media_file','manual_file')
     OR jsonb_typeof(p) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'invalid mode' USING ERRCODE='22023'; END IF;
  -- Administrative actions are never callable by directors.
  IF mode IN ('save','list','cancel') THEN
@@ -149,6 +149,15 @@ BEGIN
   INSERT INTO auditar_sst.original_director_sessions_v1(token_hash,access_id,expires_at) VALUES(h,r.id,now()+interval '30 minutes');
   RETURN jsonb_build_object('ok',true);
  END IF;
+ -- Recheck the exact bearer on every read, including after a private file
+ -- has been fetched. Revoking or changing grants invalidates in-flight reads.
+ h:=p->>'sessionHash';
+ IF coalesce(h,'') !~ '^[0-9a-f]{64}$' OR NOT EXISTS(
+  SELECT 1 FROM auditar_sst.original_director_sessions_v1 ss
+  WHERE ss.token_hash=h AND ss.access_id=r.id AND ss.expires_at>now()
+   AND ss.created_at>now()-interval '12 hours')
+ THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
+ p:=p-'sessionHash';
  -- Resolve current unit linkage every time; exact snapshot, no expansion.
  SELECT coalesce(jsonb_agg(jsonb_build_object('id',bu.id,'groupId',bu.group_id,'companyId',coalesce(bu.company_id::text,''),'name',bu.name,'cnpj',bu.cnpj,'city',coalesce(bu.details->>'city',''),'state',coalesce(bu.details->>'state',''),'showCipa',false) ORDER BY bu.name,bu.id),'[]'::jsonb) INTO units_
  FROM jsonb_to_recordset(r.scope) x("unitId" uuid,"groupId" uuid,"companyId" uuid,cnpj text)
@@ -159,9 +168,22 @@ BEGIN
  FROM auditar_sst.business_groups bg WHERE bg.active AND EXISTS(SELECT 1 FROM jsonb_array_elements(units_) v WHERE v->>'groupId'=bg.id::text);
  IF mode='catalog' THEN
   IF p<>'{}'::jsonb THEN RAISE EXCEPTION 'invalid catalog' USING ERRCODE='22023'; END IF;
-  RETURN jsonb_build_object('ok',true,'user',jsonb_build_object('role','grupo','name',r.display_name),'groups',groups_,'units',units_,'visits','[]'::jsonb,'actions','[]'::jsonb,'cipa','[]'::jsonb,'users','[]'::jsonb,'manualAvailable',false,'directorReadOnly',true,'partial',true,'serverDate',now());
+  -- Only visible, immutable scope snapshots. Never share drafts or unreviewed evidence.
+  WITH visible AS (
+   SELECT rec.*,mf.id AS verified_media FROM auditar_sst.original_group_manual_records_v1 rec
+   JOIN jsonb_to_recordset(units_) u(id uuid,"groupId" uuid,"companyId" text,cnpj text)
+     ON u.id=rec.unit_id AND u."groupId"=rec.group_id AND nullif(u."companyId",'')::uuid IS NOT DISTINCT FROM rec.scope_company_id AND u.cnpj=rec.scope_cnpj
+   LEFT JOIN auditar_sst.original_group_manual_media_v1 mf ON mf.id=rec.current_media_id AND mf.record_id=rec.id AND mf.unit_id=rec.unit_id AND mf.group_id=rec.group_id AND mf.verified_at IS NOT NULL
+     AND ((rec.kind='visit' AND mf.kind='report') OR (rec.kind='action' AND mf.kind='evidence' AND rec.evidence_status='approved' AND mf.review_status='approved'))
+   WHERE (rec.kind='visit' AND rec.status='published') OR (rec.kind='action' AND rec.status IN ('em_aberto','aguardando_verificacao','concluida'))
+   ORDER BY rec.created_at DESC,rec.id LIMIT 500
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'unitId',unit_id,'groupId',group_id,'date',payload->>'date','type',payload->>'type','technician',payload->>'technician','summary',payload->>'summary','status',status,'publishedAt',published_at,'hasPdf',verified_media IS NOT NULL) ORDER BY created_at DESC,id) FILTER(WHERE kind='visit'),'[]'::jsonb),
+   coalesce(jsonb_agg(jsonb_build_object('id',id,'unitId',unit_id,'groupId',group_id,'title',payload->>'title','description',payload->>'description','recommendation',payload->>'recommendation','normative',payload->>'normative','priority',payload->>'priority','responsible',payload->>'responsible','due',payload->>'due','status',status,'evidenceStatus',CASE WHEN evidence_status='approved' THEN 'approved' ELSE '' END,'hasPhoto',verified_media IS NOT NULL) ORDER BY created_at DESC,id) FILTER(WHERE kind='action'),'[]'::jsonb)
+   INTO visits,actions FROM visible;
+  RETURN jsonb_build_object('ok',true,'user',jsonb_build_object('role','grupo','name',r.display_name),'groups',groups_,'units',units_,'visits',visits,'actions',actions,'cipa','[]'::jsonb,'users','[]'::jsonb,'manualAvailable',false,'directorReadOnly',true,'partial',true,'serverDate',now());
  END IF;
- IF (mode NOT IN ('media_list','media_file') AND p-'id'<>'{}'::jsonb) OR coalesce(p->>'id','') !~ re THEN RAISE EXCEPTION 'invalid scope' USING ERRCODE='22023'; END IF;
+ IF (mode NOT IN ('media_list','media_file','manual_file') AND p-'id'<>'{}'::jsonb) OR coalesce(p->>'id','') !~ re THEN RAISE EXCEPTION 'invalid scope' USING ERRCODE='22023'; END IF;
  id_:=(p->>'id')::uuid;
  IF mode='rollup' THEN
   IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(groups_) v WHERE v->>'id'=id_::text) THEN RAISE EXCEPTION 'not found' USING ERRCODE='P0002'; END IF;
@@ -176,9 +198,22 @@ BEGIN
   SELECT coalesce(jsonb_agg(item),'[]'::jsonb) INTO result FROM rows;
   RETURN jsonb_build_object('ok',true,'partial',true,'counts',jsonb_build_object('pendingValidations',(SELECT sum((v->>'pendingValidations')::bigint) FROM jsonb_array_elements(result)v),'photoEvidence',(SELECT sum((v->>'photoEvidence')::bigint) FROM jsonb_array_elements(result)v),'withPublication',(SELECT count(*) FROM jsonb_array_elements(result)v WHERE v->>'linked'='true'),'incidentsOpen',NULL,'requestsOpen',NULL,'trainingExpired',NULL,'unsafeActs',NULL,'unsafeConditions',NULL,'workers',NULL,'opportunities',NULL),'units',result,'recentActivities',(SELECT coalesce(jsonb_agg(x ORDER BY x->>'date' DESC,x->>'id'),'[]'::jsonb) FROM jsonb_array_elements(result)v CROSS JOIN LATERAL jsonb_array_elements(v->'activities')x),'coverage',jsonb_build_object('linked',(SELECT count(*) FROM jsonb_array_elements(result) v WHERE v->>'linked'='true'),'total',jsonb_array_length(result)));
  END IF;
- IF mode NOT IN ('unit','media_list','media_file') THEN RAISE EXCEPTION 'invalid mode' USING ERRCODE='22023'; END IF;
+ IF mode NOT IN ('unit','media_list','media_file','manual_file') THEN RAISE EXCEPTION 'invalid mode' USING ERRCODE='22023'; END IF;
  SELECT v INTO allowed FROM jsonb_array_elements(units_) v WHERE v->>'id'=id_::text;
  IF NOT FOUND THEN RAISE EXCEPTION 'not found' USING ERRCODE='P0002'; END IF;
+ IF mode='manual_file' THEN
+  kind_:=p->>'kind';
+  IF kind_ IS NULL OR kind_ NOT IN ('report','evidence') OR p-ARRAY['id','recordId','kind']<>'{}'::jsonb OR coalesce(p->>'recordId','') !~ re
+   THEN RAISE EXCEPTION 'invalid manual media' USING ERRCODE='22023'; END IF;
+  SELECT jsonb_build_object('ok',true,'id',rec.id,'unitId',rec.unit_id,'groupId',rec.group_id,'mediaId',mf.id,'kind',mf.kind,'filename',mf.filename,'mime',mf.mime,'size',mf.size_bytes,'sha256',mf.sha256,'objectKey',mf.object_key)
+   INTO result FROM auditar_sst.original_group_manual_records_v1 rec
+   JOIN auditar_sst.original_group_manual_media_v1 mf ON mf.id=rec.current_media_id AND mf.record_id=rec.id AND mf.unit_id=rec.unit_id AND mf.group_id=rec.group_id AND mf.verified_at IS NOT NULL
+   WHERE rec.id=(p->>'recordId')::uuid AND rec.unit_id=id_ AND rec.group_id=(allowed->>'groupId')::uuid
+    AND rec.scope_company_id IS NOT DISTINCT FROM nullif(allowed->>'companyId','')::uuid AND rec.scope_cnpj=allowed->>'cnpj' AND mf.kind=kind_
+    AND ((kind_='report' AND rec.kind='visit' AND rec.status='published') OR (kind_='evidence' AND rec.kind='action' AND rec.status='concluida' AND rec.evidence_status='approved' AND mf.review_status='approved'));
+  IF result IS NULL THEN RAISE EXCEPTION 'not found' USING ERRCODE='P0002'; END IF;
+  RETURN result;
+ END IF;
  IF mode IN ('media_list','media_file') THEN
   kind_:=p->>'kind';
   IF kind_ IS NULL OR kind_ NOT IN ('photo','pdf') OR
