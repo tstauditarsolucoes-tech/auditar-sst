@@ -95,13 +95,49 @@
 - O script do painel (`/cliente-original.js`) tem a tela "Acessos da diretoria" e o aviso
   "Unidades autorizadas".
 
+## Segunda entrega do ChatGPT (`2b5c2257`), integrada em `7b7a0379`
+
+- O que mudou:
+  - cada leitura da diretoria confere no banco a sessão exata, também depois de baixar um
+    arquivo;
+  - a diretoria passa a ver os registros manuais de grupo: visitas publicadas com PDF, ações e
+    só as evidências aprovadas;
+  - o arquivo é conferido por tamanho, hash e assinatura do formato antes da entrega.
+- A migração mudou só na função; as tabelas são as mesmas. Na homologação foi reaplicada só a
+  função e as permissões.
+- O conflito no stub era a mesma correção `n` → `name` dos dois lados.
+- Testes:
+  - servidor 259/259;
+  - `checks.sql` do ChatGPT passa;
+  - `claude-checks.sql` foi adaptado para a sessão obrigatória e ganhou novos casos:
+    - leitura com sessão de mais de 12 h, vencida ou de outro diretor é recusada;
+    - rascunho de visita com PDF já anexado não aparece e não é lido (o stub do ChatGPT não
+      cobria esse caso).
+- Mutação: 22 versões da função, cada uma sem uma proteção. Todas reprovadas pelos testes.
+- Deploy Fly 2566111 a partir de `4a5b3926`. Sonda `ready` e saúde 200 antes do SQL.
+- Função com md5 `7bd8e8fa9c5336bfc24c49381a9bf4db`, igual ao testado. SECURITY DEFINER, só a
+  API executa, tabelas privadas, nenhum acesso cadastrado.
+- Conferência na homologação, sem usar conta de ninguém:
+
+  | Item | Resultado |
+  |---|---|
+  | Sonda | `ready` |
+  | Saúde | 200 |
+  | Sessão inválida ou ausente (`agBootstrap`, `agGetFile`, `agDirectorList`) | 401 |
+  | Primeiro acesso de e-mail não convidado | 403 |
+  | Função anônima (`list`, `catalog`, `manual_file`) e técnico fictício | 42501 |
+  | Leitura direta da tabela | 42501 |
+
+- O script do painel tem o aviso novo sobre registros manuais e evidências aprovadas.
+
 ## Falta (usuário, no navegador)
 
 1. Entrar como ADM em `/cliente`, abrir Grupos e depois "Acessos da diretoria". Convidar um
    e-mail fictício seu e marcar só uma unidade.
 2. Fazer o primeiro acesso desse e-mail em `/primeiro-acesso`: código e senha.
 3. Entrar em `/cliente` com esse e-mail. Deve abrir no modo grupo, só com a unidade
-   autorizada. Conferir vistorias publicadas, não conformidades, PDFs e fotos.
+   autorizada. Conferir vistorias publicadas, não conformidades, PDFs e fotos, e os registros
+   manuais do grupo: só visitas publicadas e só evidências aprovadas.
 4. Como ADM, revogar o acesso. A diretoria deve cair na próxima ação.
 
 Não declarar a diretoria homologada sem esses passos.
