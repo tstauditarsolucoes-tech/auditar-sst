@@ -4,7 +4,7 @@ primary_region = "iad"
   dockerfile = "fly_sst_prod/Dockerfile"
 [env]
   SST_TECH_WEB_PREVIEW = "true"
-  SST_WEB_CANDIDATE_COMMIT = "8784bee79f81eb37dd57175ed5b60020c0d6c3db"
+  SST_WEB_CANDIDATE_COMMIT = "8df2cd0f851ca786348e74262aa1b9a820bf2878"
   SST_ENVIRONMENT = "homologacao"
   SST_NATIVE_ENABLED = "false"
   NEON_BRANCH_ID = "br-snowy-lab-besdjf1f"
@@ -35,6 +35,13 @@ primary_region = "iad"
   SST_CIPA_MEMBER_INVITE_QA = "true"
   SST_DIRECTOR_INVITE_QA = "true"
   SST_TECH_LEGACY_QA = "true"
+  # IA do app: só liga com SST_ORIGINAL_AI_QA = "true" e o segredo GEMINI_API_KEY, depois da autorização do responsável.
+  AUDITAR_AI_MODEL = "gemini-3.5-flash-lite"
+  AUDITAR_AI_FAST_MODEL = "gemini-3.5-flash"
+  AUDITAR_AI_FALLBACK_MODELS = "gemini-2.5-flash"
+  SST_AI_DAILY_GLOBAL_BUDGET = "200"
+  SST_AI_DAILY_USER_BUDGET = "50"
+  SST_AI_MODES_QA = "checklist_photo,safety_observation_photo,report_conclusion,report_review_chat,company_priorities,checklist_builder,dds_suggestions,dds_generate,prevention_suggestions"
   PORT = "8080"
 [http_service]
   internal_port = 8080
