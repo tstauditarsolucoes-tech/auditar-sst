@@ -407,3 +407,123 @@ test('group PDFs: published external report only; exact unit and inspection, che
  await rejects(run(groupFixture({badHash:true}),'agUnitPublishedPdfFile',[U,I,P]),404);
  assert.equal(h.calls.some(x=>x.sql.includes('portal_media_v1')),false);
 });
+
+// Group manual media uses a synthetic private bucket and a manifest-aware
+// database double; no real customer files, credentials or database writes.
+const manualPdf=Buffer.from('%PDF-1.4\nsynthetic QA document\n%%EOF\n');
+const manualPhoto=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.alloc(40,5),Buffer.from([255,217])]);
+const manualRecord='88880000-8888-4888-8888-888888888888',manualReceipt='99990000-9999-4999-8999-999999999999';
+function manualHarness({role='admin',globalAdmin=true,missing=false,corrupt=false,deniedAfterRead=false,quota=false,wrongKey=false,writeFails=false}={}){
+ let manifest=null,status='draft',evidenceStatus='',readCalls=0;
+ const calls=[],objects=new Map(),io=[];
+ const result=x=>({rows:[{result:x}]});
+ const reject=code=>Object.assign(Error('fixture refusal'),{code});
+ const transaction=async(subject,fn)=>fn(async(sql,args=[])=>{
+  calls.push({subject,sql,args});
+  if(sql==='SET TRANSACTION READ ONLY')return {};
+  if(sql.includes('panel_session_v1()'))return result({ok:true,role,globalAdmin});
+  if(!sql.includes('original_group_manual_v1'))throw Error('unknown SQL');
+  if(missing)throw reject('42883');
+  const [mode,raw]=args,p=JSON.parse(raw);
+  if(mode==='list')return result({ok:true,visits:[],actions:[]});
+  if(p.unitId!==U||p.id!==manualRecord)throw reject('P0002');
+  if(mode==='save_visit'||mode==='save_action'){status=mode==='save_visit'?'draft':'em_aberto';return result({ok:true,id:p.id,unitId:p.unitId,status});}
+  if(mode==='reserve'){
+   if(quota)throw reject('54000');
+   if(manifest&&(manifest.sha256!==p.sha256||manifest.kind!==p.kind))throw reject('23505');
+   if(!manifest)manifest={ok:true,id:p.id,unitId:p.unitId,groupId:G,mediaId:manualReceipt,kind:p.kind,filename:p.filename,mime:p.mime,sha256:p.sha256,size:p.size,
+    objectKey:'groups/'+G+'/units/'+U+'/manual/'+manualRecord+'/'+p.kind+'/'+p.sha256+(p.kind==='report'?'.pdf':'.jpg'),verified:false};
+   return result({...manifest,...(wrongKey?{objectKey:'groups/'+G2+'/units/'+U+'/manual/'+manualRecord+'/report/'+p.sha256+'.pdf'}:{})});
+  }
+  if(!manifest)throw reject('P0002');
+  if(mode==='verify'){
+   if(p.mediaId!==manualReceipt||p.sha256!==manifest.sha256)throw reject('23505');
+   manifest.verified=true;
+   if(manifest.kind==='evidence'){status='aguardando_verificacao';evidenceStatus='pending';}
+   return result({...manifest});
+  }
+  if(mode==='metadata'||mode==='publish_metadata'){
+   if(!manifest.verified||mode==='metadata'&&p.kind!==manifest.kind||mode==='metadata'&&manifest.kind==='report'&&status!=='published')throw reject('P0002');
+   if(deniedAfterRead&&mode==='metadata'&&++readCalls>1)throw reject('42501');
+   return result({...manifest});
+  }
+  if(mode==='publish'){
+   if(p.mediaId!==manifest.mediaId||!manifest.verified||p.sha256!==manifest.sha256||manifest.kind!=='report')throw reject('23505');
+   status='published';return result({ok:true,id:p.id,unitId:p.unitId,status});
+  }
+  if(mode==='review'){
+   if(p.mediaId!==manifest.mediaId||p.sha256!==manifest.sha256||!manifest.verified)throw reject('23505');
+   evidenceStatus=p.verdict;return result({ok:true,id:p.id,unitId:p.unitId,evidenceStatus});
+  }
+  throw Error('unexpected mode '+mode);
+ });
+ const binding={
+  async put(key,bytes,opts){io.push(['put',key]);assert.equal(opts.onlyIf.get('if-none-match'),'*');assert.equal(opts.httpMetadata.cacheControl,'private, no-store');if(writeFails)throw Error('store offline');if(objects.has(key))return null;objects.set(key,{bytes:Buffer.from(bytes),mime:opts.httpMetadata.contentType});return {key,size:bytes.length};},
+  async get(key){io.push(['get',key]);const o=objects.get(key);if(!o)return null;const bytes=Buffer.from(o.bytes);if(corrupt)bytes[9]^=1;return {key,size:bytes.length,httpMetadata:{contentType:o.mime},arrayBuffer:async()=>Uint8Array.from(bytes).buffer};}
+ };
+ return {run:createPanelActions({transaction,groupManualBinding:binding}),transaction,binding,calls,io,objects,get manifest(){return manifest;},get status(){return status;},get evidenceStatus(){return evidenceStatus;}};
+}
+const manualVisit={id:manualRecord,unitId:U,date:'2026-12-28',type:'Vistoria QA',technician:'Técnico fictício',summary:'Teste sintético',publish:'yes'};
+const manualAction={id:manualRecord,unitId:U,title:'Correção QA',description:'Descrição',recommendation:'Corrigir',normative:'NR',priority:'media',responsible:'QA',due:'2027-01-01'};
+const manualUpload=(kind='report')=>({kind,entityId:manualRecord,unitId:U,fileName:kind==='report'?'vistoria-qa.pdf':'evidencia.jpg',mimeType:kind==='report'?'application/pdf':'image/jpeg',base64:(kind==='report'?manualPdf:manualPhoto).toString('base64'),reviewedForPrivacy:kind==='evidence'});
+test('manual visit: draft -> reserve -> immutable R2 -> readback -> receipt -> publish -> scoped download',async()=>{
+ const h=manualHarness();
+ const saved=await run(h,'agSaveVisit',[manualVisit]);assert.equal(saved.status,'draft');
+ assert.deepEqual(JSON.parse(h.calls.at(-1).args[1]),Object.fromEntries(Object.entries(manualVisit).filter(([k])=>k!=='publish')));
+ await rejects(run(h,'agPublishVisit',[U,manualRecord,manualReceipt,true]),404);
+ await rejects(run(h,'agGetFile',['report',U,manualRecord]),404);
+ const up=await run(h,'agUploadFile',[manualUpload()]);
+ assert.equal(up.verified,true);assert.equal(up.mediaId,manualReceipt);
+ assert.deepEqual(h.io.map(x=>x[0]),['put','get']);assert.equal(h.manifest.verified,true);assert.equal(h.status,'draft');
+ assert.equal(h.calls.filter(x=>x.sql.includes('original_group_manual_v1')).at(-2).args[0],'reserve');
+ assert.equal(h.calls.at(-1).args[0],'verify');
+ await rejects(run(h,'agGetFile',['report',U,manualRecord]),404);
+ await rejects(run(h,'agPublishVisit',[U,manualRecord,F,true]),409);
+ const published=await run(h,'agPublishVisit',[U,manualRecord,up.mediaId,true]);assert.equal(published.status,'published');
+ const file=await run(h,'agGetFile',['report',U,manualRecord]);assert.equal(file.base64,manualPdf.toString('base64'));assert.equal(file.mimeType,'application/pdf');
+ const last=h.calls.filter(x=>x.sql.includes('original_group_manual_v1')).slice(-2);assert.deepEqual(last.map(x=>x.args[0]),['metadata','metadata']);
+ const reads=h.io.length;
+ await rejects(run(h,'agGetFile',['report',U3,manualRecord]),404);
+ await rejects(run(h,'agGetFile',['report',U,F]),404);
+ await rejects(run(h,'agGetFile',['evidence',U,manualRecord]),404);
+ assert.equal(h.io.length,reads);
+ await run(h,'agUploadFile',[manualUpload()]);assert.equal(h.io.filter(x=>x[0]==='put').length,1);
+ assert.ok(h.calls.every(x=>x.subject===SUB));
+ assert.ok(h.calls.every(x=>!JSON.stringify(x.args).includes(manualUpload().base64)));
+});
+test('manual upload rejects invalid formats, missing privacy review, unauthenticated profiles, quota and scope before R2',async()=>{
+ for(const opts of [{role:'cliente'},{role:'tecnico'},{globalAdmin:false},{quota:true},{missing:true},{wrongKey:true}]){
+  const h=manualHarness(opts);await rejects(run(h,'agUploadFile',[manualUpload()]),opts.quota?409:opts.missing||opts.wrongKey?503:403);assert.equal(h.io.length,0);
+ }
+ const h=manualHarness();
+ for(const bad of [{...manualUpload(),base64:Buffer.from('%PDF-fake').toString('base64')},{...manualUpload(),fileName:'../x.pdf'},{...manualUpload(),mimeType:'text/html'},{...manualUpload('evidence'),reviewedForPrivacy:false},{...manualUpload(),base64:'==notbase64'},{...manualUpload(),objectKey:'groups/other'}])
+  await rejects(run(h,'agUploadFile',[bad]),400);
+ assert.equal(h.calls.length,0);assert.equal(h.io.length,0);
+ await rejects(run(h,'agUploadFile',[{...manualUpload(),unitId:U3}]),404);assert.equal(h.io.length,0);
+});
+test('manual R2 upload failure and corrupt readback do not verify or publish; revocation before return prevents download',async()=>{
+ for(const opts of [{writeFails:true},{corrupt:true}]){
+  const h=manualHarness(opts);
+  await rejects(run(h,'agUploadFile',[manualUpload()]),503);
+  assert.equal(h.manifest.verified,false);
+  assert.ok(!h.calls.some(x=>x.args?.[0]==='verify'));
+  await rejects(run(h,'agPublishVisit',[U,manualRecord,manualReceipt,true]),404);
+ }
+ const h=manualHarness({deniedAfterRead:true});await run(h,'agUploadFile',[manualUpload()]);await run(h,'agPublishVisit',[U,manualRecord,manualReceipt,true]);
+ await rejects(run(h,'agGetFile',['report',U,manualRecord]),403);
+});
+test('manual action evidence requires explicit privacy, verified JPEG and current revision before review',async()=>{
+ const h=manualHarness();assert.equal((await run(h,'agSaveAction',[manualAction])).status,'em_aberto');
+ const up=await run(h,'agUploadFile',[manualUpload('evidence')]);assert.equal(up.kind,'evidence');assert.equal(h.evidenceStatus,'pending');
+ assert.equal((await run(h,'agGetFile',['evidence',U,manualRecord])).base64,manualPhoto.toString('base64'));
+ await rejects(run(h,'agVerifyEvidence',[U,manualRecord,F,'approved']),409);
+ const reviewed=await run(h,'agVerifyEvidence',[U,manualRecord,up.mediaId,'approved']);assert.equal(reviewed.evidenceStatus,'approved');
+ await rejects(run(h,'agVerifyEvidence',[U,manualRecord,up.mediaId,'anything']),400);
+});
+test('manual catalog stays disabled before migration or without private binding',async()=>{
+ const {readGroupManualCatalog}=await import('./original-group-manual.mjs');
+ const h=manualHarness();assert.deepEqual(await readGroupManualCatalog({transaction:h.transaction,subject:SUB,binding:null}),{manualAvailable:false,visits:[],actions:[]});assert.equal(h.calls.length,0);
+ assert.deepEqual(await readGroupManualCatalog({transaction:h.transaction,subject:SUB,binding:h.binding}),{manualAvailable:true,visits:[],actions:[]});
+ const missing=manualHarness({missing:true});assert.equal((await readGroupManualCatalog({transaction:missing.transaction,subject:SUB,binding:missing.binding})).manualAvailable,false);
+ const no=manualHarness({role:'cliente'});await assert.rejects(readGroupManualCatalog({transaction:no.transaction,subject:SUB,binding:no.binding}),e=>e.code==='42501');
+});

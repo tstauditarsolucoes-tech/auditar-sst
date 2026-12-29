@@ -51,7 +51,7 @@ test('page serves the verified original panel with theme, navigation fix and fir
   assert.ok(js.includes("Informe um e-mail válido para o acesso do cliente.")&&js.includes('Convite pendente: aguardando o primeiro acesso')&&js.includes("text('div','E-mail: '+(user.email||'—'),'muted'),"));
   assert.ok(js.includes("$('clientEmail').readOnly=!!user&&!user.pending;"));
   assert.doesNotThrow(()=>new Script(js));
-  for(const m of ['clientPortalAdminCancelClientInvite','clientPortalAdminDeleteManagementRecord','agUnitPublishedPdfList','agUnitPublishedPdfFile','agGroupRollup'])assert.ok(js.includes(m),m);
+  for(const m of ['clientPortalAdminCancelClientInvite','clientPortalAdminDeleteManagementRecord','agUnitPublishedPdfList','agUnitPublishedPdfFile','agGroupRollup','agSaveVisit','agSaveAction','agUploadFile','agPublishVisit','agVerifyEvidence','vGroupDraftList'])assert.ok(js.includes(m),m);
   const transport=Buffer.from(await (await fetch(b+'/auditar-transport.js')).arrayBuffer());
   assert.equal(createHash('sha1').update(transport).digest('hex'),'fc3d1ada58669e570a930956246eb38b5071d9e9');
   const css=await (await fetch(b+'/panel-professional-v15.css')).text();assert.ok(css.includes('--sst-navy'));
@@ -71,7 +71,7 @@ test('page serves the verified original panel with theme, navigation fix and fir
 
 const jwtFor=exp=>'h.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.s';
 const jose={decodeJwt:t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url').toString())};
-function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false,createMedia=null,legacySessions=false}={}){
+function harness({clientProfile,device,limit=true,loginSubject=subject,configMissing=false,createMedia=null,legacySessions=false,groupManualBinding=null,manualMissing=false}={}){
  const log=[];const sessions=new Map();
  const transaction=async(sub,cb)=>cb(async(sql,args=[])=>{
   log.push({sub,sql,args});
@@ -86,6 +86,12 @@ function harness({clientProfile,device,limit=true,loginSubject=subject,configMis
   }
   if(sql==='SET TRANSACTION READ ONLY')return {rows:[]};
   if(sql.includes('panel_session_v1()'))return {rows:[{result:{ok:true,role:sub===admin?'admin':'cliente',globalAdmin:sub===admin}}]};
+  if(sql.includes('business_catalog()'))return {rows:[{result:{ok:true,user:{role:'admin'},groups:[],units:[],visits:[],actions:[]}}]};
+  if(sql.includes('original_group_manual_v1')){
+   if(manualMissing)throw Object.assign(Error('missing'),{code:'42883'});
+   assert.equal(sub,admin);assert.deepEqual(args,['list','{}']);
+   return {rows:[{result:{ok:true,visits:[{id:company,status:'draft'}],actions:[]}}]};
+  }
   if(sql.includes('original_alert_center_v1'))return {rows:[{result:{ok:true,alerts:[],companyId:args[0]}}]};
   if(sql.includes('original_client_pdfs_v1($1::uuid,NULL,NULL)'))return {rows:[{result:{ok:true,items:[{inspectionId:company,fileId:company,source:'app'}]}}]};
   if(sql.includes('original_global_agenda_v1'))return {rows:[{result:{ok:true,items:[]}}]};
@@ -97,7 +103,7 @@ function harness({clientProfile,device,limit=true,loginSubject=subject,configMis
  });
  const auth={login:async(email,password)=>password==='correct-password'?{subject:loginSubject,token:jwtFor(Math.floor(Date.now()/1000)+900)}:null,verify:async()=>loginSubject};
  const limits=[];
- const api=createFullPanelApi({origin,transaction,auth,jose,createMedia,limitLogin:async({request,email})=>{limits.push(email);return limit;}});
+ const api=createFullPanelApi({origin,transaction,auth,jose,createMedia,groupManualBinding,limitLogin:async({request,email})=>{limits.push(email);return limit;}});
  return {api,log,limits,sessions};
 }
 const call=(api,body,{token,origin:o=origin,method='POST',path='/api/legacy'}={})=>api(new Request(origin+path,{method,headers:{'Content-Type':'application/json',...(o?{Origin:o}:{}),...(token?{Authorization:'Bearer '+token}:{})},...(method==='POST'?{body:JSON.stringify(body)}:{})}));
@@ -248,4 +254,23 @@ test('panel sessions last 30 minutes, with the 10-minute lifetime kept for a dat
  const issues=h.log.filter(x=>x.sql.includes('original_panel_session_v1')&&x.args[0]==='issue');
  assert.equal(issues.length,2);assert.equal(issues[0].args[2],1800);assert.ok(issues[1].args[2]>=1&&issues[1].args[2]<=600);
  assert.equal(issues[0].args[1],issues[1].args[1]);
+});
+
+test('group manual catalog uses opaque ADM session, feature stays closed before migration and for clients',async()=>{
+ const binding={get:async()=>{throw Error('unexpected R2');},put:async()=>{throw Error('unexpected R2');}};
+ const device={ok:true,account:admin,role:'admin',globalLegacyAccess:true,name:'QA ADM'};
+ for(const state of [{groupManualBinding:binding},{groupManualBinding:binding,manualMissing:true},{groupManualBinding:null}]){
+  const h=harness({loginSubject:admin,device,...state});
+  const login=await call(h.api,{method:'agUnifiedLogin',args:['fixture@example.invalid','correct-password']});assert.equal(login.status,200);
+  const {token}=await login.json(),r=await call(h.api,{method:'agBootstrap',args:[]},{token});
+  assert.equal(r.status,200);const data=await r.json();
+  assert.equal(data.manualAvailable,!!state.groupManualBinding&&!state.manualMissing);
+  assert.equal(data.visits.length,data.manualAvailable?1:0);
+  assert.ok(h.log.filter(x=>x.sql.includes('original_group_manual_v1')).every(x=>x.sub===admin));
+ }
+ const c=harness({clientProfile:{ok:true,role:'cliente',account:subject,name:'QA Cliente'},groupManualBinding:binding});
+ const l=await call(c.api,{method:'agUnifiedLogin',args:['fixture@example.invalid','correct-password']});const {token}=await l.json();
+ assert.equal((await call(c.api,{method:'agBootstrap',args:[]},{token})).status,403);
+ assert.equal((await call(c.api,{method:'agSaveVisit',args:[{id:company,unitId:company,date:'2026-12-28',type:'QA',technician:'',summary:'',publish:'no'}]},{token})).status,403);
+ assert.equal(c.log.some(x=>x.sql.includes('original_group_manual_v1')),false);
 });

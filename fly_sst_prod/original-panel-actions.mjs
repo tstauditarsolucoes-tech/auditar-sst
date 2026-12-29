@@ -7,15 +7,17 @@ import {createCorrectionEvidenceRouter} from '../central_neon/correction-evidenc
 import {createNotificationsRouter} from '../central_neon/notifications-router.mjs';
 import {createPortalMediaRouter} from '../central_neon/portal-media-router.mjs';
 import {createGroupActions,groupActionMethods} from './original-panel-groups.mjs';
+import {createGroupManualActions,manualGroupMethods,GROUP_MANUAL_BODY_LIMIT} from './original-group-manual.mjs';
+import {patchGroupManualUi} from './original-group-manual-ui.mjs';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE='https://panel.internal';
 const MAX_PHOTO_INSPECTIONS=60,MAX_REVIEW_COMPANIES=200;
-export const panelActionMethods=Object.freeze([...groupActionMethods,'clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig','clientPortalAdminUsers','clientPortalAdminSaveClient',
+export const panelActionMethods=Object.freeze([...new Set([...groupActionMethods,...manualGroupMethods]),'clientPortalTreatmentPost','clientTreatmentEmailPrefsSet','clientPortalReportPdf','clientPortalPublishedPdfFile','clientPortalPhotoEvidenceList','clientPortalPhotoEvidenceFile','clientPortalMyEvidence','clientPortalSubmitEvidence','clientPortalReviewEvidence','clientPortalAdminArchivePanel','clientPortalAdminRestorePanel','clientPortalCompanyLogo','clientPortalAdminPanelConfig','clientPortalAdminSavePanelConfig','clientPortalAdminCopyPanelConfig','clientPortalAdminUsers','clientPortalAdminSaveClient',
  'clientPortalAdminCancelClientInvite','clientPortalAdminDeleteManagementRecord','clientPortalAdminSaveManagementRecord','clientPortalSubmitRequest','clientPortalTreatmentInbox']);
 export const isPanelAction=method=>panelActionMethods.includes(method);
-// Only the evidence upload carries a photo; every other action stays small.
-export const panelActionMaxBytes=method=>method==='clientPortalSubmitEvidence'?1000000:4096;
+// Explicit larger limits only for bounded upload and manual record forms.
+export const panelActionMaxBytes=method=>method==='agUploadFile'?GROUP_MANUAL_BODY_LIMIT:['agSaveVisit','agSaveAction'].includes(method)?12000:method==='clientPortalSubmitEvidence'?1000000:4096;
 
 export class PanelActionError extends Error{constructor(status,message){super(message);this.status=status;}}
 const fail=(status,message)=>new PanelActionError(status,message);
@@ -36,7 +38,7 @@ const inviteMessages={
  'client access unavailable':[403,'Este acesso não pode ser editado aqui.']
 };
 
-export function createPanelActions({transaction,createMedia=null,firstAccessUrl='https://auditar-sst-qa.fly.dev/primeiro-acesso'}){
+export function createPanelActions({transaction,createMedia=null,groupManualBinding=null,firstAccessUrl='https://auditar-sst-qa.fly.dev/primeiro-acesso'}){
  if(typeof transaction!=='function'||(createMedia!==null&&typeof createMedia!=='function'))throw TypeError('panel actions configuration required');
  return async({method,args,subject})=>{
   if(!isPanelAction(method)||!Array.isArray(args)||typeof subject!=='string'||!subject)throw fail(400,'Solicitação inválida.');
@@ -91,6 +93,7 @@ export function createPanelActions({transaction,createMedia=null,firstAccessUrl=
    try{return await transaction(subject,async q=>(await q('SELECT auditar_sst.original_client_invite_v1($1,$2::uuid,$3::jsonb) AS result',[mode,id,payload===null?null:JSON.stringify(payload)])).rows[0]?.result);}
    catch(e){const m=['23505','22023','42501'].includes(e?.code)?inviteMessages[e?.message]:null;if(m)throw fail(m[0],m[1]);throw e?.code==='42883'?e:sqlFailure(e);}
   };
+  if(manualGroupMethods.includes(method)&&(method!=='agGetFile'||groupManualBinding!==null||args.length===3))return createGroupManualActions({transaction,binding:groupManualBinding,fail,mapError:sqlFailure})({method,args,subject});
   if(groupActionMethods.includes(method))return createGroupActions({transaction,fail,mapError:sqlFailure})({method,args,subject});
   const [a,b,c3,d]=args;
   switch(method){
@@ -350,5 +353,5 @@ const CLIENT_FORM_HTML=[
 ];
 const replaceOnce=(source,pairs)=>pairs.reduce((out,[from,to])=>{const parts=out.split(from);if(parts.length!==2)throw Error('client_form_patch_failed');return parts.join(to);},source);
 export const patchClientAccessHtml=html=>replaceOnce(html,CLIENT_FORM_HTML);
-export const patchClientAccessJs=js=>replaceOnce(replaceOnce(replaceOnce(js,CLIENT_FORM_JS),MANAGEMENT_UI_JS),GROUP_UI_JS);
+export const patchClientAccessJs=js=>patchGroupManualUi(replaceOnce(replaceOnce(replaceOnce(js,CLIENT_FORM_JS),MANAGEMENT_UI_JS),GROUP_UI_JS));
 export function patchClientAccessForm({html,js}){return {html:patchClientAccessHtml(html),js:patchClientAccessJs(js)};}

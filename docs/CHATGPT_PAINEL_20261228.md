@@ -1,5 +1,7 @@
 # Auditar SST — entrega do painel original para integração (28/12/2026)
 
+**Continuação:** a implementação de arquivos e registros manuais para ADM global na homologação está descrita em [CHATGPT_GRUPOS_ARQUIVOS_20261228.md](CHATGPT_GRUPOS_ARQUIVOS_20261228.md). Os estados abaixo registram a primeira entrega, anterior a esse complemento.
+
 **Branch exclusiva:** `qa/chatgpt-painel`. Base: `97278c3222d5067b61335643f6fd2eca4dfbe442` (Claude).
 Esta entrega não é publicação: o Claude integra, compila, executa as migrações e publica somente na homologação. Não houve push na branch de build, release ou produção, execução de Actions, mudança de dados, configuração de Fly ou migração por ChatGPT. As consultas ao Neon se limitaram a definições, constraints e permissões de funções na branch QA `br-snowy-lab-besdjf1f`, sem consultar registros de empresas.
 
