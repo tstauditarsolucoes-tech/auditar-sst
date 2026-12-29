@@ -39,7 +39,7 @@ BEGIN
  SELECT l.* INTO m FROM auditar_sst.cipa_member_links l JOIN auditar_sst.companies c ON c.id=l.company_id AND c.active WHERE l.identity_id=a AND l.active AND d BETWEEN l.starts_on AND l.ends_on;
  RETURN m;
 END $$;
-CREATE TABLE auditar_sst.original_director_access_v1(email text NOT NULL,status text NOT NULL,expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS auditar_sst.original_director_access_v1(email text NOT NULL,display_name text NOT NULL,scope jsonb NOT NULL,status text NOT NULL,created_by uuid NOT NULL,expires_at timestamptz NOT NULL);
 INSERT INTO auditar_sst.device_records(company_id,table_name,record_id,deleted,payload) VALUES
  (:'A','workers','w-4',false,'{"name":"Carla Dias"}'),(:'A','workers','w-5',false,'{"name":"Paulo Reis"}');
 
@@ -93,7 +93,7 @@ SELECT pg_temp.ok((SELECT pg_temp.ci('accept',NULL,NULL)->>'accepted'='true'),'a
 
 -- 4. Pending client or director invitations for the e-mail block; expired ones do not.
 SELECT pg_temp.as_(:'T1');
-INSERT INTO auditar_sst.original_director_access_v1 VALUES('dir@qa.test','pending',now()+interval '1 day'),('dirold@qa.test','pending',now()-interval '1 day');
+INSERT INTO auditar_sst.original_director_access_v1(email,display_name,scope,status,created_by,expires_at) VALUES('dir@qa.test','Diretor QA','["u"]','pending','00000000-0000-4000-8000-0000000000d1',now()+interval '1 day'),('dirold@qa.test','Diretor QA','["u"]','pending','00000000-0000-4000-8000-0000000000d1',now()-interval '1 day');
 SELECT pg_temp.expect(format($$SELECT pg_temp.ci('save',%L,pg_temp.inv('dir@qa.test','w-2'))$$,:'A'),'23505');
 SELECT pg_temp.ok((SELECT pg_temp.ci('save',:'A',pg_temp.inv('dirold@qa.test','w-2'))->>'status'='pending'),'expired director invitation does not block');
 SELECT pg_temp.expect(format($$SELECT pg_temp.ci('save',%L,pg_temp.inv('cliente@qa.test','w-4'))$$,:'A'),'23505');
@@ -104,7 +104,7 @@ SELECT pg_temp.ok((SELECT pg_temp.ci('save',:'A',pg_temp.inv('cliente@qa.test','
 CREATE TEMP TABLE i5 AS SELECT pg_temp.ci('save',:'A',pg_temp.inv('amb@qa.test','w-5')) r;
 INSERT INTO neon_auth."user"(id,name,email,"emailVerified",banned) VALUES('eeeeeeee-0000-4000-8000-000000000005','Paulo','amb@qa.test',true,false);
 INSERT INTO neon_auth.account("accountId","providerId","userId",password) VALUES('a5','credential','eeeeeeee-0000-4000-8000-000000000005','hash');
-INSERT INTO auditar_sst.original_director_access_v1 VALUES('amb@qa.test','pending',now()+interval '1 day');
+INSERT INTO auditar_sst.original_director_access_v1(email,display_name,scope,status,created_by,expires_at) VALUES('amb@qa.test','Diretor QA','["u"]','pending','00000000-0000-4000-8000-0000000000d1',now()+interval '1 day');
 SELECT pg_temp.as_('eeeeeeee-0000-4000-8000-000000000005');
 SELECT pg_temp.expect($$SELECT pg_temp.ci('accept',NULL,NULL)$$,'23505');
 DELETE FROM auditar_sst.original_director_access_v1 WHERE email='amb@qa.test';

@@ -35,19 +35,29 @@
   final current=++generation,session=auth!;
   setState((){busy=true;error='';notice='';});
   try{
-   final saved=await session.cipaInviteMember(widget.companyId,mandateId:selected,email:email,workerId:w,role:inviteRole,representation:inviteRepresentation,jobTitle:inviteJob.text,confirmed:true);
+   dynamic saved;
+   try{saved=await session.cipaInviteMember(widget.companyId,mandateId:selected,email:email,workerId:w,role:inviteRole,representation:inviteRepresentation,jobTitle:inviteJob.text,confirmed:true);}
+   catch(e){
+    if(mounted&&generation==current)setState((){
+     inviteConfirmed=false;final known=inviteError(e);
+     if(known.isNotEmpty){error=known;}else{inviteUncertain=true;error='Convite não confirmado. Consulte os convites antes de repetir.';}
+    });
+    return;
+   }
    if(!allowed||generation!=current)return;
    final renewed=saved['renewed']==true;
    setState((){clearInvite();notice=renewed?'Integrante reconduzido a este mandato. '+email+' já pode entrar na Minha CIPA com o mesmo e-mail e a mesma senha.':'Convite registrado para '+email+'. Peça ao integrante para abrir '+neonOriginalOrigin+'/minha-cipa/primeiro-acesso, usar este e-mail e criar a senha. O convite vale 14 dias.';});
-   final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
-   if(allowed&&generation==current)setState(()=>invites=list);
-  }catch(e){
-   if(mounted&&generation==current)setState((){
-    inviteConfirmed=false;final known=inviteError(e);
-    if(known.isNotEmpty){error=known;}else{inviteUncertain=true;error='Convite não confirmado. Consulte os convites antes de repetir.';}
-   });
+   await refreshAfterWrite(current,()async{final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);if(allowed&&generation==current)setState(()=>invites=list);});
   }finally{if(mounted&&generation==current)setState(()=>busy=false);}
  }
+ // 20261229 (revisão CICLO-08): once the server confirmed a write, only the new
+ // reading can fail. The screen keeps the confirmation and asks for a new reading.
+ Future<void> refreshAfterWrite(int current,Future<void> Function() reload)async{
+  try{await reload();}
+  catch(_){if(mounted&&generation==current)setState(()=>notice=notice+' Não foi possível atualizar a lista agora; consulte de novo antes de repetir.');}
+ }
+ // The Central's calendar (America/Fortaleza, UTC-3, no daylight saving), not the device's.
+ DateTime get centralNow=>DateTime.now().toUtc().subtract(const Duration(hours:3));
  Future<void> cancelInvite(Map<String,dynamic> row)async{
   final selected=mandate,id=row['id'];
   if(!canInvite||busy||selected==null||id is! String||row['status']!='pending')return;
@@ -58,11 +68,11 @@
   final current=++generation,session=auth!;
   setState((){busy=true;error='';notice='';});
   try{
-   await session.cipaCancelMemberInvite(widget.companyId,inviteId:id,confirmed:true);
-   final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
-   if(allowed&&generation==current)setState((){invites=list;notice='Convite cancelado.';});
-  }catch(_){if(mounted&&generation==current)setState(()=>error='Cancelamento não confirmado. Consulte os convites.');}
-  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+   try{await session.cipaCancelMemberInvite(widget.companyId,inviteId:id,confirmed:true);}
+   catch(_){if(mounted&&generation==current)setState(()=>error='Cancelamento não confirmado. Consulte os convites.');return;}
+   if(allowed&&generation==current)setState(()=>notice='Convite cancelado.');
+   await refreshAfterWrite(current,()async{final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);if(allowed&&generation==current)setState(()=>invites=list);});
+  }finally{if(mounted&&generation==current)setState(()=>busy=false);}
  }
  // 20261229: end the access of a member of this mandate; history stays.
  Future<void> revokeAccess(Map<String,dynamic> row)async{
@@ -75,11 +85,11 @@
   final current=++generation,session=auth!;
   setState((){busy=true;error='';notice='';});
   try{
-   await session.cipaEndMemberAccess(widget.companyId,mandateId:selected,memberId:id,confirmed:true);
-   final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
-   if(allowed&&generation==current)setState((){invites=list;notice='Acesso encerrado.';});
-  }catch(_){if(mounted&&generation==current)setState(()=>error='Encerramento não confirmado. Consulte a lista de integrantes.');}
-  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+   try{await session.cipaEndMemberAccess(widget.companyId,mandateId:selected,memberId:id,confirmed:true);}
+   catch(_){if(mounted&&generation==current)setState(()=>error='Encerramento não confirmado. Consulte a lista de integrantes.');return;}
+   if(allowed&&generation==current)setState(()=>notice='Acesso encerrado.');
+   await refreshAfterWrite(current,()async{final list=await session.cipaMemberInvites(widget.companyId,mandateId:selected);if(allowed&&generation==current)setState(()=>invites=list);});
+  }finally{if(mounted&&generation==current)setState(()=>busy=false);}
  }
  // 20261229: one active mandate per establishment. End it before creating the next one.
  bool get selectedMandateActive=>mandates.any((x)=>x['id']==mandate&&x['status']=='active');
@@ -88,20 +98,25 @@
   if(!canInvite||busy||selected==null)return;
   final rows=mandates.where((x)=>x['id']==selected&&x['status']=='active').toList();
   if(rows.length!=1)return;
-  final row=rows.single,today=DateTime.now().toIso8601String().substring(0,10);
+  final row=rows.single,today=centralNow.toIso8601String().substring(0,10);
+  final notStarted=today.compareTo(text(row,'starts_on'))<0;
   final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Encerrar mandato?'),
-   content:Text('O mandato '+text(row,'title')+' passa a encerrado hoje. Quem não for reconduzido a um novo mandato perde o acesso à Minha CIPA agora. Presenças, atas e registros continuam guardados.'),
+   content:Text(notStarted?'O mandato '+text(row,'title')+' ainda não começou. Ele será encerrado sem vigência, e os convites pendentes dele serão cancelados.'
+    :'O mandato '+text(row,'title')+' passa a encerrado hoje. Quem não for reconduzido a um novo mandato perde o acesso à Minha CIPA agora, e os convites pendentes dele são cancelados. Presenças, atas e registros continuam guardados.'),
    actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Voltar')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Encerrar mandato'))]));
   if(ok!=true||!allowed||busy)return;
   final current=++generation,session=auth!;
   setState((){busy=true;error='';notice='';});
   try{
-   await session.cipaEndMandate(widget.companyId,mandate:row,today:today,confirmed:true);
-   final list=await session.cipaStaffList(widget.companyId,'mandates');
-   final members=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
-   if(allowed&&generation==current)setState((){mandates=list;invites=members;notice='Mandato encerrado. Crie o novo mandato e reconduza os integrantes em Convidar integrante.';});
-  }catch(_){if(mounted&&generation==current)setState(()=>error='Encerramento do mandato não confirmado. Consulte os mandatos antes de repetir.');}
-  finally{if(mounted&&generation==current)setState(()=>busy=false);}
+   try{await session.cipaEndMandate(widget.companyId,mandate:row,today:today,confirmed:true);}
+   catch(_){if(mounted&&generation==current)setState(()=>error='Encerramento do mandato não confirmado. Consulte os mandatos antes de repetir.');return;}
+   if(allowed&&generation==current)setState(()=>notice='Mandato encerrado. Crie o novo mandato e reconduza os integrantes em Convidar integrante.');
+   await refreshAfterWrite(current,()async{
+    final list=await session.cipaStaffList(widget.companyId,'mandates');
+    final members=await session.cipaMemberInvites(widget.companyId,mandateId:selected);
+    if(allowed&&generation==current)setState((){mandates=list;invites=members;});
+   });
+  }finally{if(mounted&&generation==current)setState(()=>busy=false);}
  }
  String accessLabel(Map<String,dynamic> row){
   if(row['status']!='accepted')return row['expired']==true?'Convite vencido':'Convite pendente';
@@ -137,7 +152,7 @@
  ];
  void openMandate(){
   if(!canInvite||busy||mandateUncertain)return;
-  final now=DateTime.now(),end=DateTime(now.year+1,now.month,now.day).subtract(const Duration(days:1));
+  final now=centralNow,end=DateTime(now.year+1,now.month,now.day).subtract(const Duration(days:1));
   String day(DateTime d)=>d.toIso8601String().substring(0,10);
   setState((){clearEditor();mandateOpen=true;newMandateId=newId();mandateTitle.text='CIPA '+now.year.toString()+'/'+(now.year+1).toString();mandateStart.text=day(DateTime(now.year,now.month,now.day));mandateEnd.text=day(end);error='';notice='';});
  }
@@ -147,17 +162,18 @@
   final current=++generation,session=auth!;
   setState((){busy=true;error='';notice='';});
   try{
-   await session.cipaCreateMandate(widget.companyId,mandateId:id,title:mandateTitle.text,startsOn:mandateStart.text.trim(),endsOn:mandateEnd.text.trim(),active:mandateActive,confirmed:true);
+   try{await session.cipaCreateMandate(widget.companyId,mandateId:id,title:mandateTitle.text,startsOn:mandateStart.text.trim(),endsOn:mandateEnd.text.trim(),active:mandateActive,confirmed:true);}
+   catch(e){
+    if(mounted&&generation==current)setState((){
+     mandateConfirmed=false;
+     if(e is CentralSyncException&&e.code=='invalid_request'){error='Confira o título e as datas (AAAA-MM-DD).';}
+     else{mandateUncertain=true;error='Mandato não confirmado. Consulte os mandatos antes de repetir.';}
+    });
+    return;
+   }
    if(!allowed||generation!=current)return;
    setState((){clearMandate();notice='Mandato criado. Selecione-o abaixo para convidar os integrantes.';});
-   final list=await session.cipaStaffList(widget.companyId,'mandates');
-   if(allowed&&generation==current)setState(()=>mandates=list);
-  }catch(e){
-   if(mounted&&generation==current)setState((){
-    mandateConfirmed=false;
-    if(e is CentralSyncException&&e.code=='invalid_request'){error='Confira o título e as datas (AAAA-MM-DD).';}
-    else{mandateUncertain=true;error='Mandato não confirmado. Consulte os mandatos antes de repetir.';}
-   });
+   await refreshAfterWrite(current,()async{final list=await session.cipaStaffList(widget.companyId,'mandates');if(allowed&&generation==current)setState(()=>mandates=list);});
   }finally{if(mounted&&generation==current)setState(()=>busy=false);}
  }
  Widget mandateEditor()=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
